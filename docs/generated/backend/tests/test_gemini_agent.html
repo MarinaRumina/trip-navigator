@@ -48,6 +48,9 @@
             <li>
                     <a class="function" href="#test_groq_live_model_discovery_and_400_json_retry">test_groq_live_model_discovery_and_400_json_retry</a>
             </li>
+            <li>
+                    <a class="function" href="#test_summarize_gemini_skip_reason">test_summarize_gemini_skip_reason</a>
+            </li>
     </ul>
 
 
@@ -297,11 +300,22 @@
 </span><span id="L-224"><a href="#L-224"><span class="linenos">224</span></a>        <span class="s2">"Верни JSON"</span><span class="p">,</span> <span class="s2">"Контекст"</span><span class="p">,</span> <span class="n">expect_json</span><span class="o">=</span><span class="kc">True</span>
 </span><span id="L-225"><a href="#L-225"><span class="linenos">225</span></a>    <span class="p">)</span>
 </span><span id="L-226"><a href="#L-226"><span class="linenos">226</span></a>    <span class="k">assert</span> <span class="n">res</span><span class="o">.</span><span class="n">is_error</span> <span class="ow">is</span> <span class="kc">False</span>
-</span><span id="L-227"><a href="#L-227"><span class="linenos">227</span></a>    <span class="k">assert</span> <span class="n">res</span><span class="o">.</span><span class="n">model_used</span> <span class="o">==</span> <span class="s2">"groq: qwen/qwen3.8-27b"</span>
-</span><span id="L-228"><a href="#L-228"><span class="linenos">228</span></a>    <span class="k">assert</span> <span class="n">post_calls</span> <span class="o">==</span> <span class="p">[</span>
-</span><span id="L-229"><a href="#L-229"><span class="linenos">229</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
-</span><span id="L-230"><a href="#L-230"><span class="linenos">230</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">False</span><span class="p">),</span>
-</span><span id="L-231"><a href="#L-231"><span class="linenos">231</span></a>    <span class="p">]</span>
+</span><span id="L-227"><a href="#L-227"><span class="linenos">227</span></a>    <span class="k">assert</span> <span class="n">res</span><span class="o">.</span><span class="n">model_used</span> <span class="o">==</span> <span class="p">(</span>
+</span><span id="L-228"><a href="#L-228"><span class="linenos">228</span></a>        <span class="s2">"groq: qwen/qwen3.8-27b | Причина пропуска Gemini: GEMINI_API_KEY не задан"</span>
+</span><span id="L-229"><a href="#L-229"><span class="linenos">229</span></a>    <span class="p">)</span>
+</span><span id="L-230"><a href="#L-230"><span class="linenos">230</span></a>    <span class="k">assert</span> <span class="n">post_calls</span> <span class="o">==</span> <span class="p">[</span>
+</span><span id="L-231"><a href="#L-231"><span class="linenos">231</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
+</span><span id="L-232"><a href="#L-232"><span class="linenos">232</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">False</span><span class="p">),</span>
+</span><span id="L-233"><a href="#L-233"><span class="linenos">233</span></a>    <span class="p">]</span>
+</span><span id="L-234"><a href="#L-234"><span class="linenos">234</span></a>
+</span><span id="L-235"><a href="#L-235"><span class="linenos">235</span></a>
+</span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a><span class="k">def</span><span class="w"> </span><span class="nf">test_summarize_gemini_skip_reason</span><span class="p">():</span>
+</span><span id="L-237"><a href="#L-237"><span class="linenos">237</span></a><span class="w">    </span><span class="sd">"""Проверяет извлечение точного HTTP-кода и причины отказа Google API (ACCESS_TOKEN_TYPE_UNSUPPORTED)."""</span>
+</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a>    <span class="n">errs</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a>        <span class="s2">"[Gemini VertexAI gemini-3.8-flash (+search)] ClientError: 401 UNAUTHENTICATED. {'reason': 'ACCESS_TOKEN_TYPE_UNSUPPORTED'}"</span>
+</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a>    <span class="p">]</span>
+</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>    <span class="n">summary</span> <span class="o">=</span> <span class="n">gemini_agent</span><span class="o">.</span><span class="n">summarize_gemini_skip_reason</span><span class="p">(</span><span class="n">errs</span><span class="p">,</span> <span class="s2">"AQ.test"</span><span class="p">)</span>
+</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a>    <span class="k">assert</span> <span class="s2">"HTTP 401 (ACCESS_TOKEN_TYPE_UNSUPPORTED)"</span> <span class="ow">in</span> <span class="n">summary</span>
 </span></pre></div>
 
 
@@ -623,15 +637,43 @@
 </span><span id="test_groq_live_model_discovery_and_400_json_retry-225"><a href="#test_groq_live_model_discovery_and_400_json_retry-225"><span class="linenos">225</span></a>        <span class="s2">"Верни JSON"</span><span class="p">,</span> <span class="s2">"Контекст"</span><span class="p">,</span> <span class="n">expect_json</span><span class="o">=</span><span class="kc">True</span>
 </span><span id="test_groq_live_model_discovery_and_400_json_retry-226"><a href="#test_groq_live_model_discovery_and_400_json_retry-226"><span class="linenos">226</span></a>    <span class="p">)</span>
 </span><span id="test_groq_live_model_discovery_and_400_json_retry-227"><a href="#test_groq_live_model_discovery_and_400_json_retry-227"><span class="linenos">227</span></a>    <span class="k">assert</span> <span class="n">res</span><span class="o">.</span><span class="n">is_error</span> <span class="ow">is</span> <span class="kc">False</span>
-</span><span id="test_groq_live_model_discovery_and_400_json_retry-228"><a href="#test_groq_live_model_discovery_and_400_json_retry-228"><span class="linenos">228</span></a>    <span class="k">assert</span> <span class="n">res</span><span class="o">.</span><span class="n">model_used</span> <span class="o">==</span> <span class="s2">"groq: qwen/qwen3.8-27b"</span>
-</span><span id="test_groq_live_model_discovery_and_400_json_retry-229"><a href="#test_groq_live_model_discovery_and_400_json_retry-229"><span class="linenos">229</span></a>    <span class="k">assert</span> <span class="n">post_calls</span> <span class="o">==</span> <span class="p">[</span>
-</span><span id="test_groq_live_model_discovery_and_400_json_retry-230"><a href="#test_groq_live_model_discovery_and_400_json_retry-230"><span class="linenos">230</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
-</span><span id="test_groq_live_model_discovery_and_400_json_retry-231"><a href="#test_groq_live_model_discovery_and_400_json_retry-231"><span class="linenos">231</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">False</span><span class="p">),</span>
-</span><span id="test_groq_live_model_discovery_and_400_json_retry-232"><a href="#test_groq_live_model_discovery_and_400_json_retry-232"><span class="linenos">232</span></a>    <span class="p">]</span>
+</span><span id="test_groq_live_model_discovery_and_400_json_retry-228"><a href="#test_groq_live_model_discovery_and_400_json_retry-228"><span class="linenos">228</span></a>    <span class="k">assert</span> <span class="n">res</span><span class="o">.</span><span class="n">model_used</span> <span class="o">==</span> <span class="p">(</span>
+</span><span id="test_groq_live_model_discovery_and_400_json_retry-229"><a href="#test_groq_live_model_discovery_and_400_json_retry-229"><span class="linenos">229</span></a>        <span class="s2">"groq: qwen/qwen3.8-27b | Причина пропуска Gemini: GEMINI_API_KEY не задан"</span>
+</span><span id="test_groq_live_model_discovery_and_400_json_retry-230"><a href="#test_groq_live_model_discovery_and_400_json_retry-230"><span class="linenos">230</span></a>    <span class="p">)</span>
+</span><span id="test_groq_live_model_discovery_and_400_json_retry-231"><a href="#test_groq_live_model_discovery_and_400_json_retry-231"><span class="linenos">231</span></a>    <span class="k">assert</span> <span class="n">post_calls</span> <span class="o">==</span> <span class="p">[</span>
+</span><span id="test_groq_live_model_discovery_and_400_json_retry-232"><a href="#test_groq_live_model_discovery_and_400_json_retry-232"><span class="linenos">232</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">True</span><span class="p">),</span>
+</span><span id="test_groq_live_model_discovery_and_400_json_retry-233"><a href="#test_groq_live_model_discovery_and_400_json_retry-233"><span class="linenos">233</span></a>        <span class="p">(</span><span class="s2">"qwen/qwen3.8-27b"</span><span class="p">,</span> <span class="kc">False</span><span class="p">),</span>
+</span><span id="test_groq_live_model_discovery_and_400_json_retry-234"><a href="#test_groq_live_model_discovery_and_400_json_retry-234"><span class="linenos">234</span></a>    <span class="p">]</span>
 </span></pre></div>
 
 
             <div class="docstring"><p>Проверяет GET /models у Groq (фильтрацию whisper/tts/guard, сортировку) и повтор без response_format при 400.</p>
+</div>
+
+
+                </section>
+                <section id="test_summarize_gemini_skip_reason">
+                            <input id="test_summarize_gemini_skip_reason-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">test_summarize_gemini_skip_reason</span><span class="signature pdoc-code condensed">(<span class="return-annotation">):</span></span>
+
+                <label class="view-source-button" for="test_summarize_gemini_skip_reason-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#test_summarize_gemini_skip_reason"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="test_summarize_gemini_skip_reason-237"><a href="#test_summarize_gemini_skip_reason-237"><span class="linenos">237</span></a><span class="k">def</span><span class="w"> </span><span class="nf">test_summarize_gemini_skip_reason</span><span class="p">():</span>
+</span><span id="test_summarize_gemini_skip_reason-238"><a href="#test_summarize_gemini_skip_reason-238"><span class="linenos">238</span></a><span class="w">    </span><span class="sd">"""Проверяет извлечение точного HTTP-кода и причины отказа Google API (ACCESS_TOKEN_TYPE_UNSUPPORTED)."""</span>
+</span><span id="test_summarize_gemini_skip_reason-239"><a href="#test_summarize_gemini_skip_reason-239"><span class="linenos">239</span></a>    <span class="n">errs</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="test_summarize_gemini_skip_reason-240"><a href="#test_summarize_gemini_skip_reason-240"><span class="linenos">240</span></a>        <span class="s2">"[Gemini VertexAI gemini-3.8-flash (+search)] ClientError: 401 UNAUTHENTICATED. {'reason': 'ACCESS_TOKEN_TYPE_UNSUPPORTED'}"</span>
+</span><span id="test_summarize_gemini_skip_reason-241"><a href="#test_summarize_gemini_skip_reason-241"><span class="linenos">241</span></a>    <span class="p">]</span>
+</span><span id="test_summarize_gemini_skip_reason-242"><a href="#test_summarize_gemini_skip_reason-242"><span class="linenos">242</span></a>    <span class="n">summary</span> <span class="o">=</span> <span class="n">gemini_agent</span><span class="o">.</span><span class="n">summarize_gemini_skip_reason</span><span class="p">(</span><span class="n">errs</span><span class="p">,</span> <span class="s2">"AQ.test"</span><span class="p">)</span>
+</span><span id="test_summarize_gemini_skip_reason-243"><a href="#test_summarize_gemini_skip_reason-243"><span class="linenos">243</span></a>    <span class="k">assert</span> <span class="s2">"HTTP 401 (ACCESS_TOKEN_TYPE_UNSUPPORTED)"</span> <span class="ow">in</span> <span class="n">summary</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Проверяет извлечение точного HTTP-кода и причины отказа Google API (ACCESS_TOKEN_TYPE_UNSUPPORTED).</p>
 </div>
 
 

@@ -86,15 +86,24 @@ async def test_trips_and_kml_import_and_stats_export():
 
 @pytest.mark.asyncio
 async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
-    """Проверяет CRUD точек, редактирование .md гида, защиту .md от ошибок ИИ (HTTP 502), маршрут OSRM и отели."""
+    """Проверяет CRUD точек, гео-привязку Nominatim в промпте гида, защиту .md от ошибок ИИ (HTTP 502), маршрут OSRM и отели."""
+    captured_prompts: list[str] = []
+
+    async def fake_nominatim(lat: float, lng: float) -> str:
+        return "Город/нас. пункт: Братислава | Улица: Ivanská cesta 18085/83"
 
     async def fake_ai_meta(prompt: str, system_context: str, **kwargs) -> gemini_agent.AIResponse:
+        captured_prompts.append(prompt)
         return gemini_agent.AIResponse(
             text="Легенда о замке от Gemini",
-            model_used="groq: qwen/qwen3.8-27b",
+            model_used="groq: qwen/qwen3.8-27b | Причина пропуска Gemini: HTTP 401 (ACCESS_TOKEN_TYPE_UNSUPPORTED)",
             is_error=False,
         )
 
+    monkeypatch.setattr(
+        "app.services.place_context.fetch_nominatim_verified_address",
+        fake_nominatim,
+    )
     monkeypatch.setattr("app.routers.places.ask_ai_navigator_with_meta", fake_ai_meta)
     monkeypatch.setattr("app.routers.ai.ask_ai_navigator_with_meta", fake_ai_meta)
 
@@ -114,7 +123,8 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
             },
         )
         assert p_resp.status_code == 200
-        assert p_resp.json()["model_used"] == "groq: qwen/qwen3.8-27b"
+        assert "ACCESS_TOKEN_TYPE_UNSUPPORTED" in p_resp.json()["model_used"]
+        assert any("ФАКТИЧЕСКИЙ АДРЕС ПО КООРДИНАТАМ (OpenStreetMap): Город/нас. пункт: Братислава" in pr for pr in captured_prompts)
         place_id = p_resp.json()["id"]
 
         guide_resp = await client.get(

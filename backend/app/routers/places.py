@@ -31,6 +31,7 @@ from app.services.gemini_agent import (
     load_trip_context,
 )
 from app.services.kml_importer import slugify
+from app.services.place_context import build_place_guide_prompt
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/places", tags=["Places"])
 
@@ -190,11 +191,14 @@ async def create_place(
     model_used: str | None = None
     if payload.generate_ai_guide:
         sys_ctx = load_trip_context(trip_dir)
+        guide_prompt, _verified_addr = await build_place_guide_prompt(
+            db=db,
+            place=place,
+            existing_md_text="",
+            mode="generate",
+        )
         ai_res = await ask_ai_navigator_with_meta(
-            prompt=(
-                f"Напиши увлекательный краткий аудио-гид (легенды, что посмотреть, советы) "
-                f"для места «{payload.name}» ({payload.lat}, {payload.lng}) в формате Markdown."
-            ),
+            prompt=guide_prompt,
             system_context=sys_ctx,
             use_google_search=True,
         )

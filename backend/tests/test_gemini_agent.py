@@ -224,8 +224,19 @@ async def test_groq_live_model_discovery_and_400_json_retry(
         "Верни JSON", "Контекст", expect_json=True
     )
     assert res.is_error is False
-    assert res.model_used == "groq: qwen/qwen3.8-27b"
+    assert res.model_used == (
+        "groq: qwen/qwen3.8-27b | Причина пропуска Gemini: GEMINI_API_KEY не задан"
+    )
     assert post_calls == [
         ("qwen/qwen3.8-27b", True),
         ("qwen/qwen3.8-27b", False),
     ]
+
+
+def test_summarize_gemini_skip_reason():
+    """Проверяет извлечение точного HTTP-кода и причины отказа Google API (ACCESS_TOKEN_TYPE_UNSUPPORTED)."""
+    errs = [
+        "[Gemini VertexAI gemini-3.8-flash (+search)] ClientError: 401 UNAUTHENTICATED. {'reason': 'ACCESS_TOKEN_TYPE_UNSUPPORTED'}"
+    ]
+    summary = gemini_agent.summarize_gemini_skip_reason(errs, "AQ.test")
+    assert "HTTP 401 (ACCESS_TOKEN_TYPE_UNSUPPORTED)" in summary

@@ -23,6 +23,10 @@ from app.services.gemini_agent import (
 )
 from app.services.geo_tracker import get_consensus_location
 from app.services.kml_importer import haversine_meters
+from app.services.place_context import (
+    build_place_guide_prompt,
+    extract_kml_notes_section,
+)
 
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["AI Co-Pilot"])
 
@@ -61,20 +65,12 @@ async def generate_or_enrich_place_guide(
     existing_text = md_path.read_text(encoding="utf-8") if md_path.exists() else ""
     sys_context = load_trip_context(trip_dir)
 
-    if mode == "append" and existing_text.strip():
-        prompt = (
-            f"У нас уже есть заметка о месте «{place.name}» ({place.lat}, {place.lng}):\n"
-            f"{existing_text}\n\n"
-            "Дополни её новыми интересными фактами, легендами, практическими советами по парковке, "
-            "лучшим точкам для фото и актуальными часами работы на русском языке в формате Markdown."
-        )
-    else:
-        prompt = (
-            f"Создай живой, увлекательный аудио-гид по локации «{place.name}» "
-            f"(координаты: {place.lat}, {place.lng}, категория: {place.layer_category}). "
-            "Структура в Markdown: 1) История и легенды для рассказа вслух, "
-            "2) На что обратить внимание на месте, 3) Практические советы (парковка, билеты, сколько времени заложить)."
-        )
+    prompt, _verified_address = await build_place_guide_prompt(
+        db=db,
+        place=place,
+        existing_md_text=existing_text,
+        mode=mode,
+    )
 
     ai_res = await ask_ai_navigator_with_meta(
         prompt=prompt,
@@ -87,7 +83,11 @@ async def generate_or_enrich_place_guide(
     if mode == "append" and existing_text.strip():
         final_md = f"{existing_text.rstrip()}\n\n## ✨ Дополнение от ИИ-гида\n\n{ai_res.text}\n"
     else:
-        final_md = f"# {place.name}\n\n{ai_res.text}\n"
+        kml_base = extract_kml_notes_section(existing_text)
+        if "## Заметки из карты" in kml_base or "## Полезные ссылки" in kml_base:
+            final_md = f"{kml_base.rstrip()}\n\n## 🤖 Гид от ИИ\n\n{ai_res.text}\n"
+        else:
+            final_md = f"# {place.name}\n\n{ai_res.text}\n"
 
     md_path.write_text(final_md, encoding="utf-8")
     log_audit(

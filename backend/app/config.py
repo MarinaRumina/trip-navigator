@@ -48,12 +48,21 @@ def get_data_root() -> Path:
 
     Читает переменную окружения `DATA_DIR` при каждом вызове, что позволяет
     легко переопределять директорию в модульных тестах через `monkeypatch`.
+    Относительные пути (`./data/trips`) разрешаются относительно `BASE_PROJECT_DIR`.
 
     Returns:
         Path: Абсолютный путь к папке `data/trips`.
     """
     env_dir = os.getenv("DATA_DIR")
-    root = Path(env_dir).resolve() if env_dir else DEFAULT_DATA_DIR
+    if env_dir:
+        candidate = Path(env_dir)
+        root = (
+            candidate.resolve()
+            if candidate.is_absolute()
+            else (BASE_PROJECT_DIR / candidate).resolve()
+        )
+    else:
+        root = DEFAULT_DATA_DIR
     root.mkdir(parents=True, exist_ok=True)
     return root
 

@@ -2,18 +2,19 @@
 
 Поддерживает:
 - Автоматическую перезагрузку `.env` из корня проекта и `backend/.env` при каждом вызове.
-- Ключи `AQ....` (Google Cloud / Vertex AI Express Authorization Key) через:
-  1) `genai.Client(vertexai=True, api_key=api_key)`,
-  2) прямой REST-запрос к Vertex AI / Generative Language с `Authorization: Bearer` и `?key=`,
+- Ключи `AQ....` через:
+  1) `genai.Client(vertexai=True, api_key=api_key)` (Vertex AI Express Mode),
+  2) прямой REST-запрос к Vertex AI с `Authorization: Bearer {api_key}`,
   3) стандартный `genai.Client(api_key=api_key)`.
 - Авто-повтор запроса к модели Gemini без `google_search`, если ключ отклоняет Grounding.
 - Живое авто-обнаружение активных чат-моделей Groq через `GET /models` с фильтрацией и сортировкой.
-- Возврат метаданных `AIResponse(text, model_used, is_error)` для отображения модели на `localhost`.
+- Возврат `AIResponse(text, model_used, is_error)` с диагностической сводкой причины пропуска Gemini.
 """
 
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 from typing import Any
 import httpx
 from dotenv import load_dotenv
@@ -61,7 +62,7 @@ client: genai.Client | None = None
 
 @dataclass
 class AIResponse:
-    """Результат генерации ответа ИИ-штурманом с именем сработавшей модели."""
+    """Результат генерации ответа ИИ-штурманом с именем сработавшей модели и диагностикой."""
 
     text: str
     model_used: str | None = None
@@ -109,6 +110,31 @@ def load_trip_context(trip_dir: Path) -> str:
     if context_file.exists():
         return context_file.read_text(encoding="utf-8")
     return "Ты — умный штурман и гид семейной поездки по Словакии."
+
+
+def summarize_gemini_skip_reason(errors_log: list[str], api_key: str) -> str:
+    """Формирует краткую и точную диагностическую сводку причины отказа Google Gemini API."""
+    gemini_errs = [e for e in errors_log if e.startswith("[Gemini")]
+    if not gemini_errs:
+        return "GEMINI_API_KEY не задан" if not api_key else "неизвестная ошибка Gemini"
+
+    reasons: list[str] = []
+    for err in gemini_errs:
+        reason_match = re.search(r"'reason':\s*'([^']+)'|\"reason\":\s*\"([^\"]+)\"", err)
+        code_match = re.search(r"\b(400|401|403|404|429|500|503)\b", err)
+        r_str = (reason_match.group(1) or reason_match.group(2)) if reason_match else ""
+        c_str = code_match.group(1) if code_match else ""
+        if c_str and r_str:
+            tag = f"HTTP {c_str} ({r_str})"
+        elif r_str:
+            tag = r_str
+        else:
+            short = re.sub(r"\s+", " ", err).strip()
+            tag = short[:140]
+        if tag not in reasons:
+            reasons.append(tag)
+
+    return "; ".join(reasons[:2])
 
 
 def resolve_candidate_models(
@@ -196,22 +222,14 @@ def _run_sdk_client_chain(
                     f"[{client_label} {model_name} ({mode_tag})] {type(e).__name__}: {err_text}"
                 )
                 upper_err = err_text.upper()
-                is_auth_or_perm_err = (
-                    "401" in err_text
-                    or "403" in err_text
-                    or "UNAUTHENTICATED" in upper_err
-                    or "PERMISSION_DENIED" in upper_err
-                    or "ACCESS_TOKEN_TYPE_UNSUPPORTED" in upper_err
-                    or "API_KEY_INVALID" in upper_err
-                )
-                if is_auth_or_perm_err and not with_search:
-                    return None
                 if (
                     "401" in err_text
                     or "UNAUTHENTICATED" in upper_err
                     or "ACCESS_TOKEN_TYPE_UNSUPPORTED" in upper_err
                     or "API_KEY_INVALID" in upper_err
                 ):
+                    return None
+                if ("403" in err_text or "PERMISSION_DENIED" in upper_err) and not with_search:
                     return None
                 if idx_mode == 0 and ("404" in err_text or "NOT_FOUND" in upper_err):
                     break
@@ -226,20 +244,17 @@ async def _try_vertex_rest_with_aq_key(
     expect_json: bool,
     errors_log: list[str],
 ) -> AIResponse | None:
-    """Прямой REST-запрос к Vertex AI / Generative Language для ключей `AQ....`."""
-    models_to_try = [preferred_model, "gemini-2.5-flash", "gemini-2.0-flash"]
-    unique_models = list(dict.fromkeys(m for m in models_to_try if m))
+    """Прямой REST-запрос к Vertex AI с `Authorization: Bearer` для ключей `AQ....`."""
+    unique_models = list(
+        dict.fromkeys(m for m in [preferred_model, "gemini-2.5-flash", "gemini-2.0-flash"] if m)
+    )
     headers = {
         "Authorization": f"Bearer {api_key}",
-        "x-goog-api-key": api_key,
         "Content-Type": "application/json",
     }
-    async with httpx.AsyncClient(timeout=20.0) as http_client:
+    async with httpx.AsyncClient(timeout=15.0) as http_client:
         for m in unique_models:
-            url = (
-                f"https://aiplatform.googleapis.com/v1/publishers/google/models/"
-                f"{m}:generateContent?key={api_key}"
-            )
+            url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{m}:generateContent"
             payload: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": system_context}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -249,7 +264,13 @@ async def _try_vertex_rest_with_aq_key(
                 payload["generationConfig"]["responseMimeType"] = "application/json"
             try:
                 resp = await http_client.post(url, headers=headers, json=payload)
-                resp.raise_for_status()
+                if resp.status_code >= 400:
+                    errors_log.append(
+                        f"[Gemini REST {m}] HTTP {resp.status_code}: {resp.text[:300]}"
+                    )
+                    if resp.status_code in (401, 403):
+                        break
+                    continue
                 data = resp.json()
                 parts = (
                     data.get("candidates", [{}])[0]
@@ -345,7 +366,6 @@ async def ask_ai_navigator_with_meta(
             return res
     elif api_key:
         if api_key.startswith("AQ."):
-            # а) Режим Vertex AI Express Mode для ключей AQ....
             try:
                 vertex_client = genai.Client(vertexai=True, api_key=api_key)
                 res = _run_sdk_client_chain(
@@ -363,14 +383,12 @@ async def ask_ai_navigator_with_meta(
             except Exception as ve:
                 errors_log.append(f"[Gemini VertexAI Init] {type(ve).__name__}: {ve}")
 
-            # б) Прямой REST-запрос к Vertex AI с Authorization: Bearer и ?key=
             res_rest = await _try_vertex_rest_with_aq_key(
                 api_key, preferred_model, prompt, system_context, expect_json, errors_log
             )
             if res_rest is not None:
                 return res_rest
 
-        # в) Стандартный клиент genai.Client(api_key=api_key)
         try:
             std_client = genai.Client(api_key=api_key)
             res = _run_sdk_client_chain(
@@ -424,8 +442,11 @@ async def ask_ai_navigator_with_meta(
                         resp.raise_for_status()
                         data = resp.json()
                         text = data["choices"][0]["message"]["content"]
+                        skip_reason = summarize_gemini_skip_reason(errors_log, api_key)
                         return AIResponse(
-                            text=text, model_used=f"groq: {bm}", is_error=False
+                            text=text,
+                            model_used=f"groq: {bm} | Причина пропуска Gemini: {skip_reason}",
+                            is_error=False,
                         )
                     except Exception as e:
                         err_str = str(e)

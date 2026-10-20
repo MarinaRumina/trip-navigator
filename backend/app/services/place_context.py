@@ -1,0 +1,181 @@
+"""Сервис гео-привязки (Nominatim Reverse Geocoding) и обогащения промпта точки маршрута (`Place`).
+
+Исключает географические галлюцинации ИИ-моделей при генерации и дополнении гидов (`places/{slug}.md`):
+- Запрашивает фактический город, район, улицу и регион по координатам `lat, lng` через OpenStreetMap Nominatim.
+- Определяет соседние точки того же дня маршрута (`prev_place_name -> next_place_name`).
+- Извлекает исходные заметки из KML-карты (`places/{slug}.md`) и формирует промпт со строгим запретом
+  выдумывать другой город, адрес или несуществующие исторические факты.
+"""
+
+import re
+import httpx
+from sqlalchemy.orm import Session
+
+from app.config import NOMINATIM_BASE_URL
+from app.models import Place
+
+
+async def fetch_nominatim_verified_address(lat: float, lng: float) -> str:
+    """Выполняет обратное геокодирование координат через OpenStreetMap Nominatim.
+
+    Args:
+        lat (float): Широта точки маршрута.
+        lng (float): Долгота точки маршрута.
+
+    Returns:
+        str: Проверенный фактический адрес (город, улица, регион и `display_name`)
+        или строка с координатами при недоступности сети.
+    """
+    url = (
+        f"{NOMINATIM_BASE_URL.rstrip('/')}/reverse"
+        f"?format=jsonv2&lat={lat}&lon={lng}&accept-language=ru,sk"
+    )
+    headers = {"User-Agent": "TripPilot/1.0"}
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as http_client:
+            resp = await http_client.get(url, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, dict):
+                return f"Координаты: {lat:.6f}, {lng:.6f}"
+
+            addr = data.get("address") or {}
+            city = (
+                addr.get("city")
+                or addr.get("town")
+                or addr.get("village")
+                or addr.get("municipality")
+                or addr.get("suburb")
+                or addr.get("city_district")
+                or ""
+            )
+            road = (
+                addr.get("road")
+                or addr.get("pedestrian")
+                or addr.get("Aeroway")
+                or addr.get("aeroway")
+                or ""
+            )
+            house = addr.get("house_number") or ""
+            region = addr.get("state") or addr.get("county") or ""
+            display_name = str(data.get("display_name") or "").strip()
+
+            parts: list[str] = []
+            if city:
+                parts.append(f"Город/нас. пункт: {city}")
+            if road:
+                street_full = f"{road} {house}".strip()
+                parts.append(f"Улица: {street_full}")
+            if region:
+                parts.append(f"Регион: {region}")
+            if display_name:
+                parts.append(f"Полный адрес OSM: {display_name}")
+
+            if parts:
+                return " | ".join(parts)
+    except Exception:
+        pass
+
+    return f"Координаты: {lat:.6f}, {lng:.6f}"
+
+
+def get_day_neighbors_context(db: Session, place: Place) -> tuple[str, str]:
+    """Находит предыдущую и следующую точки маршрута того же дня для понимания логистического контекста.
+
+    Args:
+        db (Session): Сессия базы данных поездки.
+        place (Place): Текущая точка маршрута.
+
+    Returns:
+        tuple[str, str]: `(prev_place_name, next_place_name)`.
+    """
+    day_places = (
+        db.query(Place)
+        .filter(Place.day_number == place.day_number)
+        .order_by(Place.sort_order.asc(), Place.id.asc())
+        .all()
+    )
+    if not day_places:
+        return "Начало дня", "Конец дня"
+
+    idx = next((i for i, p in enumerate(day_places) if p.id == place.id), -1)
+    if idx == -1:
+        return day_places[-1].name, "Конец дня"
+
+    prev_name = day_places[idx - 1].name if idx > 0 else "Начало маршрута дня"
+    next_name = (
+        day_places[idx + 1].name
+        if idx + 1 < len(day_places)
+        else "Финал маршрута дня"
+    )
+    return prev_name, next_name
+
+
+def extract_kml_notes_section(markdown_text: str) -> str:
+    """Извлекает исходные заметки и ссылки из KML-карты, чтобы не потерять их при регенерации гида.
+
+    Args:
+        markdown_text (str): Текущее содержимое файла `places/{slug}.md`.
+
+    Returns:
+        str: Блок исходных заметок из карты или весь исходный текст без старого ИИ-дополнения.
+    """
+    if not markdown_text or not markdown_text.strip():
+        return ""
+    cleaned = re.split(r"\n##\s*(?:✨\s*Дополнение от ИИ-гида|🤖\s*Гид от ИИ)", markdown_text)[0]
+    return cleaned.strip()
+
+
+async def build_place_guide_prompt(
+    db: Session,
+    place: Place,
+    existing_md_text: str,
+    mode: str = "generate",
+) -> tuple[str, str]:
+    """Строит верифицированный промпт для генерации/дополнения гида точки без гео-галлюцинаций.
+
+    Args:
+        db (Session): Сессия базы данных поездки.
+        place (Place): ORM-объект точки маршрута.
+        existing_md_text (str): Существующий текст из `places/{slug}.md`.
+        mode (str): Режим `"generate"` или `"append"`.
+
+    Returns:
+        tuple[str, str]: `(prompt, verified_address)`.
+    """
+    verified_address = await fetch_nominatim_verified_address(place.lat, place.lng)
+    prev_place_name, next_place_name = get_day_neighbors_context(db, place)
+    existing_md_notes = (
+        extract_kml_notes_section(existing_md_text)
+        or existing_md_text.strip()
+        or "Заметки отсутствуют"
+    )
+
+    facts_header = (
+        f"ЛОКАЦИЯ: «{place.name}» (День {place.day_number or 1}, категория: {place.layer_category}, "
+        f"координаты: {place.lat}, {place.lng})\n"
+        f"ФАКТИЧЕСКИЙ АДРЕС ПО КООРДИНАТАМ (OpenStreetMap): {verified_address}\n"
+        f"КОНТЕКСТ В МАРШРУТЕ ДНЯ: Находится рядом с точкой '{prev_place_name}' -> '{next_place_name}'\n"
+        f"ИСХОДНЫЕ ЗАМЕТКИ ИЗ КАРТЫ:\n{existing_md_notes}\n\n"
+        f"КРИТИЧЕСКИ ВАЖНО: Никогда не выдумывай другой город или адрес! "
+        f"Описывай место строго по указанному фактическому адресу ({verified_address}) и его роли в маршруте "
+        f"(например, если в названии [МАШИНА] EDENcars рядом с аэропортом Братиславы — это пункт получения нашего прокатного авто "
+        f"в Братиславе в 03:00 ночи из Паспорта поездки context.md, дай практические советы по осмотру авто при приемке ночью, "
+        f"выезду с парковки и проверке виньетки eZnamka!). Если информации нет, запрещено придумывать истории или новые факты.\n\n"
+    )
+
+    if mode == "append" and existing_md_text.strip():
+        task_instruction = (
+            "Дополни существующую заметку проверенными интересными фактами, практическими советами "
+            "(парковка, логистика, билеты или порядок действий на месте) на русском языке в формате Markdown."
+        )
+    else:
+        task_instruction = (
+            "Создай живой, точный и полезный гид по этой точке на русском языке в формате Markdown:\n"
+            "1) О чем это место и его роль в нашем дне маршрута (для исторических мест — реальная история и легенды, "
+            "для логистических/дорожных точек — точная памятка действий),\n"
+            "2) На что обратить внимание на месте,\n"
+            "3) Практические советы (парковка, подъезд, сколько времени заложить)."
+        )
+
+    return facts_header + task_instruction, verified_address
