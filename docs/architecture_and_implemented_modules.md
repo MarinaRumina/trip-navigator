@@ -72,28 +72,29 @@
     - **Сценарий А (Плановая точка $\le 250$ м):** Автоматический Check-in (`status="visited"`, `arrived_at`).
     - **Сценарий Б (Незапланированная остановка + строгая дедупликация 350 м):** Если в радиусе **350 метров** уже есть точка в `Place` или запись в `UnconfirmedStop` в **любом** статусе (`"pending"`, `"promoted_to_place"`, `"discarded"`), новый дубликат не создается ни с одного устройства, пока группа не отъедет дальше **1 км** (`1000 м`).
 
-### 3.4. ИИ-штурман Gemini с поддержкой `AQ....` ключей, повтором без `google_search` и Groq Backup ([`gemini_agent.py`](../backend/app/services/gemini_agent.py))
-- [`reload_env_variables`](../backend/app/services/gemini_agent.py#L64-L89) и [`normalize_backup_url`](../backend/app/services/gemini_agent.py#L46-L61) — динамически перезагружают `.env` (`override=True`), очищают кавычки/пробелы, поддерживают ключи `AQ....` и автоматически дополняют `BACKUP_BASE_URL` суффиксом `/chat/completions`.
-- [`resolve_candidate_models`](../backend/app/services/gemini_agent.py#L92-L143) — опрашивает `client.models.list()` и формирует цепочку `["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]`.
-- [`ask_ai_navigator`](../backend/app/services/gemini_agent.py#L160-L266) — при сбое запроса с `tools=[{"google_search": {}}]` автоматически повторяет запрос к той же модели Gemini **без `google_search`**, при отказе Gemini перебирает резервные модели Groq (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `qwen/qwen3-32b`, `deepseek-r1-distill-llama-70b`) с заголовком `"User-Agent": "TripPilot/1.0"` и собирает все ошибки в полный журнал `errors_log`.
+### 3.4. ИИ-штурман Gemini (`AQ....` Vertex AI Express) и живое обнаружение моделей Groq ([`gemini_agent.py`](../backend/app/services/gemini_agent.py))
+- [`AIResponse`](../backend/app/services/gemini_agent.py#L61-L67) — датакласс ответа, содержащий текст (`text`), точное имя сработавшей модели и провайдера (`model_used`, например `"gemini: gemini-2.5-flash"` или `"groq: qwen/qwen3.8-27b"`) и флаг ошибки (`is_error`).
+- [`reload_env_variables`](../backend/app/services/gemini_agent.py#L84-L100) и [`normalize_backup_url`](../backend/app/services/gemini_agent.py#L74-L81) — динамически перезагружают `.env` (`override=True`), очищают кавычки/пробелы, поддерживают ключи `AQ....` и дополняют `BACKUP_BASE_URL` суффиксом `/chat/completions`.
+- [`discover_live_groq_models`](../backend/app/services/gemini_agent.py#L252-L296) — выполняет `GET /models` к API Groq с заголовком `"User-Agent": "TripPilot/1.0"`, фильтрует только активные текстовые чат-модели (исключая `whisper`, `tts`, `guard`, `vision`, `embedding`, `playai`, `orpheus`) и сортирует их по приоритету качества (`llama-3.3-70b`, `qwen`, `deepseek`, `gemma2`, `llama-3.1`, затем остальные живые модели).
+- [`ask_ai_navigator_with_meta`](../backend/app/services/gemini_agent.py#L299-L410) и [`ask_ai_navigator`](../backend/app/services/gemini_agent.py#L413-L426) — для ключей `AQ....` пробуют по очереди `genai.Client(vertexai=True, api_key=api_key)` (Vertex AI Express Mode), прямой REST-запрос к Vertex AI и стандартный клиент `genai.Client(api_key=api_key)` (с авто-повтором без `google_search`), а затем переключаются на обнаруженные живые модели Groq (с авто-повтором без `response_format` при `400 Bad Request`).
 
 ---
 
 ## 4. Модульные роутеры FastAPI (`backend/app/routers/`)
 
 1. [`trips.py`](../backend/app/routers/trips.py) — список и создание поездок, редактирование `context.md`, импорт `.kml` и генерация сводного отчета `GET /api/trips/{trip_slug}/stats-export`.
-2. [`places.py`](../backend/app/routers/places.py) — CRUD точек маршрута, чтение/запись `places/{slug}.md` и загрузка фотографий в `uploads/`.
+2. [`places.py`](../backend/app/routers/places.py) — CRUD точек маршрута, чтение/запись `places/{slug}.md` (с защитой от записи ошибок ИИ в `.md` файл) и загрузка фотографий в `uploads/`.
 3. [`routing.py`](../backend/app/routers/routing.py) — расчет маршрута `POST /calculate-route` и генератор ссылок на отели `GET /hotel-links` (Booking.com и Google Hotels на 4 взрослых вокруг финальной точки дня).
 4. [`geo.py`](../backend/app/routers/geo.py) — прием `POST /gps-ping`, состояние `GET /gps-state`, подтверждение/отклонение незапланированных остановок и 1-клик сохранение парковки `POST /parking` («Пешком к машине»).
 5. [`expenses.py`](../backend/app/routers/expenses.py) — мультивалютные расходы и категории.
-6. [`ai.py`](../backend/app/routers/ai.py) — генерация и дополнение `.md` гидов через Gemini и контекстный чат штурмана.
+6. [`ai.py`](../backend/app/routers/ai.py) — генерация и дополнение `.md` гидов (возвращает `HTTP 502` при сбое ИИ без порчи `.md` файла и передает `model_used`) и контекстный чат штурмана.
 
 ---
 
 ## 5. Архитектура фронтенда (`frontend/src/`)
 
 - **Клиент API и типы:** [`api.ts`](../frontend/src/api.ts), [`types.ts`](../frontend/src/types.ts).
-- **Утилиты и локализация:** [`utils/navigationLinks.ts`](../frontend/src/utils/navigationLinks.ts) (генератор ссылок Waze, Google Maps, Mapy.cz, очистка Markdown для TTS, гаверсинус), [`i18n/translations.ts`](../frontend/src/i18n/translations.ts) (русский `ltr` и иврит `rtl`).
+- **Утилиты и локализация:** [`utils/navigationLinks.ts`](../frontend/src/utils/navigationLinks.ts) (генератор ссылок Waze, Google Maps, Mapy.cz, очистка Markdown для TTS, гаверсинус), [`utils/env.ts`](../frontend/src/utils/env.ts) (`isLocalDev()` для проверки локального запуска `localhost` / `127.0.0.1` / `DEV`), [`i18n/translations.ts`](../frontend/src/i18n/translations.ts) (русский `ltr` и иврит `rtl`).
 - **Пользовательские хуки (`hooks/`):**
   - [`useThemeAndDirection.ts`](../frontend/src/hooks/useThemeAndDirection.ts)
   - [`useGeoTracker.ts`](../frontend/src/hooks/useGeoTracker.ts)

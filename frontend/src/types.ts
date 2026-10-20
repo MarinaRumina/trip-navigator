@@ -160,6 +160,7 @@ export interface ChatMessageItem {
   role: "user" | "assistant";
   content: string;
   timestamp: string | null;
+  model_used?: string | null;
 }
 
 /** Ссылки быстрого поиска отелей на вечер. */

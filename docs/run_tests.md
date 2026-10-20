@@ -57,12 +57,13 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 9. [`test_analyze_place_semantics_categories_and_durations`](../backend/tests/test_kml_importer.py#L115-L162) — проверяет семантический классификатор `analyze_place_semantics` (старт/аэропорт `0 мин`, транзит `5 мин`, парковки `0 мин`, смотровые/фото `20 мин`, перекусы/колыбы `45 мин`, ужины `60 мин`, ночевки `0 мин`, опции `is_active_in_route=False`, замки `60 мин`).
 10. [`test_import_kml_deduplicates_subpoints_and_parkings`](../backend/tests/test_kml_importer.py#L165-L220) — проверяет деактивацию буквенных подпунктов (`1.1a`) и парковок (`1.9а`), сохранение главного объекта (`1.9б`, `60 мин`) и неразрушающий повторный Upsert.
 
-### 2.3. [`backend/tests/test_gemini_agent.py`](../backend/tests/test_gemini_agent.py) (5 тестов)
+### 2.3. [`backend/tests/test_gemini_agent.py`](../backend/tests/test_gemini_agent.py) (6 тестов)
 11. [`test_load_trip_context_reads_file_or_default`](../backend/tests/test_gemini_agent.py#L10-L18) — проверяет чтение файла `context.md` и возврат дефолтного системного промпта при его отсутствии.
 12. [`test_reload_env_variables_and_normalize_backup_url`](../backend/tests/test_gemini_agent.py#L21-L39) — проверяет принятие `AQ....`-ключей, очистку кавычек и авто-дополнение `/chat/completions` в `BACKUP_BASE_URL`.
-13. [`test_ask_ai_navigator_retries_same_model_without_google_search`](../backend/tests/test_gemini_agent.py#L43-L71) — проверяет автоматический повтор запроса к той же модели Gemini **без `google_search`**, если ключ `AQ.` отклонил `tools`.
-14. [`test_ask_ai_navigator_reports_all_errors_from_gemini_and_backup`](../backend/tests/test_gemini_agent.py#L75-L115) — проверяет вывод полного списка `errors_log` (и по моделям Gemini, и по моделям Groq Backup), если все попытки завершились неудачей.
-15. [`test_ask_ai_navigator_backup_fallback_models_and_user_agent`](../backend/tests/test_gemini_agent.py#L119-L170) — проверяет перебор резервных моделей Groq при `404` и передачу заголовка `"User-Agent": "TripPilot/1.0"`.
+13. [`test_ask_ai_navigator_retries_same_model_without_google_search`](../backend/tests/test_gemini_agent.py#L42-L71) — проверяет автоматический повтор запроса к той же модели Gemini **без `google_search`** и возврат `model_used="gemini: gemini-2.5-flash"`.
+14. [`test_aq_key_vertexai_express_mode`](../backend/tests/test_gemini_agent.py#L75-L103) — проверяет инициализацию `genai.Client(vertexai=True, api_key=...)` для ключей с префиксом `AQ.`.
+15. [`test_ask_ai_navigator_reports_all_errors_from_gemini_and_backup`](../backend/tests/test_gemini_agent.py#L107-L152) — проверяет вывод полного списка `errors_log` (и по моделям Gemini, и по моделям Groq Backup), если все попытки завершились неудачей.
+16. [`test_groq_live_model_discovery_and_400_json_retry`](../backend/tests/test_gemini_agent.py#L156-L220) — проверяет авто-обнаружение живых моделей Groq через `GET /models` (фильтрацию `whisper`/`guard`, приоритетную сортировку `qwen/qwen3.8-27b`) и авто-повтор без `response_format` при `400 Bad Request`.
 
 ### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (4 теста)
 16. [`test_time_parsing_helpers`](../backend/tests/test_routing.py#L27-L31) — проверяет перевод времени `HH:MM` в минуты от полуночи и обратно.

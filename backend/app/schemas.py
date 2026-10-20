@@ -123,6 +123,16 @@ class PlaceResponse(BaseModel):
     created_by: str
     updated_by: str
     updated_at: datetime
+    model_used: Optional[str] = None
+
+
+class PlaceGuideResponse(BaseModel):
+    """Ответ с содержимым Markdown-гида точки и именем сработавшей ИИ-модели."""
+
+    place_id: int
+    slug: str
+    markdown_content: str
+    model_used: Optional[str] = None
 
 
 class PlaceGuideUpdateRequest(BaseModel):
@@ -252,3 +262,11 @@ class AiChatRequest(BaseModel):
     current_lng: Optional[float] = None
     active_day: Optional[int] = None
     use_google_search: bool = True
+
+
+class AiChatResponse(BaseModel):
+    """Ответ ИИ-штурмана в чате с метаданными сработавшей модели (`model_used`)."""
+
+    reply: str
+    model_used: Optional[str] = None
+    message: dict[str, Any]

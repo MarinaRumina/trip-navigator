@@ -11,6 +11,7 @@ import {
   calculateDistanceMeters,
   stripMarkdownForSpeech,
 } from "../utils/navigationLinks";
+import { isLocalDev } from "../utils/env";
 import { useThemeAndDirection } from "../hooks/useThemeAndDirection";
 import { useSpeechGuide } from "../hooks/useSpeechGuide";
 
@@ -40,6 +41,7 @@ export function testStripMarkdownForSpeechScenario(): void {
 export function testCalculateDistanceMetersScenario(): void {
   const dist = calculateDistanceMeters(48.7799, 18.5775, 48.7799, 18.5775);
   expect(dist).toBeCloseTo(0, 1);
+  expect(isLocalDev()).toBe(true);
 }
 
 /**

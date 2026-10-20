@@ -86,13 +86,17 @@ async def test_trips_and_kml_import_and_stats_export():
 
 @pytest.mark.asyncio
 async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
-    """Проверяет CRUD точек, редактирование .md гида, расчет маршрута OSRM и ссылки на отели."""
+    """Проверяет CRUD точек, редактирование .md гида, защиту .md от ошибок ИИ (HTTP 502), маршрут OSRM и отели."""
 
-    async def fake_ai(prompt: str, system_context: str, **kwargs) -> str:
-        return "Легенда о замке от Gemini"
+    async def fake_ai_meta(prompt: str, system_context: str, **kwargs) -> gemini_agent.AIResponse:
+        return gemini_agent.AIResponse(
+            text="Легенда о замке от Gemini",
+            model_used="groq: qwen/qwen3.8-27b",
+            is_error=False,
+        )
 
-    monkeypatch.setattr("app.routers.places.ask_ai_navigator", fake_ai)
-    monkeypatch.setattr("app.routers.ai.ask_ai_navigator", fake_ai)
+    monkeypatch.setattr("app.routers.places.ask_ai_navigator_with_meta", fake_ai_meta)
+    monkeypatch.setattr("app.routers.ai.ask_ai_navigator_with_meta", fake_ai_meta)
 
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -110,12 +114,33 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
             },
         )
         assert p_resp.status_code == 200
+        assert p_resp.json()["model_used"] == "groq: qwen/qwen3.8-27b"
         place_id = p_resp.json()["id"]
 
         guide_resp = await client.get(
             f"/api/trips/slovakia-2026/places/{place_id}/guide"
         )
         assert "Легенда о замке от Gemini" in guide_resp.json()["markdown_content"]
+
+        # Проверяем, что при ошибке ИИ возвращается HTTP 502, а .md файл НЕ портится текстом ошибки
+        async def failing_ai_meta(prompt: str, system_context: str, **kwargs) -> gemini_agent.AIResponse:
+            return gemini_agent.AIResponse(
+                text="Не удалось получить ответ от ИИ-штурмана. Ошибка сети",
+                model_used=None,
+                is_error=True,
+            )
+
+        monkeypatch.setattr("app.routers.ai.ask_ai_navigator_with_meta", failing_ai_meta)
+        err_gen = await client.post(
+            f"/api/trips/slovakia-2026/places/{place_id}/generate-guide",
+            json={"mode": "generate", "user_name": "Марина"},
+        )
+        assert err_gen.status_code == 502
+        guide_after_err = await client.get(
+            f"/api/trips/slovakia-2026/places/{place_id}/guide"
+        )
+        assert "Легенда о замке от Gemini" in guide_after_err.json()["markdown_content"]
+        assert "Не удалось получить ответ" not in guide_after_err.json()["markdown_content"]
 
         # Перенос точки на День 3
         patch_resp = await client.patch(
@@ -146,10 +171,14 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
 async def test_expenses_parking_gps_and_ai_chat(monkeypatch: pytest.MonkeyPatch):
     """Проверяет мультивалютные расходы, парковку «Пешком к машине», GPS-трекинг и ИИ-чат."""
 
-    async def fake_ai(prompt: str, system_context: str, **kwargs) -> str:
-        return "Рекомендую заехать в колыбу рядом!"
+    async def fake_ai_meta(prompt: str, system_context: str, **kwargs) -> gemini_agent.AIResponse:
+        return gemini_agent.AIResponse(
+            text="Рекомендую заехать в колыбу рядом!",
+            model_used="groq: qwen/qwen3.8-27b",
+            is_error=False,
+        )
 
-    monkeypatch.setattr("app.routers.ai.ask_ai_navigator", fake_ai)
+    monkeypatch.setattr("app.routers.ai.ask_ai_navigator_with_meta", fake_ai_meta)
 
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -197,3 +226,4 @@ async def test_expenses_parking_gps_and_ai_chat(monkeypatch: pytest.MonkeyPatch)
         )
         assert chat_resp.status_code == 200
         assert "колыбу" in chat_resp.json()["reply"]
+        assert chat_resp.json()["model_used"] == "groq: qwen/qwen3.8-27b"

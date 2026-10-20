@@ -25,7 +25,11 @@ from app.schemas import (
     PlaceResponse,
     PlaceUpdateRequest,
 )
-from app.services.gemini_agent import ask_ai_navigator, load_trip_context
+from app.services.gemini_agent import (
+    ERROR_PREFIX,
+    ask_ai_navigator_with_meta,
+    load_trip_context,
+)
 from app.services.kml_importer import slugify
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/places", tags=["Places"])
@@ -183,9 +187,10 @@ async def create_place(
     db.refresh(place)
 
     md_path = places_dir / f"{slug}.md"
+    model_used: str | None = None
     if payload.generate_ai_guide:
         sys_ctx = load_trip_context(trip_dir)
-        ai_text = await ask_ai_navigator(
+        ai_res = await ask_ai_navigator_with_meta(
             prompt=(
                 f"Напиши увлекательный краткий аудио-гид (легенды, что посмотреть, советы) "
                 f"для места «{payload.name}» ({payload.lat}, {payload.lng}) в формате Markdown."
@@ -193,7 +198,13 @@ async def create_place(
             system_context=sys_ctx,
             use_google_search=True,
         )
-        md_path.write_text(f"# {payload.name}\n\n{ai_text}\n", encoding="utf-8")
+        if not ai_res.is_error and not ai_res.text.strip().startswith(ERROR_PREFIX):
+            md_path.write_text(
+                f"# {payload.name}\n\n{ai_res.text}\n", encoding="utf-8"
+            )
+            model_used = ai_res.model_used
+        elif not md_path.exists():
+            md_path.write_text(f"# {payload.name}\n\n", encoding="utf-8")
     elif not md_path.exists():
         md_path.write_text(f"# {payload.name}\n\n", encoding="utf-8")
 
@@ -203,7 +214,9 @@ async def create_place(
         "place_create",
         f"Добавлена точка «{place.name}» (День {place.day_number or 0})",
     )
-    return serialize_place(place)
+    resp = serialize_place(place)
+    resp.model_used = model_used
+    return resp
 
 
 @router.patch("/{place_id}", response_model=PlaceResponse)

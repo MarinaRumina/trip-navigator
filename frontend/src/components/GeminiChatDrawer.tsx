@@ -13,6 +13,7 @@ import {
   ConsensusLocation,
   ParticipantName,
 } from "../types";
+import { isLocalDev } from "../utils/env";
 
 export interface GeminiChatDrawerProps {
   isOpen: boolean;
@@ -76,7 +77,11 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
         current_lng: consensus?.lng,
         active_day: activeDay || undefined,
       });
-      setMessages((prev) => [...prev, resp.message]);
+      const assistantMessage: ChatMessageItem = {
+        ...resp.message,
+        model_used: resp.model_used ?? resp.message.model_used ?? null,
+      };
+      setMessages((prev) => [...prev, assistantMessage]);
     } finally {
       setSending(false);
     }
@@ -148,6 +153,11 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
               {m.role === "assistant" ? "🧭 Gemini Штурман" : `👤 ${m.user_name}`}
             </div>
             <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
+            {m.role === "assistant" && isLocalDev() && m.model_used && (
+              <div className="mt-1.5 pt-1 border-t border-border text-[10px] text-muted-foreground font-medium">
+                🤖 Модель: {m.model_used}
+              </div>
+            )}
           </div>
         ))}
       </div>

@@ -59,6 +59,8 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
   const [markdown, setMarkdown] = useState("");
   const [isEditingMd, setIsEditingMd] = useState(false);
   const [loadingAi, setLoadingAi] = useState(false);
+  const [aiModelUsed, setAiModelUsed] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const [status, setStatus] = useState<PlaceStatus>("planned");
   const [skipReason, setSkipReason] = useState("");
@@ -85,6 +87,8 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
     setDepartedAt(place.departed_at ? place.departed_at.slice(0, 16) : "");
     setRating(place.rating || 5);
     setReview(place.user_review || "");
+    setAiModelUsed(null);
+    setAiError(null);
 
     fetchPlaceGuide(tripSlug, place.id)
       .then((res) => setMarkdown(res.markdown_content || ""))
@@ -105,9 +109,14 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
 
   const handleAiGuide = async (mode: "generate" | "append") => {
     setLoadingAi(true);
+    setAiError(null);
     try {
       const res = await generateAiPlaceGuide(tripSlug, place.id, mode, activeUser);
       setMarkdown(res.markdown_content);
+      setAiModelUsed(res.model_used || null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAiError(msg);
     } finally {
       setLoadingAi(false);
     }
@@ -246,6 +255,8 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
               onSaveManualMd={handleSaveManualMd}
               loadingAi={loadingAi}
               onGenerateAi={handleAiGuide}
+              modelUsed={aiModelUsed}
+              aiError={aiError}
               speech={speech}
               t={t}
             />

@@ -138,7 +138,7 @@ export async function generateAiPlaceGuide(
   placeId: number,
   mode: "generate" | "append",
   userName: string
-): Promise<{ markdown_content: string }> {
+): Promise<{ markdown_content: string; model_used?: string | null }> {
   return requestJson(`/api/trips/${tripSlug}/places/${placeId}/generate-guide`, {
     method: "POST",
     body: JSON.stringify({ mode, user_name: userName }),
@@ -327,7 +327,11 @@ export async function sendChatMessage(
     current_lng?: number;
     active_day?: number;
   }
-): Promise<{ reply: string; message: ChatMessageItem }> {
+): Promise<{
+  reply: string;
+  model_used?: string | null;
+  message: ChatMessageItem;
+}> {
   return requestJson(`/api/trips/${tripSlug}/chat`, {
     method: "POST",
     body: JSON.stringify(payload),

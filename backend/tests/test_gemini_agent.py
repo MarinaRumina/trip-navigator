@@ -1,4 +1,4 @@
-"""Модульные тесты для ИИ-сервиса `gemini_agent.py` (AQ.-ключи, повтор без google_search, Groq fallback и полный лог ошибок)."""
+"""Модульные тесты для ИИ-сервиса `gemini_agent.py` (ключи AQ., Vertex AI Express, живой поиск моделей Groq и полный лог ошибок)."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,7 +42,7 @@ def test_reload_env_variables_and_normalize_backup_url(
 async def test_ask_ai_navigator_retries_same_model_without_google_search(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Проверяет автоматический повтор к той же модели Gemini БЕЗ google_search, если ключ AQ. отклонил tools."""
+    """Проверяет автоматический повтор к той же модели Gemini БЕЗ google_search и возврат model_used."""
     attempts: list[tuple[str, bool]] = []
 
     class DummyModels:
@@ -60,13 +60,49 @@ async def test_ask_ai_navigator_retries_same_model_without_google_search(
     monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
     monkeypatch.setenv("BACKUP_API_KEY", "")
 
-    reply = await gemini_agent.ask_ai_navigator(
+    res = await gemini_agent.ask_ai_navigator_with_meta(
         prompt="Расскажи про Бойницкий замок",
         system_context="Контекст",
         use_google_search=True,
     )
-    assert reply == "Успешный ответ от gemini-2.5-flash без search"
+    assert res.text == "Успешный ответ от gemini-2.5-flash без search"
+    assert res.model_used == "gemini: gemini-2.5-flash"
+    assert res.is_error is False
     assert attempts == [("gemini-2.5-flash", True), ("gemini-2.5-flash", False)]
+
+
+@pytest.mark.asyncio
+async def test_aq_key_vertexai_express_mode(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Проверяет инициализацию genai.Client(vertexai=True, api_key=...) для ключей с префиксом AQ."""
+    init_calls: list[dict] = []
+
+    class VertexModels:
+        def list(self):
+            return [SimpleNamespace(name="models/gemini-2.5-flash")]
+
+        def generate_content(self, model: str, contents: str, config: object):
+            return SimpleNamespace(text="Ответ через Vertex AI Express Mode")
+
+    def fake_client_factory(**kwargs):
+        init_calls.append(kwargs)
+        return SimpleNamespace(models=VertexModels())
+
+    monkeypatch.setattr(gemini_agent, "client", None)
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.test_vertex_express_key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("BACKUP_API_KEY", "")
+    monkeypatch.setattr(gemini_agent.genai, "Client", fake_client_factory)
+
+    res = await gemini_agent.ask_ai_navigator_with_meta(
+        prompt="Привет",
+        system_context="Контекст",
+        use_google_search=False,
+    )
+    assert res.text == "Ответ через Vertex AI Express Mode"
+    assert res.model_used == "gemini: gemini-2.5-flash"
+    assert init_calls[0] == {"vertexai": True, "api_key": "AQ.test_vertex_express_key"}
 
 
 @pytest.mark.asyncio
@@ -92,6 +128,9 @@ async def test_ask_ai_navigator_reports_all_errors_from_gemini_and_backup(
         async def __aexit__(self, *args):
             pass
 
+        async def get(self, url, headers=None):
+            raise RuntimeError("Groq /models unreachable")
+
         async def post(self, url, headers=None, json=None):
             assert headers.get("User-Agent") == "TripPilot/1.0"
             raise RuntimeError(f"Groq 404 on {json.get('model')}")
@@ -103,42 +142,59 @@ async def test_ask_ai_navigator_reports_all_errors_from_gemini_and_backup(
     monkeypatch.setattr(
         gemini_agent.genai,
         "Client",
-        lambda api_key: SimpleNamespace(models=FailingModels()),
+        lambda **kwargs: SimpleNamespace(models=FailingModels()),
     )
     monkeypatch.setattr(gemini_agent.httpx, "AsyncClient", FailingHttpClient)
 
-    reply = await gemini_agent.ask_ai_navigator("Тест", "Контекст")
-    assert "Полный журнал ошибок SDK" in reply
-    assert "API_KEY_INVALID: Key AQ.invalid rejected by Google" in reply
-    assert "Groq 404 on llama-3.3-70b-versatile" in reply
+    res = await gemini_agent.ask_ai_navigator_with_meta("Тест", "Контекст")
+    assert res.is_error is True
+    assert res.model_used is None
+    assert "Полный журнал ошибок SDK" in res.text
+    assert "API_KEY_INVALID: Key AQ.invalid rejected by Google" in res.text
+    assert "Groq 404 on llama-3.3-70b-versatile" in res.text
 
 
 @pytest.mark.asyncio
-async def test_ask_ai_navigator_backup_fallback_models_and_user_agent(
+async def test_groq_live_model_discovery_and_400_json_retry(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Проверяет перебор резервных моделей Groq при 404 на первой модели и передачу User-Agent."""
+    """Проверяет GET /models у Groq (фильтрацию whisper/tts/guard, сортировку) и повтор без response_format при 400."""
     monkeypatch.setattr(gemini_agent, "client", None)
     monkeypatch.setenv("GEMINI_API_KEY", "")
-    monkeypatch.setenv("BACKUP_API_KEY", "test-backup-key")
+    monkeypatch.setenv("BACKUP_API_KEY", "gsk_live_test")
     monkeypatch.setenv("BACKUP_BASE_URL", "https://api.groq.com/openai/v1")
-    monkeypatch.setenv("BACKUP_MODEL", "bad-groq-model")
+    monkeypatch.setenv("BACKUP_MODEL", "deprecated-model")
 
-    called_backup_models: list[str] = []
+    post_calls: list[tuple[str, bool]] = []
 
-    class DummyResponse:
-        def __init__(self, model_used: str):
-            self.model_used = model_used
+    class DummyGetResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "data": [
+                    {"id": "whisper-large-v3", "active": True},
+                    {"id": "llama-guard-3-8b", "active": True},
+                    {"id": "gemma2-9b-it", "active": True},
+                    {"id": "qwen/qwen3.8-27b", "active": True},
+                ]
+            }
+
+    class DummyPostResponse:
+        def __init__(self, model_id: str, has_json_fmt: bool):
+            self.model_id = model_id
+            self.has_json_fmt = has_json_fmt
 
         def raise_for_status(self):
-            if self.model_used == "bad-groq-model":
-                raise RuntimeError("404 Model not found")
+            if self.has_json_fmt:
+                raise RuntimeError("400 Bad Request: response_format not supported")
             return None
 
         def json(self):
             return {
                 "choices": [
-                    {"message": {"content": f"Ответ от Groq ({self.model_used})"}}
+                    {"message": {"content": f'{{"ok": true, "model": "{self.model_id}"}}'}}
                 ]
             }
 
@@ -152,16 +208,24 @@ async def test_ask_ai_navigator_backup_fallback_models_and_user_agent(
         async def __aexit__(self, *args):
             pass
 
+        async def get(self, url, headers=None):
+            assert url == "https://api.groq.com/openai/v1/models"
+            assert headers.get("User-Agent") == "TripPilot/1.0"
+            return DummyGetResponse()
+
         async def post(self, url, headers=None, json=None):
             assert url == "https://api.groq.com/openai/v1/chat/completions"
-            assert headers.get("User-Agent") == "TripPilot/1.0"
-            m = json["model"]
-            called_backup_models.append(m)
-            return DummyResponse(m)
+            has_fmt = "response_format" in json
+            post_calls.append((json["model"], has_fmt))
+            return DummyPostResponse(json["model"], has_fmt)
 
     monkeypatch.setattr(gemini_agent.httpx, "AsyncClient", DummyAsyncClient)
-    backup_reply = await gemini_agent.ask_ai_navigator(
-        "Привет", "Контекст", expect_json=True
+    res = await gemini_agent.ask_ai_navigator_with_meta(
+        "Верни JSON", "Контекст", expect_json=True
     )
-    assert backup_reply == "Ответ от Groq (llama-3.3-70b-versatile)"
-    assert called_backup_models == ["bad-groq-model", "llama-3.3-70b-versatile"]
+    assert res.is_error is False
+    assert res.model_used == "groq: qwen/qwen3.8-27b"
+    assert post_calls == [
+        ("qwen/qwen3.8-27b", True),
+        ("qwen/qwen3.8-27b", False),
+    ]

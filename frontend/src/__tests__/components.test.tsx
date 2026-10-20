@@ -26,6 +26,7 @@ vi.mock("../api", () => ({
   }),
   generateAiPlaceGuide: vi.fn().mockResolvedValue({
     markdown_content: "# Сгенерировано Gemini\nНовый рассказ",
+    model_used: "groq: qwen/qwen3.8-27b",
   }),
   fetchExpenseCategories: vi
     .fn()
@@ -69,12 +70,14 @@ vi.mock("../api", () => ({
   fetchChatHistory: vi.fn().mockResolvedValue([]),
   sendChatMessage: vi.fn().mockResolvedValue({
     reply: "Ответ штурмана",
+    model_used: "groq: qwen/qwen3.8-27b",
     message: {
       id: 99,
       user_name: "Gemini",
       role: "assistant",
       content: "Советую заехать в Чичманы!",
       timestamp: "2026-10-24T12:00:00Z",
+      model_used: "groq: qwen/qwen3.8-27b",
     },
   }),
   fetchTripStatsReport: vi.fn().mockResolvedValue({
@@ -376,6 +379,14 @@ export async function testPlaceCardModalTabsScenario(): Promise<void> {
     expect(screen.getByText(/Легенда о замке/)).toBeInTheDocument();
   });
 
+  // Проверяем генерацию ИИ-гида и отображение бейджа модели на Local Dev
+  fireEvent.click(screen.getByText(TRANSLATIONS.ru.generateGeminiGuide));
+  await waitFor(() => {
+    expect(
+      screen.getByText(/🤖 Ответ от модели \(Local Dev\): groq: qwen\/qwen3\.8-27b/)
+    ).toBeInTheDocument();
+  });
+
   fireEvent.click(screen.getByText(TRANSLATIONS.ru.tabExpenses));
   await waitFor(() => {
     expect(screen.getByText(/Билеты в замок/)).toBeInTheDocument();
@@ -423,6 +434,9 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
 
   await waitFor(() => {
     expect(screen.getByText(/Советую заехать в Чичманы!/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/🤖 Модель: groq: qwen\/qwen3\.8-27b/)
+    ).toBeInTheDocument();
   });
 }
 
