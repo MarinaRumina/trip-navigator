@@ -1,0 +1,199 @@
+"""Интеграционные тесты для всех FastAPI-роутеров (`trips`, `places`, `routing`, `geo`, `expenses`, `ai`)."""
+
+from pathlib import Path
+import httpx
+from httpx import ASGITransport
+import pytest
+
+from app.database import _ENGINE_CACHE
+from app.main import app
+from app.routers.expenses import convert_to_base_currency
+from app.services import gemini_agent
+
+TEST_KML = b"""<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Folder>
+      <name>\xd0\x94\xd0\xb5\xd0\xbd\xd1\x8c 1 - \xd0\xa2\xd0\xb0\xd1\x82\xd1\x80\xd1\x8b</name>
+      <Placemark>
+        <name>Tatranska Lomnica</name>
+        <description>Mountain resort</description>
+        <Point><coordinates>20.2797,49.1653,0</coordinates></Point>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>
+"""
+
+
+@pytest.fixture(autouse=True)
+def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Изолирует файловое хранилище поездок во временную директорию для каждого теста."""
+    _ENGINE_CACHE.clear()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "trips"))
+    yield
+    _ENGINE_CACHE.clear()
+
+
+def test_convert_to_base_currency_math_and_edge_cases():
+    """Проверяет точность мультивалютной конвертации (EUR, USD, ILS) и защиту от деления на ноль."""
+    rates = {"EUR": 1.0, "USD": 1.08, "ILS": 4.0}
+    assert convert_to_base_currency(50.0, "EUR", rates, "EUR") == (50.0, 1.0)
+    assert convert_to_base_currency(400.0, "ILS", rates, "EUR") == (100.0, 4.0)
+    assert convert_to_base_currency(108.0, "USD", rates, "EUR") == (100.0, 1.08)
+
+    # Защита от нулевого курса (fallback к DEFAULT_FX_RATES)
+    assert convert_to_base_currency(400.0, "ILS", {"ILS": 0}, "EUR") == (100.0, 4.0)
+
+    with pytest.raises(ValueError):
+        convert_to_base_currency(0, "EUR", rates, "EUR")
+
+
+@pytest.mark.asyncio
+async def test_trips_and_kml_import_and_stats_export():
+    """Проверяет создание поездки, загрузку KML-карты, обновление context.md и экспорт отчета."""
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/api/trips")
+        assert resp.status_code == 200
+        assert any(t["slug"] == "slovakia-2026" for t in resp.json())
+
+        create_resp = await client.post(
+            "/api/trips",
+            json={
+                "name": "Австрия 2027",
+                "slug": "austria-2027",
+                "base_currency": "EUR",
+                "start_date": "2027-05-01",
+                "end_date": "2027-05-07",
+            },
+        )
+        assert create_resp.status_code == 200
+        assert create_resp.json()["slug"] == "austria-2027"
+
+        kml_resp = await client.post(
+            "/api/trips/slovakia-2026/import-kml",
+            files={"file": ("map.kml", TEST_KML, "application/vnd.google-earth.kml+xml")},
+            data={"updated_by": "Марина"},
+        )
+        assert kml_resp.status_code == 200
+        assert kml_resp.json()["created"] == 1
+
+        stats_resp = await client.get("/api/trips/slovakia-2026/stats-export")
+        assert stats_resp.status_code == 200
+        assert "markdown_report" in stats_resp.json()
+
+
+@pytest.mark.asyncio
+async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
+    """Проверяет CRUD точек, редактирование .md гида, расчет маршрута OSRM и ссылки на отели."""
+
+    async def fake_ai(prompt: str, system_context: str, **kwargs) -> str:
+        return "Легенда о замке от Gemini"
+
+    monkeypatch.setattr("app.routers.places.ask_ai_navigator", fake_ai)
+    monkeypatch.setattr("app.routers.ai.ask_ai_navigator", fake_ai)
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        p_resp = await client.post(
+            "/api/trips/slovakia-2026/places",
+            json={
+                "name": "Замок Девин",
+                "lat": 48.1739,
+                "lng": 16.9791,
+                "day_number": 1,
+                "layer_category": "main",
+                "is_unplanned": True,
+                "generate_ai_guide": True,
+                "created_by": "Дима",
+            },
+        )
+        assert p_resp.status_code == 200
+        place_id = p_resp.json()["id"]
+
+        guide_resp = await client.get(
+            f"/api/trips/slovakia-2026/places/{place_id}/guide"
+        )
+        assert "Легенда о замке от Gemini" in guide_resp.json()["markdown_content"]
+
+        # Перенос точки на День 3
+        patch_resp = await client.patch(
+            f"/api/trips/slovakia-2026/places/{place_id}",
+            json={"postponed_to_day": 3, "updated_by": "Марина"},
+        )
+        assert patch_resp.status_code == 200
+        assert patch_resp.json()["day_number"] == 3
+        assert patch_resp.json()["postponed_from_day"] == 1
+
+        # Расчет маршрута Дня 3
+        route_resp = await client.post(
+            "/api/trips/slovakia-2026/calculate-route",
+            json={"day_number": 3, "start_time": "09:00"},
+        )
+        assert route_resp.status_code == 200
+        assert len(route_resp.json()["stops"]) == 1
+
+        # Поиск отелей на вечер
+        hotel_resp = await client.get(
+            "/api/trips/slovakia-2026/hotel-links?day_number=3&adults=4"
+        )
+        assert hotel_resp.status_code == 200
+        assert "booking.com" in hotel_resp.json()["booking_url"]
+
+
+@pytest.mark.asyncio
+async def test_expenses_parking_gps_and_ai_chat(monkeypatch: pytest.MonkeyPatch):
+    """Проверяет мультивалютные расходы, парковку «Пешком к машине», GPS-трекинг и ИИ-чат."""
+
+    async def fake_ai(prompt: str, system_context: str, **kwargs) -> str:
+        return "Рекомендую заехать в колыбу рядом!"
+
+    monkeypatch.setattr("app.routers.ai.ask_ai_navigator", fake_ai)
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # Добавление расхода в шекелях (ILS) с кастомной категорией
+        exp_resp = await client.post(
+            "/api/trips/slovakia-2026/expenses",
+            json={
+                "day_number": 1,
+                "title": "Обед в колыбе",
+                "category": "Дегустация сыра",
+                "amount_original": 200.0,
+                "currency_original": "ILS",
+                "created_by": "Светлана",
+            },
+        )
+        assert exp_resp.status_code == 200
+        assert exp_resp.json()["amount_base"] == 50.0  # 200 ILS / 4.0 = 50 EUR
+
+        cats_resp = await client.get("/api/trips/slovakia-2026/expense-categories")
+        assert "Дегустация сыра" in cats_resp.json()
+
+        # Сохранение парковки
+        park_resp = await client.post(
+            "/api/trips/slovakia-2026/parking",
+            json={
+                "lat": 48.7790,
+                "lng": 18.5770,
+                "note": "У входа в парк, сектор B",
+                "user_name": "Дима",
+            },
+        )
+        assert park_resp.status_code == 200
+        assert park_resp.json()["layer_category"] == "parking"
+
+        # Отправка сообщения в ИИ-чат
+        chat_resp = await client.post(
+            "/api/trips/slovakia-2026/chat",
+            json={
+                "user_name": "Вика",
+                "message": "Где вкусно поесть рядом?",
+                "current_lat": 48.7790,
+                "current_lng": 18.5770,
+                "active_day": 1,
+            },
+        )
+        assert chat_resp.status_code == 200
+        assert "колыбу" in chat_resp.json()["reply"]

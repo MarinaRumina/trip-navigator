@@ -1,0 +1,254 @@
+"""Pydantic v2 схемы для валидации входящих запросов и сериализации ответов API.
+
+Содержит модели данных для поездок, локаций маршрута, OSRM-симуляции,
+GPS-трекинга, мультивалютных расходов и чата с ИИ-штурманом Gemini.
+"""
+
+from datetime import datetime
+from typing import Any, Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ExternalLinkSchema(BaseModel):
+    """Внешняя ссылка на ресурс, привязанная к точке маршрута."""
+
+    title: str
+    url: str
+
+
+class TripCreateRequest(BaseModel):
+    """Запрос на создание новой поездки."""
+
+    name: str = Field(..., min_length=1, description="Название поездки")
+    slug: Optional[str] = Field(None, description="Уникальный slug папки поездки")
+    base_currency: str = Field("EUR", description="Базовая валюта (EUR, USD, ILS)")
+    start_date: str = Field("2026-10-24", description="Дата начала YYYY-MM-DD")
+    end_date: str = Field("2026-10-31", description="Дата окончания YYYY-MM-DD")
+    context_md: Optional[str] = Field(None, description="Начальный текст context.md")
+
+
+class TripSettingsResponse(BaseModel):
+    """Ответ с настройками поездки и курсами валют."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    slug: str
+    base_currency: str
+    start_date: str
+    end_date: str
+    fx_rates: dict[str, float]
+
+
+class PlaceCreateRequest(BaseModel):
+    """Запрос на создание новой точки маршрута (включая Unplanned точки с карты)."""
+
+    name: str
+    lat: float
+    lng: float
+    day_number: Optional[int] = 0
+    sort_order: Optional[int] = None
+    layer_category: str = "main"
+    status: str = "planned"
+    is_active_in_route: bool = True
+    is_unplanned: bool = False
+    open_time: Optional[str] = None
+    close_time: Optional[str] = None
+    requires_daylight: bool = True
+    planned_duration_min: int = 60
+    created_by: str = "Марина"
+    generate_ai_guide: bool = False
+
+
+class PlaceUpdateRequest(BaseModel):
+    """Запрос на частичное обновление параметров точки маршрута."""
+
+    name: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    day_number: Optional[int] = None
+    sort_order: Optional[int] = None
+    layer_category: Optional[str] = None
+    status: Optional[str] = None
+    is_active_in_route: Optional[bool] = None
+    is_unplanned: Optional[bool] = None
+    skip_reason: Optional[str] = None
+    postponed_from_day: Optional[int] = None
+    postponed_to_day: Optional[int] = None
+    open_time: Optional[str] = None
+    close_time: Optional[str] = None
+    requires_daylight: Optional[bool] = None
+    planned_duration_min: Optional[int] = None
+    arrived_at: Optional[datetime] = None
+    departed_at: Optional[datetime] = None
+    actual_duration_min: Optional[int] = None
+    rating: Optional[int] = Field(None, ge=1, le=5)
+    user_review: Optional[str] = None
+    force_keep_despite_conflict: Optional[bool] = None
+    updated_by: str = "Марина"
+
+
+class PlaceResponse(BaseModel):
+    """Полное представление точки маршрута для фронтенда."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    slug: str
+    name: str
+    lat: float
+    lng: float
+    day_number: Optional[int]
+    sort_order: int
+    layer_category: str
+    status: str
+    is_active_in_route: bool
+    is_unplanned: bool
+    skip_reason: Optional[str]
+    postponed_from_day: Optional[int]
+    postponed_to_day: Optional[int]
+    open_time: Optional[str]
+    close_time: Optional[str]
+    requires_daylight: bool
+    planned_duration_min: int
+    external_links: list[ExternalLinkSchema]
+    arrived_at: Optional[datetime]
+    departed_at: Optional[datetime]
+    actual_duration_min: Optional[int]
+    rating: Optional[int]
+    user_review: Optional[str]
+    photos: list[str]
+    force_keep_despite_conflict: bool
+    created_by: str
+    updated_by: str
+    updated_at: datetime
+
+
+class PlaceGuideUpdateRequest(BaseModel):
+    """Запрос на сохранение Markdown-гида точки (`places/{slug}.md`)."""
+
+    markdown_content: str
+    updated_by: str = "Марина"
+
+
+class CalculateRouteRequest(BaseModel):
+    """Запрос на расчет маршрута дня и симуляцию What-If («Примерить в маршрут»)."""
+
+    day_number: int = Field(..., ge=1, le=30)
+    start_time: str = Field("09:00", description="Время старта маршрута HH:MM")
+    start_lat: Optional[float] = None
+    start_lng: Optional[float] = None
+    active_place_ids: Optional[list[int]] = None
+    preview_place_id: Optional[int] = Field(
+        None,
+        description="ID опциональной точки для симуляции крюка (What-If)",
+    )
+
+
+class RouteStopETASchema(BaseModel):
+    """Расчетный тайминг конкретной остановки в цепочке маршрута дня."""
+
+    place_id: int
+    name: str
+    lat: float
+    lng: float
+    eta: str
+    etd: str
+    planned_duration_min: int
+    effective_duration_min: int = 0
+    drive_from_prev_min: int
+    distance_from_prev_km: float
+    prev_place_id: Optional[int] = None
+    prev_place_name: Optional[str] = None
+    leg_coords: list[list[float]] = Field(default_factory=list)
+    sunset_time: str
+    close_time: Optional[str]
+    requires_daylight: bool
+    has_conflict: bool
+    conflict_type: Optional[str] = None
+    conflict_reason: Optional[str] = None
+    recommended_postpone_day: Optional[int] = None
+    recommended_postpone_detour_km: Optional[float] = None
+
+
+class CalculateRouteResponse(BaseModel):
+    """Результат расчета маршрута через OSRM и проверки конфликтов с закатом/закрытием."""
+
+    day_number: int
+    date_str: str
+    sunset_time: str
+    total_drive_min: int
+    total_distance_km: float
+    detour_delta_min: int = 0
+    detour_delta_km: float = 0.0
+    geometry_coords: list[list[float]]
+    stops: list[RouteStopETASchema]
+
+
+class GpsPingRequest(BaseModel):
+    """Пакет геопозиции от мобильного устройства участника или ручной коррекции."""
+
+    user_name: str = "Марина"
+    lat: float
+    lng: float
+    accuracy_meters: float = 15.0
+    is_manual_override: bool = False
+    timestamp: Optional[datetime] = None
+
+
+class UnconfirmedStopResponse(BaseModel):
+    """Обнаруженная фоновая остановка (>= 4 минут в радиусе 250 м)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    lat: float
+    lng: float
+    started_at: datetime
+    ended_at: datetime
+    duration_min: int
+    suggested_name: Optional[str]
+    status: str
+    detected_by_user: str
+
+
+class ExpenseCreateRequest(BaseModel):
+    """Запрос на добавление расхода с мультивалютной конвертацией."""
+
+    place_id: Optional[int] = None
+    day_number: int = 1
+    title: str
+    category: str
+    amount_original: float = Field(..., gt=0)
+    currency_original: str = "EUR"
+    created_by: str = "Марина"
+
+
+class ExpenseResponse(BaseModel):
+    """Ответ с сохраненным расходом в исходной и базовой валюте."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    place_id: Optional[int]
+    day_number: int
+    title: str
+    category: str
+    amount_original: float
+    currency_original: str
+    amount_base: float
+    exchange_rate_used: float
+    created_by: str
+    created_at: datetime
+
+
+class AiChatRequest(BaseModel):
+    """Запрос к ИИ-штурману Gemini с учетом контекста поездки и текущей геопозиции."""
+
+    user_name: str = "Марина"
+    message: str
+    current_lat: Optional[float] = None
+    current_lng: Optional[float] = None
+    active_day: Optional[int] = None
+    use_google_search: bool = True

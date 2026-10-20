@@ -1,0 +1,181 @@
+/**
+ * Подкомпонент панели вкладок дней, фильтров слоев и поиска на карте `MapToolbar`.
+ * Обеспечивает выбор дня (`Все дни`, `День 1`..`8`, `Рядом со мной`),
+ * приглушение основного маршрута (40% opacity), переключение слоев, кнопку «Поправить геопозицию»
+ * и защиту от проваливания кликов сквозь тулбар на карту Leaflet (`L.DomEvent.disableClickPropagation`).
+ */
+import React, { useEffect, useRef } from "react";
+import L from "leaflet";
+import { Crosshair, EyeOff, Search } from "lucide-react";
+import { TranslationDictionary } from "../i18n/translations";
+import { LayerCategory } from "../types";
+
+export interface MapToolbarProps {
+  activeDay: number | null;
+  nearMeMode: boolean;
+  onSelectDay: (day: number | null, nearMe?: boolean) => void;
+  enabledLayers: Record<LayerCategory, boolean>;
+  onToggleLayer: (cat: LayerCategory) => void;
+  dimPrimaryRoute: boolean;
+  onToggleDimPrimary: () => void;
+  searchQuery: string;
+  onChangeSearchQuery: (v: string) => void;
+  onSearchSubmit: (e: React.FormEvent) => void;
+  fixingGpsMode: boolean;
+  onToggleFixingGps: () => void;
+  t: TranslationDictionary;
+}
+
+/**
+ * Отображает верхнюю панель управления картой (дни, слои, поиск, ручная коррекция GPS).
+ *
+ * @param props Свойства `MapToolbarProps`.
+ * @returns JSX-элемент панели управления картой.
+ */
+export const MapToolbar: React.FC<MapToolbarProps> = ({
+  activeDay,
+  nearMeMode,
+  onSelectDay,
+  enabledLayers,
+  onToggleLayer,
+  dimPrimaryRoute,
+  onToggleDimPrimary,
+  searchQuery,
+  onChangeSearchQuery,
+  onSearchSubmit,
+  fixingGpsMode,
+  onToggleFixingGps,
+  t,
+}) => {
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (toolbarRef.current && L?.DomEvent?.disableClickPropagation) {
+      L.DomEvent.disableClickPropagation(toolbarRef.current);
+    }
+  }, []);
+
+  return (
+    <div
+      ref={toolbarRef}
+      onClick={(e) => e.stopPropagation()}
+      className="z-20 relative"
+    >
+      <div className="bg-card border-b border-border px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => onSelectDay(null, false)}
+          className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
+            activeDay === null && !nearMeMode
+              ? "bg-accent text-foreground border-border"
+              : "bg-surface text-muted-foreground border-border"
+          }`}
+        >
+          {t.allDays}
+        </button>
+
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((day) => (
+          <button
+            key={day}
+            type="button"
+            onClick={() => onSelectDay(day, false)}
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
+              activeDay === day && !nearMeMode
+                ? "bg-accent text-foreground border-border"
+                : "bg-surface text-foreground border-border"
+            }`}
+          >
+            {t.dayPrefix} {day}
+          </button>
+        ))}
+
+        <button
+          type="button"
+          onClick={() => onSelectDay(null, true)}
+          className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
+            nearMeMode
+              ? "bg-accent text-foreground border-border"
+              : "bg-surface text-primary border-border"
+          }`}
+        >
+          📍 {t.nearMe}
+        </button>
+      </div>
+
+      <div className="bg-surface border-b border-border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="px-2 py-1 rounded-lg bg-card border border-border font-semibold text-foreground">
+            {t.layerMain}
+          </span>
+
+          <button
+            type="button"
+            onClick={onToggleDimPrimary}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-medium ${
+              dimPrimaryRoute
+                ? "bg-accent text-foreground"
+                : "bg-card text-muted-foreground"
+            }`}
+          >
+            <EyeOff className="w-3.5 h-3.5" />
+            <span>{t.dimPrimaryRoute}</span>
+          </button>
+
+          {(
+            [
+              ["optional", t.layerOptional],
+              ["entertainment", t.layerEntertainment],
+              ["food", t.layerFood],
+              ["hotel", t.layerHotel],
+            ] as Array<[LayerCategory, string]>
+          ).map(([cat, label]) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => onToggleLayer(cat)}
+              className={`px-2 py-1 rounded-lg border border-border font-medium ${
+                enabledLayers[cat]
+                  ? "bg-card text-foreground"
+                  : "bg-muted text-muted-foreground opacity-50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <form onSubmit={onSearchSubmit} className="flex items-center gap-1">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onChangeSearchQuery(e.target.value)}
+              placeholder="Поиск места на карте..."
+              className="bg-card text-foreground border border-border rounded-lg px-2.5 py-1 text-xs"
+            />
+            <button
+              type="submit"
+              aria-label="Найти место"
+              className="bg-card hover:bg-muted text-foreground border border-border rounded-lg p-1.5"
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={onToggleFixingGps}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border font-semibold ${
+              fixingGpsMode
+                ? "bg-accent text-foreground"
+                : "bg-card text-primary"
+            }`}
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>{t.fixGpsPosition}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,108 @@
+# 🏗️ Архитектура и реализованные модули проекта TripPilot
+
+Документ описывает полную структуру хранения данных, схему SQLite, бизнес-сервисы бэкенда на FastAPI и модульную архитектуру фронтенда на React 18 + TypeScript + Tailwind CSS + Leaflet.
+
+---
+
+## 1. Архитектура хранения: File-First + Изолированный SQLite (WAL) на каждую поездку
+
+Каждая поездка живет в собственной изолированной директории `data/trips/{trip_slug}/` (по умолчанию — [`data/trips/slovakia-2026/`](../data/trips/slovakia-2026/)):
+
+- `data/trips/{trip_slug}/trip.db` — база данных SQLite в режиме `PRAGMA journal_mode=WAL` для безопасного конкурентного доступа с нескольких устройств семьи.
+- `data/trips/{trip_slug}/source_map.kml` — резервная копия оригинального KML-файла, загруженного из Google My Maps.
+- [`data/trips/slovakia-2026/context.md`](../data/trips/slovakia-2026/context.md) — глобальный контекст поездки, состав участников («Марина», «Дима», «Вика», «Светлана») и предпочтения, передаваемые в системную инструкцию Gemini.
+- `data/trips/{trip_slug}/places/{place_slug}.md` — индивидуальный Markdown-файл для каждой точки маршрута с историей, легендами, советами и заметками для чтения вслух через голосовой синтезатор.
+- `data/trips/{trip_slug}/uploads/` — загруженные участниками фотографии локаций.
+
+Управление путями и защита от Path Traversal реализованы в [`backend/app/config.py`](../backend/app/config.py#L40-L98) (функции [`get_data_root`](../backend/app/config.py#L40-L54), [`sanitize_trip_slug`](../backend/app/config.py#L57-L71), [`get_trip_dir`](../backend/app/config.py#L74-L98)), а пул движков SQLAlchemy с автоматической настройкой `WAL` и сидингом справочников — в [`backend/app/database.py`](../backend/app/database.py#L31-L120).
+
+---
+
+## 2. Схема базы данных (`backend/app/models.py`)
+
+Все ORM-модели описаны в [`backend/app/models.py`](../backend/app/models.py):
+
+| Модель | Таблица | Назначение и ключевые поля |
+| :--- | :--- | :--- |
+| [`TripSettings`](../backend/app/models.py#L31-L55) | `trip_settings` | Настройки поездки: `name`, `slug`, `base_currency` (`EUR`), `start_date` (`2026-10-24`), `end_date` (`2026-10-31`), `fx_rates_json`. |
+| [`Place`](../backend/app/models.py#L58-L120) | `places` | Локация маршрута: `slug`, `name`, `lat`, `lng`, `day_number` (`0..8`), `sort_order`, `layer_category` (`main`, `optional`, `food`, `entertainment`, `hotel`, `parking`), `status` (`planned`, `visited`, `skipped`, `postponed`), `is_active_in_route`, `is_unplanned`, `skip_reason`, `postponed_from_day`, `postponed_to_day`, `open_time`, `close_time`, `requires_daylight`, `planned_duration_min`, `arrived_at`, `departed_at`, `actual_duration_min`, `rating`, `user_review`, `photos_json`, `force_keep_despite_conflict`. |
+| [`UnconfirmedStop`](../backend/app/models.py#L123-L147) | `unconfirmed_stops` | Буфер обнаруженных фоновых остановок ($\ge 4$ мин в радиусе 250 м): `lat`, `lng`, `started_at`, `ended_at`, `duration_min`, `suggested_name`, `status` (`pending`, `promoted_to_place`, `discarded`), `detected_by_user`. |
+| [`Expense`](../backend/app/models.py#L150-L176) | `expenses` | Мультивалютный расход: `place_id`, `day_number`, `title`, `category`, `amount_original`, `currency_original` (`EUR`, `USD`, `ILS`), `amount_base` (в `EUR`), `exchange_rate_used`, `created_by`. |
+| [`ExpenseCategory`](../backend/app/models.py#L179-L190) | `expense_categories` | Справочник категорий расходов (предзаполнен 8 базовыми категориями + автоматически пополняется пользовательскими). |
+| [`DeviceLocation`](../backend/app/models.py#L193-L212) | `device_locations` | Последняя координата каждого участника (`user_name` PK, `lat`, `lng`, `accuracy_meters`, `is_manual_override`, `updated_at`). |
+| [`GpsPing`](../backend/app/models.py#L215-L234) | `gps_pings` | Временной ряд GPS-пингов для работы скользящего окна Stay-Point кластеризации. |
+| [`AuditLog`](../backend/app/models.py#L237-L254) | `audit_logs` | Журнал всех действий участников (`user_name`, `action_type`, `description`, `timestamp`). |
+| [`ChatMessage`](../backend/app/models.py#L257-L274) | `chat_messages` | История сообщений чата с ИИ-штурманом Gemini (`role`: `user` / `assistant`). |
+
+---
+
+## 3. Сервисы бэкенда (`backend/app/services/`)
+
+### 3.1. Умный семантический импорт KML, дедупликация подпунктов и неразрушающий Upsert ([`kml_importer.py`](../backend/app/services/kml_importer.py))
+- [`slugify`](../backend/app/services/kml_importer.py#L34-L38) — транслитерация и нормализация русских/словацких названий в безопасные имена `.md` файлов.
+- [`haversine_meters`](../backend/app/services/kml_importer.py#L41-L49) — точный расчет расстояния на сфере в метрах.
+- [`extract_number_and_suffix`](../backend/app/services/kml_importer.py#L52-L64) — извлечение базового номера `X.Y` и буквенного суффикса (`a/а/б/в`) из названия точки.
+- [`extract_links_and_clean_text`](../backend/app/services/kml_importer.py#L67-L105) — извлечение `<a href>` и plain-URL из HTML-описаний KML + добавление поисковой ссылки Google Maps.
+- [`detect_day_and_category`](../backend/app/services/kml_importer.py#L108-L130) — определение `day_number` строго по слоям `<Folder>` (по номеру/дате в названии или порядковому индексу папки маршрута) и базовой категории слоя.
+- [`analyze_place_semantics`](../backend/app/services/kml_importer.py#L133-L270) — регистронезависимый семантический классификатор (RU/SK/EN) без привязки к тегам:
+  - **Старт / Аэропорт / Машина / Финиш** (`[старт`, `аэропорт`, `letisko`, `[машина`, `edencars`, `[финиш`, `возврат авто`): `0 мин`, `requires_daylight = False`.
+  - **Транзит / Дорога / Трасса** (`трасса`, `проезд через`, `съезд`, `серпантин`, `дорога`, `cesta`): `5 мин`, `requires_daylight = True`.
+  - **Парковка** (`парковка`, `parking`, `parkovisko`, `стоянка`): `0 мин`, `requires_daylight = False`.
+  - **Короткая остановка / Фото-поинт / Смотровая / Мост** (`фото`, `вид на`, `смотровая`, `vyhliadka`, `viewpoint`, `мост`, `виадук`, `аномалия`, `окно в прошлое`, `озеро`, `водопад`): `20 мин`, `requires_daylight = True`.
+  - **Еда / Кафе / Колыба / Перекус / Сыр** (`перекус`, `обед`, `колыба`, `koliba`, `салаш`, `salaš`, `кафе`, `ресторан`, `шоколад`, `сыр`, `korbáčiky`, `пир`, `гусь`): `45 мин`, `layer_category = "food"`, `requires_daylight = False`.
+  - **Ужин и Ночевка / Вечерний город / Отель** (`ужин`, `ночевка`, `ночлег`, `отель`, `hotel`, `penzión`, `площадь`, `námestie`, `вечер`): `60 мин` (ужин/вечер) или `0 мин` (ночевка), `requires_daylight = False`.
+  - **Опциональные и альтернативные точки** (`опц`, `опция`, `альтернатива`, `optional`): `layer_category = "optional"`, `is_active_in_route = False`.
+  - **Крупные локации** (`замок`, `град`, `hrad`, `zámok`, `усадьба`, `парк`, `пещера`, `терм`, `деревня`, `музей`): `60 мин`, `requires_daylight = True` (кроме вечерних терм).
+- [`_deduplicate_folder_items`](../backend/app/services/kml_importer.py#L273-L343) и [`import_kml_to_trip`](../backend/app/services/kml_importer.py#L346-L501) — удаляют стартовые демо-сиды (`DEMO_SEED_SLUGS`), деактивируют буквенные подпункты (`1.5a`, `1.4а..в`), оставляют активной только одну точку из пары «Парковка + Объект» в радиусе **800 метров** (предпочитая сам объект с `duration > 0`, например `1.9б. Замок Бойнице`, и переводя парковку `1.9а` в `is_active_in_route = False`), чтобы роутер OSRM не строил петли в пешеходную зону и парковку одновременно.
+
+### 3.2. Маршрутизатор OSRM, каскадные ETA/ETD, старт дня и закат ([`routing.py`](../backend/app/services/routing.py))
+- [`calculate_sunset_hhmm`](../backend/app/services/routing.py#L51-L58) — вычисляет астрономический закат по широте, долготе и дате через `astral` в часовом поясе `Europe/Bratislava` (учитывает переход Европы на зимнее время 25 октября 2026 г.).
+- [`fetch_osrm_legs_and_geometry`](../backend/app/services/routing.py#L61-L137) — получает полилинию всего маршрута и геометрию каждого отдельного сегмента (`leg_coords` для переезда `A -> B`) из OSRM API с оффлайн-фолбэком по гаверсинусу (`1.35x`, `55 км/ч`).
+- [`resolve_day_origin`](../backend/app/services/routing.py#L166-L212) — определяет точку старта дня:
+  - Использует текущий GPS (`start_lat`, `start_lng`) только если сегодняшняя дата совпадает с датой дня И расстояние до маршрута $< 150$ км.
+  - **День 1** стартует от первой активной точки Дня 1 в `09:00`.
+  - **День N ($N > 1$)** стартует от **финальной активной точки предыдущего дня (`Day N-1`)** (места ночевки/ужина) в `09:00` и считает утренний переезд до первой точки `Day N`.
+- [`calculate_day_route`](../backend/app/services/routing.py#L215-L348) — для каждой активной точки маршрута всегда прибавляет `planned_duration_min` к `ETA` (`ETD = ETA + planned_duration_min`) без обнуления времени между соседними объектами (например, замком и перекусом в центре города), считает крюк `detour_delta_min` и конфликты с закрытием/закатом.
+
+### 3.3. Мульти-девайс GPS-консенсус, Stay-Point детектор и дедупликация 350 м ([`geo_tracker.py`](../backend/app/services/geo_tracker.py))
+- [`get_consensus_location`](../backend/app/services/geo_tracker.py#L77-L107) — определяет активную позицию группы: приоритет отдается ручной поправке (`is_manual_override`), иначе выбирается самый точный (`accuracy_meters`) свежий пинг среди телефонов участников.
+- [`process_gps_ping`](../backend/app/services/geo_tracker.py#L137-L315):
+  - Автоматически фиксирует выезд (`departed_at`, `actual_duration_min`), когда группа удаляется на $> 400$ м от посещенной локации.
+  - Проверяет удержание координат в радиусе $\le 250$ м в течение $\ge 4$ минут (240 секунд):
+    - **Сценарий А (Плановая точка $\le 250$ м):** Автоматический Check-in (`status="visited"`, `arrived_at`).
+    - **Сценарий Б (Незапланированная остановка + строгая дедупликация 350 м):** Если в радиусе **350 метров** уже есть точка в `Place` или запись в `UnconfirmedStop` в **любом** статусе (`"pending"`, `"promoted_to_place"`, `"discarded"`), новый дубликат не создается ни с одного устройства, пока группа не отъедет дальше **1 км** (`1000 м`).
+
+### 3.4. ИИ-штурман Gemini с поддержкой `AQ....` ключей, повтором без `google_search` и Groq Backup ([`gemini_agent.py`](../backend/app/services/gemini_agent.py))
+- [`reload_env_variables`](../backend/app/services/gemini_agent.py#L64-L89) и [`normalize_backup_url`](../backend/app/services/gemini_agent.py#L46-L61) — динамически перезагружают `.env` (`override=True`), очищают кавычки/пробелы, поддерживают ключи `AQ....` и автоматически дополняют `BACKUP_BASE_URL` суффиксом `/chat/completions`.
+- [`resolve_candidate_models`](../backend/app/services/gemini_agent.py#L92-L143) — опрашивает `client.models.list()` и формирует цепочку `["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]`.
+- [`ask_ai_navigator`](../backend/app/services/gemini_agent.py#L160-L266) — при сбое запроса с `tools=[{"google_search": {}}]` автоматически повторяет запрос к той же модели Gemini **без `google_search`**, при отказе Gemini перебирает резервные модели Groq (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `qwen/qwen3-32b`, `deepseek-r1-distill-llama-70b`) с заголовком `"User-Agent": "TripPilot/1.0"` и собирает все ошибки в полный журнал `errors_log`.
+
+---
+
+## 4. Модульные роутеры FastAPI (`backend/app/routers/`)
+
+1. [`trips.py`](../backend/app/routers/trips.py) — список и создание поездок, редактирование `context.md`, импорт `.kml` и генерация сводного отчета `GET /api/trips/{trip_slug}/stats-export`.
+2. [`places.py`](../backend/app/routers/places.py) — CRUD точек маршрута, чтение/запись `places/{slug}.md` и загрузка фотографий в `uploads/`.
+3. [`routing.py`](../backend/app/routers/routing.py) — расчет маршрута `POST /calculate-route` и генератор ссылок на отели `GET /hotel-links` (Booking.com и Google Hotels на 4 взрослых вокруг финальной точки дня).
+4. [`geo.py`](../backend/app/routers/geo.py) — прием `POST /gps-ping`, состояние `GET /gps-state`, подтверждение/отклонение незапланированных остановок и 1-клик сохранение парковки `POST /parking` («Пешком к машине»).
+5. [`expenses.py`](../backend/app/routers/expenses.py) — мультивалютные расходы и категории.
+6. [`ai.py`](../backend/app/routers/ai.py) — генерация и дополнение `.md` гидов через Gemini и контекстный чат штурмана.
+
+---
+
+## 5. Архитектура фронтенда (`frontend/src/`)
+
+- **Клиент API и типы:** [`api.ts`](../frontend/src/api.ts), [`types.ts`](../frontend/src/types.ts).
+- **Утилиты и локализация:** [`utils/navigationLinks.ts`](../frontend/src/utils/navigationLinks.ts) (генератор ссылок Waze, Google Maps, Mapy.cz, очистка Markdown для TTS, гаверсинус), [`i18n/translations.ts`](../frontend/src/i18n/translations.ts) (русский `ltr` и иврит `rtl`).
+- **Пользовательские хуки (`hooks/`):**
+  - [`useThemeAndDirection.ts`](../frontend/src/hooks/useThemeAndDirection.ts)
+  - [`useGeoTracker.ts`](../frontend/src/hooks/useGeoTracker.ts)
+  - [`useSpeechGuide.ts`](../frontend/src/hooks/useSpeechGuide.ts)
+- **Модульные компоненты (`components/`):**
+  - [`HeaderBar.tsx`](../frontend/src/components/HeaderBar.tsx)
+  - [`MapView.tsx`](../frontend/src/components/MapView.tsx) + [`MapToolbar.tsx`](../frontend/src/components/MapToolbar.tsx) + [`MapViewportController.tsx`](../frontend/src/components/MapViewportController.tsx) (авто-зум `fitBounds` по точкам дня, `flyTo` при выборе карточки, кликабельные сегменты `legs` `A -> B` и видимый маркер `previewPin`)
+  - [`DayTimelineSheet.tsx`](../frontend/src/components/DayTimelineSheet.tsx) + [`DayStopCard.tsx`](../frontend/src/components/DayStopCard.tsx) + [`ConflictDecisionCard.tsx`](../frontend/src/components/ConflictDecisionCard.tsx) (двусторонняя синхронизация «Список ↔ Карта», `scrollIntoView`, кнопка `📖 Гид / Детали` и выбор участка переезда `🚗 +X мин`)
+  - [`PlaceCardModal.tsx`](../frontend/src/components/PlaceCardModal.tsx) + [`PlaceGuideTab.tsx`](../frontend/src/components/PlaceGuideTab.tsx) + [`PlaceReviewsTab.tsx`](../frontend/src/components/PlaceReviewsTab.tsx) + [`PlaceExpensesTab.tsx`](../frontend/src/components/PlaceExpensesTab.tsx)
+  - [`UnplannedStopsBar.tsx`](../frontend/src/components/UnplannedStopsBar.tsx) (с клиентской дедупликацией в радиусе 350 м)
+  - [`GeminiChatDrawer.tsx`](../frontend/src/components/GeminiChatDrawer.tsx)
+  - [`StatsExportModal.tsx`](../frontend/src/components/StatsExportModal.tsx)

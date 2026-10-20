@@ -1,0 +1,23 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "TripPilot Frontend — Автодокументация компонентов, хуков и тестов",
+  "entryPointStrategy": "expand",
+  "entryPoints": [
+    "src/components",
+    "src/hooks",
+    "src/utils",
+    "src/i18n",
+    "src/__tests__",
+    "src/api.ts",
+    "src/types.ts",
+    "src/App.tsx"
+  ],
+  "out": "../docs/generated/frontend",
+  "tsconfig": "./tsconfig.json",
+  "readme": "none",
+  "disableGit": true,
+  "sourceLinkTemplate": "../{path}#L{line}",
+  "includeVersion": true,
+  "excludePrivate": false,
+  "skipErrorChecking": true
+}

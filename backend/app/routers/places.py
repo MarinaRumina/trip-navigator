@@ -1,0 +1,366 @@
+"""Роутер FastAPI для управления точками маршрута (`Place`), их `.md` гидами и фотографиями.
+
+Обеспечивает:
+- Получение списка всех локаций поездки с фильтрацией по дню или категории.
+- Добавление новых точек (включая Unplanned точки с карты с авто-генерацией гида Gemini).
+- Обновление чекбоксов маршрута (`is_active_in_route`), статусов (`visited`, `skipped`, `postponed`),
+  причин пропуска (`skip_reason`), таймингов прибытия/выезда и отзывов.
+- Прямое чтение и редактирование Markdown-файлов `data/trips/{trip_slug}/places/{slug}.md`.
+- Загрузку пользовательских фотографий в `data/trips/{trip_slug}/uploads/`.
+"""
+
+import json
+import time
+from typing import Any
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from app.config import get_trip_dir
+from app.database import get_db, log_audit
+from app.models import Place, utc_now
+from app.schemas import (
+    ExternalLinkSchema,
+    PlaceCreateRequest,
+    PlaceGuideUpdateRequest,
+    PlaceResponse,
+    PlaceUpdateRequest,
+)
+from app.services.gemini_agent import ask_ai_navigator, load_trip_context
+from app.services.kml_importer import slugify
+
+router = APIRouter(prefix="/api/trips/{trip_slug}/places", tags=["Places"])
+
+
+def serialize_place(place: Place) -> PlaceResponse:
+    """Преобразует ORM-запись `Place` в схему `PlaceResponse` с десериализацией JSON-полей.
+
+    Args:
+        place (Place): ORM-объект точки маршрута.
+
+    Returns:
+        PlaceResponse: Готовая Pydantic-модель для ответа API.
+    """
+    try:
+        raw_links = json.loads(place.external_links_json or "[]")
+        links = [ExternalLinkSchema(**item) for item in raw_links]
+    except Exception:
+        links = []
+
+    try:
+        photos = json.loads(place.photos_json or "[]")
+    except Exception:
+        photos = []
+
+    return PlaceResponse(
+        id=place.id,
+        slug=place.slug,
+        name=place.name,
+        lat=place.lat,
+        lng=place.lng,
+        day_number=place.day_number,
+        sort_order=place.sort_order,
+        layer_category=place.layer_category,
+        status=place.status,
+        is_active_in_route=place.is_active_in_route,
+        is_unplanned=place.is_unplanned,
+        skip_reason=place.skip_reason,
+        postponed_from_day=place.postponed_from_day,
+        postponed_to_day=place.postponed_to_day,
+        open_time=place.open_time,
+        close_time=place.close_time,
+        requires_daylight=place.requires_daylight,
+        planned_duration_min=place.planned_duration_min,
+        external_links=links,
+        arrived_at=place.arrived_at,
+        departed_at=place.departed_at,
+        actual_duration_min=place.actual_duration_min,
+        rating=place.rating,
+        user_review=place.user_review,
+        photos=photos,
+        force_keep_despite_conflict=place.force_keep_despite_conflict,
+        created_by=place.created_by,
+        updated_by=place.updated_by,
+        updated_at=place.updated_at or utc_now(),
+    )
+
+
+@router.get("", response_model=list[PlaceResponse])
+def list_places(
+    trip_slug: str,
+    day_number: int | None = None,
+    db: Session = Depends(get_db),
+) -> list[PlaceResponse]:
+    """Возвращает все точки маршрута поездки, отсортированные по дню и порядковому номеру.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        day_number (int | None): Опциональный фильтр по конкретному дню.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        list[PlaceResponse]: Список точек маршрута.
+    """
+    query = db.query(Place)
+    if day_number is not None:
+        query = query.filter(Place.day_number == day_number)
+    places = query.order_by(Place.day_number.asc(), Place.sort_order.asc(), Place.id.asc()).all()
+    return [serialize_place(p) for p in places]
+
+
+@router.post("", response_model=PlaceResponse)
+async def create_place(
+    trip_slug: str,
+    payload: PlaceCreateRequest,
+    db: Session = Depends(get_db),
+) -> PlaceResponse:
+    """Создает новую точку маршрута и соответствующий Markdown-файл `places/{slug}.md`.
+
+    Если `payload.generate_ai_guide == True` (например, при добавлении точки кликом по карте),
+    автоматически запрашивает живой гид у Gemini и записывает его в `.md` файл.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        payload (PlaceCreateRequest): Данные новой точки.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        PlaceResponse: Созданная точка маршрута.
+    """
+    trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
+    places_dir = trip_dir / "places"
+
+    existing_slugs = {p.slug for p in db.query(Place).all()}
+    base_slug = (
+        f"d{payload.day_number}_{slugify(payload.name)}"
+        if payload.day_number
+        else slugify(payload.name)
+    )
+    slug = base_slug
+    counter = 2
+    while slug in existing_slugs:
+        slug = f"{base_slug}_{counter}"
+        counter += 1
+
+    if payload.sort_order is None:
+        max_order_place = (
+            db.query(Place)
+            .filter(Place.day_number == payload.day_number)
+            .order_by(Place.sort_order.desc())
+            .first()
+        )
+        sort_order = (max_order_place.sort_order + 1) if max_order_place else 1
+    else:
+        sort_order = payload.sort_order
+
+    default_links = [
+        {
+            "title": "Открыть в Google Maps",
+            "url": f"https://www.google.com/maps/search/?api=1&query={payload.lat},{payload.lng}",
+        }
+    ]
+
+    place = Place(
+        slug=slug,
+        name=payload.name,
+        lat=payload.lat,
+        lng=payload.lng,
+        day_number=payload.day_number,
+        sort_order=sort_order,
+        layer_category=payload.layer_category,
+        status=payload.status,
+        is_active_in_route=payload.is_active_in_route,
+        is_unplanned=payload.is_unplanned,
+        open_time=payload.open_time,
+        close_time=payload.close_time,
+        requires_daylight=payload.requires_daylight,
+        planned_duration_min=payload.planned_duration_min,
+        external_links_json=json.dumps(default_links, ensure_ascii=False),
+        created_by=payload.created_by,
+        updated_by=payload.created_by,
+    )
+    db.add(place)
+    db.commit()
+    db.refresh(place)
+
+    md_path = places_dir / f"{slug}.md"
+    if payload.generate_ai_guide:
+        sys_ctx = load_trip_context(trip_dir)
+        ai_text = await ask_ai_navigator(
+            prompt=(
+                f"Напиши увлекательный краткий аудио-гид (легенды, что посмотреть, советы) "
+                f"для места «{payload.name}» ({payload.lat}, {payload.lng}) в формате Markdown."
+            ),
+            system_context=sys_ctx,
+            use_google_search=True,
+        )
+        md_path.write_text(f"# {payload.name}\n\n{ai_text}\n", encoding="utf-8")
+    elif not md_path.exists():
+        md_path.write_text(f"# {payload.name}\n\n", encoding="utf-8")
+
+    log_audit(
+        db,
+        payload.created_by,
+        "place_create",
+        f"Добавлена точка «{place.name}» (День {place.day_number or 0})",
+    )
+    return serialize_place(place)
+
+
+@router.patch("/{place_id}", response_model=PlaceResponse)
+def update_place(
+    trip_slug: str,
+    place_id: int,
+    payload: PlaceUpdateRequest,
+    db: Session = Depends(get_db),
+) -> PlaceResponse:
+    """Обновляет поля точки маршрута (чекбокс маршрута, пропуск, перенос на другой день, отзыв).
+
+    При переносе точки на другой день (`postponed_to_day`) сохраняет исходный день
+    в `postponed_from_day` и переводит точку на целевой день.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        place_id (int): ID обновляемой точки.
+        payload (PlaceUpdateRequest): Поля для частичного обновления.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        PlaceResponse: Обновленная точка маршрута.
+    """
+    place = db.query(Place).filter(Place.id == place_id).first()
+    if not place:
+        raise HTTPException(status_code=404, detail="Точка маршрута не найдена")
+
+    update_data = payload.model_dump(exclude_unset=True)
+    user_name = update_data.pop("updated_by", "Марина")
+
+    if "postponed_to_day" in update_data and update_data["postponed_to_day"] is not None:
+        target_day = update_data["postponed_to_day"]
+        if not place.postponed_from_day:
+            place.postponed_from_day = place.day_number
+        place.postponed_to_day = target_day
+        place.day_number = target_day
+        place.status = "postponed"
+        place.is_active_in_route = True
+
+    for field, val in update_data.items():
+        setattr(place, field, val)
+
+    if place.arrived_at and place.departed_at and place.departed_at >= place.arrived_at:
+        place.actual_duration_min = max(
+            1, int((place.departed_at - place.arrived_at).total_seconds() // 60)
+        )
+
+    place.updated_by = user_name
+    place.updated_at = utc_now()
+    db.commit()
+    db.refresh(place)
+
+    log_audit(
+        db,
+        user_name,
+        "place_update",
+        f"Обновлена точка «{place.name}» (status={place.status}, active={place.is_active_in_route})",
+    )
+    return serialize_place(place)
+
+
+@router.get("/{place_id}/guide")
+def get_place_guide(
+    trip_slug: str,
+    place_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Читает содержимое файла гида `data/trips/{trip_slug}/places/{slug}.md`.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        place_id (int): ID точки маршрута.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        dict[str, Any]: Словарь с `slug` и текстом `markdown_content`.
+    """
+    place = db.query(Place).filter(Place.id == place_id).first()
+    if not place:
+        raise HTTPException(status_code=404, detail="Точка не найдена")
+
+    md_path = get_trip_dir(trip_slug) / "places" / f"{place.slug}.md"
+    content = md_path.read_text(encoding="utf-8") if md_path.exists() else ""
+    return {"place_id": place.id, "slug": place.slug, "markdown_content": content}
+
+
+@router.put("/{place_id}/guide")
+def save_place_guide(
+    trip_slug: str,
+    place_id: int,
+    payload: PlaceGuideUpdateRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Сохраняет отредактированный вручную текст гида в `places/{slug}.md`.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        place_id (int): ID точки маршрута.
+        payload (PlaceGuideUpdateRequest): Новый Markdown-текст и имя автора.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        dict[str, Any]: Подтверждение сохранения и актуальный текст.
+    """
+    place = db.query(Place).filter(Place.id == place_id).first()
+    if not place:
+        raise HTTPException(status_code=404, detail="Точка не найдена")
+
+    md_path = get_trip_dir(trip_slug) / "places" / f"{place.slug}.md"
+    md_path.write_text(payload.markdown_content, encoding="utf-8")
+    log_audit(db, payload.updated_by, "guide_edit", f"Обновлен гид «{place.name}»")
+    return {
+        "status": "ok",
+        "slug": place.slug,
+        "markdown_content": payload.markdown_content,
+    }
+
+
+@router.post("/{place_id}/photos", response_model=PlaceResponse)
+async def upload_place_photo(
+    trip_slug: str,
+    place_id: int,
+    file: UploadFile = File(...),
+    uploaded_by: str = Form("Марина"),
+    db: Session = Depends(get_db),
+) -> PlaceResponse:
+    """Сохраняет загруженную фотографию в `data/trips/{trip_slug}/uploads/` и привязывает к точке.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        place_id (int): ID точки маршрута.
+        file (UploadFile): Файл изображения.
+        uploaded_by (str): Имя участника.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        PlaceResponse: Обновленная точка со списком фотографий.
+    """
+    place = db.query(Place).filter(Place.id == place_id).first()
+    if not place:
+        raise HTTPException(status_code=404, detail="Точка не найдена")
+
+    uploads_dir = get_trip_dir(trip_slug) / "uploads"
+    ext = (file.filename or "photo.jpg").split(".")[-1].lower()
+    if ext not in ("jpg", "jpeg", "png", "webp", "gif"):
+        ext = "jpg"
+    filename = f"{place.slug}_{int(time.time() * 1000)}.{ext}"
+    target_path = uploads_dir / filename
+    target_path.write_bytes(await file.read())
+
+    try:
+        photos = json.loads(place.photos_json or "[]")
+    except Exception:
+        photos = []
+    photos.append(f"/uploads/{trip_slug}/{filename}")
+    place.photos_json = json.dumps(photos, ensure_ascii=False)
+    place.updated_by = uploaded_by
+    db.commit()
+    db.refresh(place)
+    return serialize_place(place)

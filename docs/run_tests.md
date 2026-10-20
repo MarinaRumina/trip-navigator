@@ -1,0 +1,101 @@
+# 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
+
+Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
+- **Backend:** 26 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 11 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+
+---
+
+## 1. Шпаргалка команд запуска тестов (CLI & Makefile)
+
+### Запуск из корня проекта через `Makefile`:
+```bash
+# 1. Запустить абсолютно все тесты (Backend + Frontend)
+make test
+
+# 2. Запустить только все тесты бэкенда (22 теста)
+make test-backend
+
+# 3. Запустить только все тесты фронтенда (11 тестов)
+make test-frontend
+
+# 4. Запустить один конкретный тест или модуль бэкенда по имени/подстроке:
+make test-k K="test_calculate_sunset_winter_time_switch"
+make test-k K="test_kml_importer"
+
+# 5. Запустить один конкретный тест фронтенда по названию сценария:
+make test-t T="отображает конфликт заката"
+make test-t T="HeaderBar"
+```
+
+### Прямой запуск через `pytest` и `npm test`:
+```bash
+# Бэкенд: запуск одного файла или одной функции
+cd backend && .venv/bin/pytest tests/test_routing.py
+cd backend && .venv/bin/pytest tests/test_geo_tracker.py -k "test_stay_cluster_auto_checkin_and_checkout"
+
+# Фронтенд: запуск одного тестового файла или сценария по имени
+cd frontend && npx vitest run src/__tests__/utils_and_hooks.test.tsx
+cd frontend && npx vitest run -t "очищает Markdown-разметку"
+```
+
+---
+
+## 2. Полный каталог тестов Бэкенда (`backend/tests/`)
+
+### 2.1. [`backend/tests/test_database.py`](../backend/tests/test_database.py) (4 теста)
+1. [`test_sanitize_trip_slug`](../backend/tests/test_database.py#L29-L35) — проверяет защиту от Path Traversal (`../etc/passwd` $\to$ `etcpasswd`) и отклонение пустых идентификаторов.
+2. [`test_get_trip_dir_creates_subfolders`](../backend/tests/test_database.py#L38-L43) — проверяет автоматическое создание изолированной папки поездки и подпапок `places/` и `uploads/`.
+3. [`test_sqlite_wal_mode_and_initial_seed`](../backend/tests/test_database.py#L46-L65) — проверяет включение режима `PRAGMA journal_mode=WAL` в SQLite и начальное предзаполнение `TripSettings` и 8 категорий `ExpenseCategory`.
+4. [`test_place_crud_and_audit_log`](../backend/tests/test_database.py#L68-L88) — проверяет сохранение точки `Place` и запись действия участника в `AuditLog`.
+
+### 2.2. [`backend/tests/test_kml_importer.py`](../backend/tests/test_kml_importer.py) (6 тестов)
+5. [`test_slugify_and_number_suffix`](../backend/tests/test_kml_importer.py#L75-L82) — проверяет генерацию безопасного файлового идентификатора и извлечение базового номера `X.Y` и буквенного суффикса (`a/а/б`).
+6. [`test_haversine_meters`](../backend/tests/test_kml_importer.py#L85-L92) — проверяет точность расчета расстояния в метрах по формуле гаверсинуса.
+7. [`test_extract_links_and_clean_text`](../backend/tests/test_kml_importer.py#L95-L103) — проверяет извлечение HTML-ссылок, plain-URL и очистку текста описания из KML.
+8. [`test_detect_day_and_category`](../backend/tests/test_kml_importer.py#L106-L112) — проверяет автоматическое определение номера дня и категории слоя (`main`, `entertainment`, `food`, `optional`, `hotel`) по имени папки `<Folder>`.
+9. [`test_analyze_place_semantics_categories_and_durations`](../backend/tests/test_kml_importer.py#L115-L162) — проверяет семантический классификатор `analyze_place_semantics` (старт/аэропорт `0 мин`, транзит `5 мин`, парковки `0 мин`, смотровые/фото `20 мин`, перекусы/колыбы `45 мин`, ужины `60 мин`, ночевки `0 мин`, опции `is_active_in_route=False`, замки `60 мин`).
+10. [`test_import_kml_deduplicates_subpoints_and_parkings`](../backend/tests/test_kml_importer.py#L165-L220) — проверяет деактивацию буквенных подпунктов (`1.1a`) и парковок (`1.9а`), сохранение главного объекта (`1.9б`, `60 мин`) и неразрушающий повторный Upsert.
+
+### 2.3. [`backend/tests/test_gemini_agent.py`](../backend/tests/test_gemini_agent.py) (5 тестов)
+11. [`test_load_trip_context_reads_file_or_default`](../backend/tests/test_gemini_agent.py#L10-L18) — проверяет чтение файла `context.md` и возврат дефолтного системного промпта при его отсутствии.
+12. [`test_reload_env_variables_and_normalize_backup_url`](../backend/tests/test_gemini_agent.py#L21-L39) — проверяет принятие `AQ....`-ключей, очистку кавычек и авто-дополнение `/chat/completions` в `BACKUP_BASE_URL`.
+13. [`test_ask_ai_navigator_retries_same_model_without_google_search`](../backend/tests/test_gemini_agent.py#L43-L71) — проверяет автоматический повтор запроса к той же модели Gemini **без `google_search`**, если ключ `AQ.` отклонил `tools`.
+14. [`test_ask_ai_navigator_reports_all_errors_from_gemini_and_backup`](../backend/tests/test_gemini_agent.py#L75-L115) — проверяет вывод полного списка `errors_log` (и по моделям Gemini, и по моделям Groq Backup), если все попытки завершились неудачей.
+15. [`test_ask_ai_navigator_backup_fallback_models_and_user_agent`](../backend/tests/test_gemini_agent.py#L119-L170) — проверяет перебор резервных моделей Groq при `404` и передачу заголовка `"User-Agent": "TripPilot/1.0"`.
+
+### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (4 теста)
+16. [`test_time_parsing_helpers`](../backend/tests/test_routing.py#L27-L31) — проверяет перевод времени `HH:MM` в минуты от полуночи и обратно.
+17. [`test_calculate_sunset_winter_time_switch`](../backend/tests/test_routing.py#L34-L40) — проверяет астрономический расчет заката через `astral` до и после перехода Европы на зимнее время (24.10.2026 vs 25.10.2026).
+18. [`test_always_adds_planned_duration_and_day_start_origin`](../backend/tests/test_routing.py#L44-L102) — проверяет, что каждая активная точка с `planned_duration_min > 0` прибавляет свое время к `ETA` (`ETD = ETA + planned_duration_min`), далекий GPS ($> 150$ км) игнорируется, а `Day 2` стартует от финальной точки `Day 1`.
+19. [`test_calculate_day_route_and_conflicts_and_what_if`](../backend/tests/test_routing.py#L106-L168) — проверяет каскадный расчет `ETA`/`ETD`, детекцию конфликта закрытия/заката, расчет крюка `detour_delta_min` в режиме «Примерить в маршрут» и рекомендацию лучшего дня для переноса.
+
+### 2.5. [`backend/tests/test_geo_tracker.py`](../backend/tests/test_geo_tracker.py) (3 теста)
+20. [`test_multi_device_consensus_and_manual_override`](../backend/tests/test_geo_tracker.py#L22-L46) — проверяет выбор телефона с наилучшей точностью `accuracy_meters` среди участников и приоритет ручной поправки (`is_manual_override=True`).
+21. [`test_stay_cluster_auto_checkin_and_checkout`](../backend/tests/test_geo_tracker.py#L50-L85) — проверяет автоматический Check-in при нахождении в радиусе 250 м $\ge 4$ минут и автоматический Check-out с расчетом `actual_duration_min` при отъезде $> 400$ м.
+22. [`test_stay_cluster_unplanned_stop_deduplication_and_fuel_filter`](../backend/tests/test_geo_tracker.py#L89-L161) — проверяет строгую дедупликацию в радиусе 350 м по всем статусам `UnconfirmedStop` (`pending`, `discarded`, `promoted_to_place`) и разным устройствам, а также фильтрацию АЗС (`amenity=fuel`).
+
+### 2.6. [`backend/tests/test_api_routers.py`](../backend/tests/test_api_routers.py) (4 интеграционных теста)
+23. [`test_convert_to_base_currency_math_and_edge_cases`](../backend/tests/test_api_routers.py#L35-L46) — проверяет математику конвертации `EUR`, `USD`, `ILS`, защиту от нулевого курса и отклонение нулевых сумм.
+24. [`test_trips_and_kml_import_and_stats_export`](../backend/tests/test_api_routers.py#L49-L82) — проверяет HTTP-эндпоинты списка и создания поездок, загрузки KML-файла и экспорта сводного отчета.
+25. [`test_places_guide_routing_and_hotels`](../backend/tests/test_api_routers.py#L85-L138) — проверяет создание Unplanned точки с ИИ-гидом, чтение `.md` гида, перенос точки на другой день, расчет маршрута и генерацию ссылок на отели Booking.com / Google Hotels.
+26. [`test_expenses_parking_gps_and_ai_chat`](../backend/tests/test_api_routers.py#L141-L194) — проверяет создание мультивалютного расхода с кастомной категорией, сохранение парковки и отправку сообщения в чат с ИИ-штурманом.
+
+---
+
+## 3. Полный каталог тестов Фронтенда (`frontend/src/__tests__/`)
+
+### 3.1. [`frontend/src/__tests__/utils_and_hooks.test.tsx`](../frontend/src/__tests__/utils_and_hooks.test.tsx) (6 тестов)
+1. [`testBuildNavigationLinksScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L19-L24) — проверяет генерацию навигационных ссылок 1-клик для Waze, Google Maps и Mapy.cz.
+2. [`testStripMarkdownForSpeechScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L29-L34) — проверяет очистку Markdown-разметки перед озвучиванием в `window.speechSynthesis`.
+3. [`testCalculateDistanceMetersScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L39-L42) — проверяет расчет расстояния в метрах на клиенте.
+4. [`testGetDirectionForLocaleScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L47-L51) — проверяет возврат `ltr` для русского языка и `rtl` для иврита.
+5. [`testUseThemeAndDirectionScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L56-L71) — проверяет переключение темы Light/Dark и установку `dir="rtl"` на `document.documentElement`.
+6. [`testUseSpeechGuideScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L76-L91) — проверяет запуск и остановку голосового плеера `useSpeechGuide`.
+
+### 3.2. [`frontend/src/__tests__/components.test.tsx`](../frontend/src/__tests__/components.test.tsx) (5 тестов)
+7. [`testHeaderBarAndParkingScenario`](../frontend/src/__tests__/components.test.tsx#L139-L185) — проверяет рендеринг `HeaderBar`, бюджет, кнопку парковки, ссылку «Пешком к машине» и переключение языка `RU` $\to$ `he`.
+8. [`testUnplannedStopsBarScenario`](../frontend/src/__tests__/components.test.tsx#L190-L217) — проверяет баннер обнаруженных 4+ минутных остановок и кнопку сохранения в маршрут.
+9. [`testDayTimelineConflictResolutionScenario`](../frontend/src/__tests__/components.test.tsx#L222-L286) — проверяет отображение конфликта заката/закрытия, индикатора крюка What-If (`+25 мин крюк`) и вызов 3 кнопок решения («Всё равно едем», «Пропускаем», «Переносим»).
+10. [`testPlaceCardModalTabsScenario`](../frontend/src/__tests__/components.test.tsx#L291-L312) — проверяет открытие модального окна локации, загрузку `.md` гида и переключение вкладок «Впечатления» и «Расходы».
+11. [`testChatAndStatsModalsScenario`](../frontend/src/__tests__/components.test.tsx#L317-L355) — проверяет отправку сообщения в шторку `GeminiChatDrawer` и отображение отчета в `StatsExportModal`.

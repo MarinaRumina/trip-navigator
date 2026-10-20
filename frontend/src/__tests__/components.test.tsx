@@ -1,0 +1,456 @@
+/**
+ * @module __tests__/components.test
+ * Интеграционные и модульные тесты ключевых UI-компонентов фронтенда TripPilot
+ * (`HeaderBar`, `UnplannedStopsBar`, `DayTimelineSheet`, `PlaceCardModal`, `GeminiChatDrawer`, `StatsExportModal`).
+ */
+import React from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { DayTimelineSheet } from "../components/DayTimelineSheet";
+import { GeminiChatDrawer } from "../components/GeminiChatDrawer";
+import { HeaderBar } from "../components/HeaderBar";
+import { PlaceCardModal } from "../components/PlaceCardModal";
+import { StatsExportModal } from "../components/StatsExportModal";
+import { UnplannedStopsBar } from "../components/UnplannedStopsBar";
+import { TRANSLATIONS } from "../i18n/translations";
+import { Place } from "../types";
+
+vi.mock("../api", () => ({
+  fetchPlaceGuide: vi.fn().mockResolvedValue({
+    place_id: 1,
+    slug: "bojnice",
+    markdown_content: "# Бойницкий замок\nЛегенда о замке",
+  }),
+  savePlaceGuide: vi.fn().mockResolvedValue({
+    markdown_content: "# Обновленный гид",
+  }),
+  generateAiPlaceGuide: vi.fn().mockResolvedValue({
+    markdown_content: "# Сгенерировано Gemini\nНовый рассказ",
+  }),
+  fetchExpenseCategories: vi
+    .fn()
+    .mockResolvedValue(["Еда", "Билеты", "Парковка"]),
+  fetchExpenses: vi.fn().mockResolvedValue({
+    items: [
+      {
+        id: 10,
+        place_id: 1,
+        day_number: 1,
+        title: "Билеты в замок",
+        category: "Билеты",
+        amount_original: 120,
+        currency_original: "ILS",
+        amount_base: 30,
+        exchange_rate_used: 4.0,
+        created_by: "Марина",
+        created_at: "2026-10-24T10:00:00Z",
+      },
+    ],
+    total_base_eur: 30,
+    by_category_eur: { Билеты: 30 },
+    by_original_currency: { ILS: 120 },
+  }),
+  createExpense: vi.fn().mockResolvedValue({
+    id: 11,
+    place_id: 1,
+    day_number: 1,
+    title: "Кофе",
+    category: "Еда",
+    amount_original: 10,
+    currency_original: "EUR",
+    amount_base: 10,
+    exchange_rate_used: 1.0,
+    created_by: "Марина",
+    created_at: "2026-10-24T11:00:00Z",
+  }),
+  updatePlace: vi.fn().mockImplementation((_slug, _id, data) =>
+    Promise.resolve({ ...MOCK_PLACE, ...data })
+  ),
+  fetchChatHistory: vi.fn().mockResolvedValue([]),
+  sendChatMessage: vi.fn().mockResolvedValue({
+    reply: "Ответ штурмана",
+    message: {
+      id: 99,
+      user_name: "Gemini",
+      role: "assistant",
+      content: "Советую заехать в Чичманы!",
+      timestamp: "2026-10-24T12:00:00Z",
+    },
+  }),
+  fetchTripStatsReport: vi.fn().mockResolvedValue({
+    trip_name: "Словакия 2026",
+    base_currency: "EUR",
+    visited_count: 4,
+    skipped_count: 1,
+    unplanned_count: 1,
+    planned_total_min: 300,
+    actual_total_min: 280,
+    total_spent_base: 145.5,
+    days: [
+      {
+        day_number: 1,
+        visited_count: 2,
+        skipped_count: 1,
+        planned_count: 3,
+        planned_duration_min: 180,
+        actual_duration_min: 160,
+        expenses_base_eur: 85.5,
+      },
+    ],
+    skipped_places: [
+      {
+        id: 2,
+        name: "Старый замок",
+        day_number: 1,
+        skip_reason: "Не успели до закрытия",
+      },
+    ],
+    markdown_report: "# Отчет Словакия 2026",
+  }),
+}));
+
+const MOCK_PLACE: Place = {
+  id: 1,
+  slug: "bojnice",
+  name: "Бойницкий замок",
+  lat: 48.7799,
+  lng: 18.5775,
+  day_number: 1,
+  sort_order: 1,
+  layer_category: "main",
+  status: "planned",
+  is_active_in_route: true,
+  is_unplanned: false,
+  skip_reason: null,
+  postponed_from_day: null,
+  postponed_to_day: null,
+  open_time: "09:00",
+  close_time: "17:00",
+  requires_daylight: true,
+  planned_duration_min: 120,
+  external_links: [],
+  arrived_at: null,
+  departed_at: null,
+  actual_duration_min: null,
+  rating: 5,
+  user_review: null,
+  photos: [],
+  force_keep_despite_conflict: false,
+  created_by: "Марина",
+  updated_by: "Марина",
+  updated_at: "2026-10-24T09:00:00Z",
+};
+
+/**
+ * Тест 1: Проверяет отображение `HeaderBar`, сохранение парковки, ссылку «Пешком к машине», бюджет в EUR и переключение языка RU/HE.
+ */
+export function testHeaderBarAndParkingScenario(): void {
+  const onSaveParking = vi.fn().mockResolvedValue(undefined);
+  const onChangeLocale = vi.fn();
+
+  render(
+    <HeaderBar
+      trips={[
+        {
+          id: 1,
+          name: "Словакия 2026",
+          slug: "slovakia-2026",
+          base_currency: "EUR",
+          start_date: "2026-10-24",
+          end_date: "2026-10-31",
+          fx_rates: { EUR: 1 },
+        },
+      ]}
+      activeTripSlug="slovakia-2026"
+      onSelectTrip={vi.fn()}
+      onCreateTrip={vi.fn()}
+      onImportKml={vi.fn()}
+      activeUser="Марина"
+      onSelectUser={vi.fn()}
+      onSaveParking={onSaveParking}
+      parkingPlace={{ ...MOCK_PLACE, layer_category: "parking" }}
+      totalSpentEur={125.5}
+      onOpenChat={vi.fn()}
+      onOpenStats={vi.fn()}
+      theme="light"
+      onToggleTheme={vi.fn()}
+      locale="ru"
+      onChangeLocale={onChangeLocale}
+      t={TRANSLATIONS.ru}
+    />
+  );
+
+  expect(screen.getByText("125.50 €")).toBeInTheDocument();
+  expect(screen.getByText(TRANSLATIONS.ru.walkToCar)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByText(TRANSLATIONS.ru.saveParking));
+  expect(onSaveParking).toHaveBeenCalled();
+
+  fireEvent.click(
+    screen.getByLabelText("Переключить язык и направление текста")
+  );
+  expect(onChangeLocale).toHaveBeenCalledWith("he");
+}
+
+/**
+ * Тест 2: Проверяет отображение баннера `UnplannedStopsBar` и подтверждение 4+ минутной остановки.
+ */
+export function testUnplannedStopsBarScenario(): void {
+  const onPromote = vi.fn().mockResolvedValue(undefined);
+  const onDiscard = vi.fn().mockResolvedValue(undefined);
+
+  render(
+    <UnplannedStopsBar
+      stops={[
+        {
+          id: 7,
+          lat: 49.1,
+          lng: 19.5,
+          started_at: "2026-10-25T12:00:00Z",
+          ended_at: "2026-10-25T12:08:00Z",
+          duration_min: 8,
+          suggested_name: "Панорама Татр",
+          status: "pending",
+          detected_by_user: "Дима",
+        },
+        {
+          id: 8,
+          lat: 49.1002,
+          lng: 19.5002,
+          started_at: "2026-10-25T12:01:00Z",
+          ended_at: "2026-10-25T12:12:00Z",
+          duration_min: 11,
+          suggested_name: "Панорама Татр (дубль в 30м)",
+          status: "pending",
+          detected_by_user: "Марина",
+        },
+      ]}
+      onPromote={onPromote}
+      onDiscard={onDiscard}
+      t={TRANSLATIONS.ru}
+    />
+  );
+
+  expect(screen.getByText(/Панорама Татр \(8 мин\)/)).toBeInTheDocument();
+  expect(screen.queryByText(/дубль в 30м/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("Сохранить"));
+  expect(onPromote).toHaveBeenCalled();
+}
+
+/**
+ * Тест 3: Проверяет отображение конфликта заката/закрытия в `DayTimelineSheet`, What-If крюк и действия Force Keep / Skip / Postpone.
+ */
+export function testDayTimelineConflictResolutionScenario(): void {
+  const onForceKeep = vi.fn().mockResolvedValue(undefined);
+  const onSkip = vi.fn().mockResolvedValue(undefined);
+  const onPostpone = vi.fn().mockResolvedValue(undefined);
+  const onFocusPlace = vi.fn();
+  const onSelectLeg = vi.fn();
+  const onOpenPlaceModal = vi.fn();
+  const onChangeDuration = vi.fn().mockResolvedValue(undefined);
+  const onSwitchAlternative = vi.fn().mockResolvedValue(undefined);
+
+  const altPlaceA: Place = {
+    ...MOCK_PLACE,
+    id: 1,
+    name: "1.9а. [ПАРКОВКА] Замок Бойнице",
+    is_active_in_route: false,
+    planned_duration_min: 0,
+  };
+  const altPlaceB: Place = {
+    ...MOCK_PLACE,
+    id: 2,
+    name: "1.9б. [ПАРК / ДВОР] Замок Бойнице",
+    is_active_in_route: true,
+    planned_duration_min: 120,
+  };
+
+  render(
+    <DayTimelineSheet
+      activeDay={1}
+      places={[altPlaceA, altPlaceB]}
+      routeResult={{
+        day_number: 1,
+        date_str: "2026-10-24",
+        sunset_time: "16:45",
+        total_drive_min: 45,
+        total_distance_km: 38.5,
+        detour_delta_min: 25,
+        detour_delta_km: 18.0,
+        geometry_coords: [],
+        stops: [
+          {
+            place_id: 2,
+            name: "1.9б. [ПАРК / ДВОР] Замок Бойнице",
+            lat: 48.7799,
+            lng: 18.5775,
+            eta: "16:20",
+            etd: "18:20",
+            planned_duration_min: 120,
+            drive_from_prev_min: 45,
+            distance_from_prev_km: 38.5,
+            sunset_time: "16:45",
+            close_time: "17:00",
+            requires_daylight: true,
+            has_conflict: true,
+            conflict_type: "closing",
+            conflict_reason: "Не успеваем до закрытия (17:00)",
+            recommended_postpone_day: 2,
+            recommended_postpone_detour_km: 12.4,
+          },
+        ],
+      }}
+      previewPlaceId={2}
+      onSetPreviewPlaceId={vi.fn()}
+      onTogglePlaceActive={vi.fn()}
+      onSwitchAlternative={onSwitchAlternative}
+      onChangeDuration={onChangeDuration}
+      onForceKeepPlace={onForceKeep}
+      onSkipPlace={onSkip}
+      onPostponePlace={onPostpone}
+      onRestoreSkippedPlace={vi.fn()}
+      onOpenPlaceModal={onOpenPlaceModal}
+      onFocusPlace={onFocusPlace}
+      onSelectLeg={onSelectLeg}
+      hotelLinks={null}
+      onLoadHotelLinks={vi.fn()}
+      t={TRANSLATIONS.ru}
+    />
+  );
+
+  expect(screen.getByText(/Не успеваем до закрытия/)).toBeInTheDocument();
+  expect(screen.getByText(/\+25 мин крюк/)).toBeInTheDocument();
+
+  // Проверяем бейджик взаимоисключающих альтернатив 🔀 Альтернатива 1.9
+  const altButtons = screen.getAllByText(/🔀 Альтернатива 1\.9/);
+  expect(altButtons.length).toBe(2);
+  fireEvent.click(altButtons[0]);
+  expect(onSwitchAlternative).toHaveBeenCalledWith(altPlaceA, [altPlaceB]);
+
+  // Проверяем инлайн-кнопку +15 мин для быстрого редактирования времени осмотра
+  fireEvent.click(
+    screen.getByLabelText(
+      "Увеличить время осмотра 1.9б. [ПАРК / ДВОР] Замок Бойнице на 15 минут"
+    )
+  );
+  expect(onChangeDuration).toHaveBeenCalledWith(altPlaceB, 135);
+
+  // Клик по карточке/названию фокусирует карту, а кнопка "📖 Гид / Детали" открывает модалку
+  fireEvent.click(screen.getByText("1.9б. [ПАРК / ДВОР] Замок Бойнице"));
+  expect(onFocusPlace).toHaveBeenCalledWith(altPlaceB);
+
+  fireEvent.click(screen.getAllByText(/Гид \/ Детали/)[1]);
+  expect(onOpenPlaceModal).toHaveBeenCalledWith(altPlaceB);
+
+  // Клик по плашке переезда выбирает сегмент дороги A -> B
+  fireEvent.click(screen.getByText(/🚗 \+45 мин/));
+  expect(onSelectLeg).toHaveBeenCalledWith(2);
+
+  fireEvent.click(screen.getByText(/Всё равно едем/));
+  expect(onForceKeep).toHaveBeenCalledWith(altPlaceB);
+
+  fireEvent.click(screen.getByText(/Пропускаем/));
+  expect(onSkip).toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText(/Переносим → День 2/));
+  expect(onPostpone).toHaveBeenCalledWith(altPlaceB, 2);
+}
+
+/**
+ * Тест 4: Проверяет открытие `PlaceCardModal`, загрузку `.md` гида и переключение вкладок «Впечатления» и «Расходы».
+ */
+export async function testPlaceCardModalTabsScenario(): Promise<void> {
+  render(
+    <PlaceCardModal
+      tripSlug="slovakia-2026"
+      place={MOCK_PLACE}
+      activeUser="Марина"
+      onClose={vi.fn()}
+      onPlaceUpdated={vi.fn()}
+      onExpenseAdded={vi.fn()}
+      t={TRANSLATIONS.ru}
+    />
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText(/Легенда о замке/)).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByText(TRANSLATIONS.ru.tabExpenses));
+  await waitFor(() => {
+    expect(screen.getByText(/Билеты в замок/)).toBeInTheDocument();
+  });
+}
+
+/**
+ * Тест 5: Проверяет отправку вопроса в шторке ИИ-штурмана `GeminiChatDrawer` и отображение отчета `StatsExportModal`.
+ */
+export async function testChatAndStatsModalsScenario(): Promise<void> {
+  render(
+    <>
+      <GeminiChatDrawer
+        isOpen={true}
+        onClose={vi.fn()}
+        tripSlug="slovakia-2026"
+        activeUser="Вика"
+        consensus={{
+          user_name: "Вика",
+          lat: 48.8,
+          lng: 19.5,
+          accuracy_meters: 10,
+          is_manual_override: false,
+        }}
+        activeDay={1}
+        t={TRANSLATIONS.ru}
+      />
+      <StatsExportModal
+        isOpen={true}
+        onClose={vi.fn()}
+        tripSlug="slovakia-2026"
+      />
+    </>
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText(/145.50 EUR/)).toBeInTheDocument();
+  });
+
+  const input = screen.getByPlaceholderText(
+    /Спросить штурмана о маршруте, еде или погоде/
+  );
+  fireEvent.change(input, { target: { value: "Куда поехать?" } });
+  fireEvent.click(screen.getByLabelText("Отправить сообщение"));
+
+  await waitFor(() => {
+    expect(screen.getByText(/Советую заехать в Чичманы!/)).toBeInTheDocument();
+  });
+}
+
+describe("HeaderBar и UnplannedStopsBar", () => {
+  it(
+    "отображает HeaderBar, кнопку парковки, маршрут к машине и переключает язык",
+    testHeaderBarAndParkingScenario
+  );
+  it(
+    "отображает UnplannedStopsBar и вызывает сохранение или отклонение остановки",
+    testUnplannedStopsBarScenario
+  );
+});
+
+describe("DayTimelineSheet — симуляция маршрута и разрешение конфликтов", () => {
+  it(
+    "отображает конфликт заката/закрытия и вызывает действия Force Keep / Skip / Postpone",
+    testDayTimelineConflictResolutionScenario
+  );
+});
+
+describe("PlaceCardModal, GeminiChatDrawer и StatsExportModal", () => {
+  it(
+    "открывает PlaceCardModal, загружает .md гид и переключает вкладки Впечатления и Расходы",
+    testPlaceCardModalTabsScenario
+  );
+  it(
+    "отправляет вопрос в GeminiChatDrawer и рендерит StatsExportModal",
+    testChatAndStatsModalsScenario
+  );
+});

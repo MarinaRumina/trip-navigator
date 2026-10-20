@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * Семантические цветовые переменные (токены темы) для светлого и темного режимов.
+ * Реализовано в соответствии со стандартами Modern Web Guidance (`dark-mode` и `dark-mode-toggle`):
+ * - Базовая декларация `color-scheme: light dark` на `:root`
+ * - Связка с `<meta name="color-scheme">` через `:has()`
+ * - Обязательный `@media (prefers-color-scheme: dark)` fallback и `@supports (color: light-dark(...))`
+ */
+:root {
+  color-scheme: light dark;
+
+  --bg-background-light: #f8fafc;
+  --bg-background-dark: #0f172a;
+
+  --bg-card-light: #ffffff;
+  --bg-card-dark: #1e293b;
+
+  --bg-surface-light: #f1f5f9;
+  --bg-surface-dark: #1e293b;
+
+  --bg-muted-light: #e2e8f0;
+  --bg-muted-dark: #334155;
+
+  --text-foreground-light: #0f172a;
+  --text-foreground-dark: #f8fafc;
+
+  --text-primary-light: #1d4ed8;
+  --text-primary-dark: #60a5fa;
+
+  --text-muted-light: #475569;
+  --text-muted-dark: #94a3b8;
+
+  --border-border-light: #cbd5e1;
+  --border-border-dark: #334155;
+
+  --color-accent-light: #2563eb;
+  --color-accent-dark: #3b82f6;
+
+  /* Значения по умолчанию (Light) */
+  --bg-background: var(--bg-background-light);
+  --bg-card: var(--bg-card-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-muted: var(--bg-muted-light);
+  --text-foreground: var(--text-foreground-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --border-border: var(--border-border-light);
+  --color-accent: var(--color-accent-light);
+
+  accent-color: var(--color-accent);
+}
+
+/* Обязательный fallback для браузеров с системной темной темой */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-background: var(--bg-background-dark);
+    --bg-card: var(--bg-card-dark);
+    --bg-surface: var(--bg-surface-dark);
+    --bg-muted: var(--bg-muted-dark);
+    --text-foreground: var(--text-foreground-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-muted: var(--text-muted-dark);
+    --border-border: var(--border-border-dark);
+    --color-accent: var(--color-accent-dark);
+  }
+}
+
+/* Отражение переопределения темы из <meta name="color-scheme"> в CSS */
+:root:has(> head > meta[name="color-scheme"][content="dark"]),
+:root.dark {
+  color-scheme: dark;
+  --bg-background: var(--bg-background-dark);
+  --bg-card: var(--bg-card-dark);
+  --bg-surface: var(--bg-surface-dark);
+  --bg-muted: var(--bg-muted-dark);
+  --text-foreground: var(--text-foreground-dark);
+  --text-primary: var(--text-primary-dark);
+  --text-muted: var(--text-muted-dark);
+  --border-border: var(--border-border-dark);
+  --color-accent: var(--color-accent-dark);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]),
+:root.light {
+  color-scheme: light;
+  --bg-background: var(--bg-background-light);
+  --bg-card: var(--bg-card-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-muted: var(--bg-muted-light);
+  --text-foreground: var(--text-foreground-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --border-border: var(--border-border-light);
+  --color-accent: var(--color-accent-light);
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg-background: light-dark(var(--bg-background-light), var(--bg-background-dark));
+    --bg-card: light-dark(var(--bg-card-light), var(--bg-card-dark));
+    --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+    --bg-muted: light-dark(var(--bg-muted-light), var(--bg-muted-dark));
+    --text-foreground: light-dark(var(--text-foreground-light), var(--text-foreground-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --border-border: light-dark(var(--border-border-light), var(--border-border-dark));
+    --color-accent: light-dark(var(--color-accent-light), var(--color-accent-dark));
+  }
+}
+
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+}

@@ -1,0 +1,294 @@
+"""Роутер FastAPI для управления поездками, импорта KML и генерации итоговых отчетов.
+
+Содержит эндпоинты:
+- `GET /api/trips` — список всех поездок в `data/trips/`.
+- `POST /api/trips` — создание новой изолированной поездки.
+- `GET /api/trips/{trip_slug}` — получение настроек, контекста `context.md` и журнала действий.
+- `PUT /api/trips/{trip_slug}/context` — обновление глобального контекста `context.md`.
+- `POST /api/trips/{trip_slug}/import-kml` — загрузка `.kml` карты и неразрушающий Upsert.
+- `GET /api/trips/{trip_slug}/stats-export` — сводный отчет по дням и всей поездке (JSON + Markdown).
+"""
+
+import json
+from typing import Any
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from app.config import (
+    DEFAULT_FX_RATES,
+    DEFAULT_TRIP_SLUG,
+    get_data_root,
+    get_trip_dir,
+    sanitize_trip_slug,
+)
+from app.database import create_session_for_trip, get_db, log_audit
+from app.models import AuditLog, Expense, Place, TripSettings
+from app.schemas import TripCreateRequest, TripSettingsResponse
+from app.services.gemini_agent import load_trip_context
+from app.services.kml_importer import import_kml_to_trip, slugify
+
+router = APIRouter(prefix="/api/trips", tags=["Trips"])
+
+
+def _serialize_settings(settings: TripSettings) -> TripSettingsResponse:
+    """Преобразует ORM-модель `TripSettings` в Pydantic-ответ с распарсенными курсами валют.
+
+    Args:
+        settings (TripSettings): ORM-объект настроек поездки.
+
+    Returns:
+        TripSettingsResponse: Сериализованные настройки поездки.
+    """
+    try:
+        rates = json.loads(settings.fx_rates_json or "{}")
+    except Exception:
+        rates = dict(DEFAULT_FX_RATES)
+    return TripSettingsResponse(
+        id=settings.id,
+        name=settings.name,
+        slug=settings.slug,
+        base_currency=settings.base_currency,
+        start_date=settings.start_date,
+        end_date=settings.end_date,
+        fx_rates=rates,
+    )
+
+
+@router.get("", response_model=list[TripSettingsResponse])
+def list_trips() -> list[TripSettingsResponse]:
+    """Возвращает список всех доступных поездок в директории `data/trips/`.
+
+    Гарантирует наличие поездки по умолчанию `slovakia-2026`.
+
+    Returns:
+        list[TripSettingsResponse]: Список настроек всех поездок.
+    """
+    root = get_data_root()
+    get_trip_dir(DEFAULT_TRIP_SLUG, create_if_missing=True)
+
+    results: list[TripSettingsResponse] = []
+    for folder in sorted(root.iterdir()):
+        if not folder.is_dir():
+            continue
+        try:
+            with create_session_for_trip(folder.name) as db:
+                settings = db.query(TripSettings).first()
+                if settings:
+                    results.append(_serialize_settings(settings))
+        except Exception:
+            continue
+    return results
+
+
+@router.post("", response_model=TripSettingsResponse)
+def create_trip(payload: TripCreateRequest) -> TripSettingsResponse:
+    """Создает новую изолированную поездку с собственной БД `trip.db` и файлом `context.md`.
+
+    Args:
+        payload (TripCreateRequest): Параметры новой поездки (название, даты, базовая валюта).
+
+    Returns:
+        TripSettingsResponse: Настройки созданной поездки.
+    """
+    raw_slug = payload.slug or slugify(payload.name).replace("_", "-")
+    safe_slug = sanitize_trip_slug(raw_slug)
+    trip_dir = get_trip_dir(safe_slug, create_if_missing=True)
+
+    context_path = trip_dir / "context.md"
+    if payload.context_md:
+        context_path.write_text(payload.context_md, encoding="utf-8")
+    elif not context_path.exists():
+        context_path.write_text(
+            f"# Поездка: {payload.name}\n\nДаты: {payload.start_date} — {payload.end_date}\n",
+            encoding="utf-8",
+        )
+
+    with create_session_for_trip(safe_slug) as db:
+        settings = db.query(TripSettings).first()
+        if settings:
+            settings.name = payload.name
+            settings.slug = safe_slug
+            settings.base_currency = payload.base_currency
+            settings.start_date = payload.start_date
+            settings.end_date = payload.end_date
+            db.commit()
+            db.refresh(settings)
+            return _serialize_settings(settings)
+    raise HTTPException(status_code=500, detail="Не удалось инициализировать поездку")
+
+
+@router.get("/{trip_slug}")
+def get_trip_details(
+    trip_slug: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Возвращает полную информацию о поездке: настройки, `context.md` и последние записи аудита.
+
+    Args:
+        trip_slug (str): Уникальный идентификатор поездки.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        dict[str, Any]: Словарь с ключами `settings`, `context_md`, `audit_logs`.
+    """
+    settings = db.query(TripSettings).first()
+    if not settings:
+        raise HTTPException(status_code=404, detail="Поездка не найдена")
+
+    trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
+    context_md = load_trip_context(trip_dir)
+    logs = (
+        db.query(AuditLog)
+        .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
+        .limit(30)
+        .all()
+    )
+
+    return {
+        "settings": _serialize_settings(settings),
+        "context_md": context_md,
+        "audit_logs": [
+            {
+                "id": l.id,
+                "user_name": l.user_name,
+                "action_type": l.action_type,
+                "description": l.description,
+                "timestamp": l.timestamp.isoformat() if l.timestamp else None,
+            }
+            for l in logs
+        ],
+    }
+
+
+@router.put("/{trip_slug}/context")
+def update_trip_context(
+    trip_slug: str,
+    payload: dict[str, str],
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Обновляет содержимое файла `context.md` для указанной поездки.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        payload (dict[str, str]): Словарь с полями `context_md` и `updated_by`.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        dict[str, str]: Статус сохранения и обновленный текст контекста.
+    """
+    trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
+    content = payload.get("context_md", "")
+    user_name = payload.get("updated_by", "Марина")
+    (trip_dir / "context.md").write_text(content, encoding="utf-8")
+    log_audit(db, user_name, "update_context", "Обновлен контекст поездки context.md")
+    return {"status": "ok", "context_md": content}
+
+
+@router.post("/{trip_slug}/import-kml")
+async def upload_and_import_kml(
+    trip_slug: str,
+    file: UploadFile = File(...),
+    updated_by: str = Form("Марина"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Принимает `.kml` файл, сохраняет копию `source_map.kml` и выполняет неразрушающий Upsert.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        file (UploadFile): Загруженный KML-файл из Google My Maps.
+        updated_by (str): Имя участника, загрузившего карту.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        dict[str, Any]: Статистика созданных и обновленных локаций.
+    """
+    kml_bytes = await file.read()
+    if not kml_bytes:
+        raise HTTPException(status_code=400, detail="Файл KML пуст")
+
+    trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
+    try:
+        stats = import_kml_to_trip(db, trip_dir, kml_bytes, updated_by=updated_by)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Ошибка парсинга KML: {exc}") from exc
+
+    log_audit(
+        db,
+        updated_by,
+        "import_kml",
+        f"Импорт KML: создано {stats['created']}, обновлено {stats['updated']}",
+    )
+    return {"status": "ok", **stats}
+
+
+@router.get("/{trip_slug}/stats-export")
+def export_trip_statistics(
+    trip_slug: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Генерирует итоговый отчет по дням и всей поездке (посещенные, пропущенные, тайминг, бюджет).
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        dict[str, Any]: Детальная статистика в JSON и готовый Markdown-документ для экспорта.
+    """
+    settings = db.query(TripSettings).first()
+    places = db.query(Place).order_by(Place.day_number.asc(), Place.sort_order.asc()).all()
+    expenses = db.query(Expense).order_by(Expense.day_number.asc(), Expense.id.asc()).all()
+
+    visited = [p for p in places if p.status == "visited"]
+    skipped = [p for p in places if p.status == "skipped"]
+    unplanned = [p for p in places if p.is_unplanned]
+    planned_total_min = sum(p.planned_duration_min or 0 for p in places if p.day_number and p.day_number > 0)
+    actual_total_min = sum(p.actual_duration_min or p.planned_duration_min or 0 for p in visited)
+    total_spent_eur = round(sum(e.amount_base for e in expenses), 2)
+
+    by_day: dict[int, dict[str, Any]] = {}
+    for day in range(1, 9):
+        day_places = [p for p in places if p.day_number == day]
+        day_exp = [e for e in expenses if e.day_number == day]
+        by_day[day] = {
+            "day_number": day,
+            "visited_count": sum(1 for p in day_places if p.status == "visited"),
+            "skipped_count": sum(1 for p in day_places if p.status == "skipped"),
+            "planned_count": len(day_places),
+            "planned_duration_min": sum(p.planned_duration_min or 0 for p in day_places),
+            "actual_duration_min": sum(
+                p.actual_duration_min or 0 for p in day_places if p.status == "visited"
+            ),
+            "expenses_base_eur": round(sum(e.amount_base for e in day_exp), 2),
+        }
+
+    md_lines = [
+        f"# Отчет по поездке: {settings.name if settings else trip_slug}",
+        "",
+        f"- **Всего посещено мест:** {len(visited)} (из них незапланированных открытий: {len(unplanned)})",
+        f"- **Пропущено мест:** {len(skipped)}",
+        f"- **Плановое время осмотра:** {planned_total_min} мин",
+        f"- **Фактическое время осмотра:** {actual_total_min} мин",
+        f"- **Общий расход:** {total_spent_eur:.2f} {settings.base_currency if settings else 'EUR'}",
+        "",
+        "## Пропущенные точки и причины",
+    ]
+    for sp in skipped:
+        md_lines.append(f"- **{sp.name}** (День {sp.day_number}): {sp.skip_reason or 'Без причины'}")
+
+    return {
+        "trip_name": settings.name if settings else trip_slug,
+        "base_currency": settings.base_currency if settings else "EUR",
+        "visited_count": len(visited),
+        "skipped_count": len(skipped),
+        "unplanned_count": len(unplanned),
+        "planned_total_min": planned_total_min,
+        "actual_total_min": actual_total_min,
+        "total_spent_base": total_spent_eur,
+        "days": list(by_day.values()),
+        "skipped_places": [
+            {"id": p.id, "name": p.name, "day_number": p.day_number, "skip_reason": p.skip_reason}
+            for p in skipped
+        ],
+        "markdown_report": "\n".join(md_lines),
+    }

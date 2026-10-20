@@ -1,0 +1,4413 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Словакия, обновленная карта</name>
+    <description/>
+    <Style id="icon-1504-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1504-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1504-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1504-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1504-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1504-FF5252-normal">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1504-FF5252-highlight">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1504-FF5252">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1504-FF5252-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1504-FF5252-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1507-2E7D32-normal">
+      <IconStyle>
+        <color>ff327d2e</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1507-2E7D32-highlight">
+      <IconStyle>
+        <color>ff327d2e</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1507-2E7D32">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1507-2E7D32-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1507-2E7D32-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1523-9C27B0-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1523-9C27B0-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1523-9C27B0">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1523-9C27B0-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1523-9C27B0-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1535-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1535-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1535-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1535-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-9C27B0-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1535-9C27B0-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1535-9C27B0">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-9C27B0-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-9C27B0-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-9C27B0-nodesc-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1535-9C27B0-nodesc-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1535-9C27B0-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-9C27B0-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-9C27B0-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-C2185B-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1535-C2185B-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1535-C2185B">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-C2185B-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-C2185B-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-C2185B-nodesc-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1535-C2185B-nodesc-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1535-C2185B-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-C2185B-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-C2185B-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-E65100-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1535-E65100-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1535-E65100">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-E65100-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-E65100-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1535-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1535-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1535-FF5252-normal">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1535-FF5252-highlight">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1535-FF5252">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1535-FF5252-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1535-FF5252-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1538-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1538-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1538-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1538-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1538-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1538-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1538-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1538-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1538-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1538-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1538-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1538-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1538-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1538-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1538-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1538-1A237E-nodesc-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1538-1A237E-nodesc-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1538-1A237E-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1538-1A237E-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1538-1A237E-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1538-C2185B-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1538-C2185B-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1538-C2185B">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1538-C2185B-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1538-C2185B-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1538-E65100-nodesc-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1538-E65100-nodesc-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1538-E65100-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1538-E65100-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1538-E65100-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1567-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1567-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1567-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1567-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1567-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1567-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1567-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1567-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1567-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1567-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1567-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1567-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1567-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1567-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1567-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1567-9C27B0-nodesc-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1567-9C27B0-nodesc-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1567-9C27B0-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1567-9C27B0-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1567-9C27B0-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1567-C2185B-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1567-C2185B-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1567-C2185B">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1567-C2185B-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1567-C2185B-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1567-E65100-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1567-E65100-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1567-E65100">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1567-E65100-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1567-E65100-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1567-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1567-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1567-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1567-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1567-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1577-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1577-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1577-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1577-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1577-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1577-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1577-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1577-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1577-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1577-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1577-097138-nodesc-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1577-097138-nodesc-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1577-097138-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1577-097138-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1577-097138-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1577-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1577-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1577-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1577-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1577-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1577-9C27B0-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1577-9C27B0-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1577-9C27B0">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1577-9C27B0-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1577-9C27B0-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1577-C2185B-nodesc-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1577-C2185B-nodesc-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1577-C2185B-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1577-C2185B-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1577-C2185B-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1577-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1577-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1577-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1577-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1577-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1580-9C27B0-nodesc-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1580-9C27B0-nodesc-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1580-9C27B0-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1580-9C27B0-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1580-9C27B0-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1596-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1596-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1596-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1596-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1596-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1596-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1596-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1596-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1596-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1596-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1596-9C27B0-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1596-9C27B0-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1596-9C27B0">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1596-9C27B0-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1596-9C27B0-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1596-C2185B-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1596-C2185B-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1596-C2185B">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1596-C2185B-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1596-C2185B-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1596-E65100-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1596-E65100-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1596-E65100">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1596-E65100-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1596-E65100-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1596-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1596-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1596-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1596-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1596-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1596-FF5252-normal">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1596-FF5252-highlight">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1596-FF5252">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1596-FF5252-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1596-FF5252-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1598-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1598-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1598-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1598-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1598-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1598-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1598-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1598-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1598-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1598-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1598-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1598-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1598-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1598-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1598-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1598-9C27B0-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1598-9C27B0-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1598-9C27B0">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1598-9C27B0-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1598-9C27B0-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1598-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1598-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1598-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1598-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1598-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1598-FF5252-normal">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1598-FF5252-highlight">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1598-FF5252">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1598-FF5252-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1598-FF5252-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1602-2E7D32-normal">
+      <IconStyle>
+        <color>ff327d2e</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1602-2E7D32-highlight">
+      <IconStyle>
+        <color>ff327d2e</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1602-2E7D32">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1602-2E7D32-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1602-2E7D32-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1602-9C27B0-nodesc-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1602-9C27B0-nodesc-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1602-9C27B0-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1602-9C27B0-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1602-9C27B0-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1602-C2185B-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1602-C2185B-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1602-C2185B">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1602-C2185B-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1602-C2185B-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1602-E65100-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1602-E65100-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1602-E65100">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1602-E65100-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1602-E65100-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1643-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1643-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1643-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1643-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1643-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1643-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1643-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1643-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1643-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1643-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1643-9C27B0-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1643-9C27B0-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1643-9C27B0">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1643-9C27B0-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1643-9C27B0-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1643-C2185B-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1643-C2185B-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1643-C2185B">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1643-C2185B-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1643-C2185B-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1643-E65100-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1643-E65100-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1643-E65100">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1643-E65100-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1643-E65100-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1643-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1643-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1643-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1643-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1643-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1644-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1644-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-006064-nodesc-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1644-006064-nodesc-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1644-006064-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-006064-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-006064-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1644-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1644-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1644-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1644-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-9C27B0-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1644-9C27B0-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1644-9C27B0">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-9C27B0-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-9C27B0-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-9C27B0-nodesc-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1644-9C27B0-nodesc-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1644-9C27B0-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-9C27B0-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-9C27B0-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-C2185B-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1644-C2185B-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1644-C2185B">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-C2185B-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-C2185B-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-C2185B-nodesc-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1644-C2185B-nodesc-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1644-C2185B-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-C2185B-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-C2185B-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-E65100-nodesc-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1644-E65100-nodesc-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1644-E65100-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-E65100-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-E65100-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1644-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1644-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1644-F9A825-nodesc-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1644-F9A825-nodesc-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1644-F9A825-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-F9A825-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-F9A825-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1684-FF5252-normal">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1684-FF5252-highlight">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1684-FF5252">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1684-FF5252-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1684-FF5252-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1697-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1697-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1697-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1697-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1697-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1697-E65100-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1697-E65100-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1697-E65100">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1697-E65100-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1697-E65100-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1720-006064-normal">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1720-006064-highlight">
+      <IconStyle>
+        <color>ff646000</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1720-006064">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1720-006064-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1720-006064-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1720-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1720-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1720-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1720-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1720-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1741-1A237E-nodesc-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1741-1A237E-nodesc-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1741-1A237E-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1741-1A237E-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1741-1A237E-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1741-FF5252-nodesc-normal">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1741-FF5252-nodesc-highlight">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1741-FF5252-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1741-FF5252-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1741-FF5252-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1766-097138-normal">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1766-097138-highlight">
+      <IconStyle>
+        <color>ff387109</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1766-097138">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1766-097138-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1766-097138-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1766-9C27B0-nodesc-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1766-9C27B0-nodesc-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1766-9C27B0-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1766-9C27B0-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1766-9C27B0-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1766-FF5252-normal">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1766-FF5252-highlight">
+      <IconStyle>
+        <color>ff5252ff</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1766-FF5252">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1766-FF5252-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1766-FF5252-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1832-1A237E-nodesc-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1832-1A237E-nodesc-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1832-1A237E-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1832-1A237E-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1832-1A237E-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1832-9C27B0-nodesc-normal">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1832-9C27B0-nodesc-highlight">
+      <IconStyle>
+        <color>ffb0279c</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1832-9C27B0-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1832-9C27B0-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1832-9C27B0-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1832-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1832-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1832-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1832-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1832-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1892-C2185B-nodesc-normal">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1892-C2185B-nodesc-highlight">
+      <IconStyle>
+        <color>ff5b18c2</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1892-C2185B-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1892-C2185B-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1892-C2185B-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1899-1A237E-normal">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+        <hotSpot x="32" xunits="pixels" y="64" yunits="insetPixels"/>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1899-1A237E-highlight">
+      <IconStyle>
+        <color>ff7e231a</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+        <hotSpot x="32" xunits="pixels" y="64" yunits="insetPixels"/>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1899-1A237E">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1899-1A237E-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1899-1A237E-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1899-E65100-normal">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+        <hotSpot x="32" xunits="pixels" y="64" yunits="insetPixels"/>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1899-E65100-highlight">
+      <IconStyle>
+        <color>ff0051e6</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+        <hotSpot x="32" xunits="pixels" y="64" yunits="insetPixels"/>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1899-E65100">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1899-E65100-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1899-E65100-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="icon-1899-F9A825-normal">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+        <hotSpot x="32" xunits="pixels" y="64" yunits="insetPixels"/>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+    </Style>
+    <Style id="icon-1899-F9A825-highlight">
+      <IconStyle>
+        <color>ff25a8f9</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+        <hotSpot x="32" xunits="pixels" y="64" yunits="insetPixels"/>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+    </Style>
+    <StyleMap id="icon-1899-F9A825">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1899-F9A825-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1899-F9A825-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Folder>
+      <name>День 1 (24.10): BTS – Будмерице – Бецков – Тренчин – Бойнице</name>
+      <Placemark>
+        <name>1.1. [СТАРТ] Аэропорт Братиславы (Letisko BTS)</name>
+        <description>Прилет в 01:10, получение Hyundai Tucson (EDENcars, бронь R005916), отдых в отеле у аэропорта, выезд в 09:45 по трассе 504.</description>
+        <styleUrl>#icon-1504-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            17.2005,48.1702,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.1a. [МАШИНА] EDENcars</name>
+        <styleUrl>#icon-1741-1A237E-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            17.1969519,48.1691491,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.2. [ПАРК] Усадьба Будмерице (Kaštieľ Budmerice)</name>
+        <description>10:25–11:05 (40 мин). Трасса 504. Парковка в 100 м от дворца. Спокойная прогулка по ровному английскому парку с прудом без ступеней.</description>
+        <styleUrl>#icon-1720-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            17.3962384,48.3631819,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.3. [ТРАССА 507] Пьештяни (проезд по открытой долине Вага)</name>
+        <description>Транзитная точка, чтобы навигатор вел по живописной дороге 507 вдоль реки Ваг, а не за шумозащитными экранами автобана D1.</description>
+        <styleUrl>#icon-1538-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            17.8388198,48.5844478,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.4. [ФОТО-СТОП] Замок Бецков (Hrad Beckov)</name>
+        <description><![CDATA[12:10–12:35 (20–25 мин). Стоянка на площади в центре Бецкова с прямым видом на 60-метровую отвесную скалу с руинами прямо от машины.<br>Парковка платная, проверить способ оплаты.]]></description>
+        <styleUrl>#icon-1535-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            17.897275,48.791512,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name><![CDATA[1.4а. [ОПЦ] Парковка под замком, "Окно в прошлое"]]></name>
+        <description><![CDATA[Парковка под замком, можно пройти на видовую точку 1.4 и перейти дорогу к "Окну в прошлое".<br>1 €/час в паркомате.]]></description>
+        <styleUrl>#icon-1899-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            17.896879,48.790089,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.4б. [ОПЦ] Парковка возле кладбища</name>
+        <description><![CDATA[Проход к "Окну в прошлое", ближе, чем с точек 1.4 и 1.4а.<br>Отсюда же в Нижний двор замка с деревянным 7-метровым драконом Blundus вход абсолютно ровный без ступеней (если есть возможность входа).]]></description>
+        <styleUrl>#icon-1899-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            17.8992,48.7905,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.4в. [ОПЦ] Окно в прошлое Бецков (Okno do minulosti)</name>
+        <description>Стеклянная 3D-панель на восточном лугу над сливовой аллеей, где нанесены контуры средневекового замка, дорисовывающие руины.</description>
+        <styleUrl>#icon-1899-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            17.9016,48.789517,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.5. [ВНУТРЬ] Тренчинский замок </name>
+        <description>13:00–14:30 (1,5 ч). Заезд сверху без лестниц! Вход через Южные укрепления: Нижний двор, 80-м Колодец любви, казармы, бастион. Осмотр без гида (русский буклет).</description>
+        <styleUrl>#icon-1598-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.0447491,48.8941247,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.5a. [ВНУТРЬ] Тренчинский замок (Верхняя парковка Brezina)</name>
+        <description>13:00–14:30 (1,5 ч). Заезд сверху без лестниц! Вход через Южные укрепления (проверить, что есть возможность).</description>
+        <styleUrl>#icon-1644-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.0465,48.8912,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.6. [ПЕРЕКУС + ИСТОРИЯ] Центр Тренчина и Hotel Elizabeth</name>
+        <description>14:30–15:25 (45 мин). Парковка Palackého. Подъем на лифте в Hotel Elizabeth к римской надписи 179 г. на скале + быстрый дневной перекус (суп/штрудель и кофе).</description>
+        <styleUrl>#icon-1567-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.0452911,48.8959861,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.7а. [ОПЦ / ФОТО-СТОП] Окно в прошлое Тренчинский замок</name>
+        <description>Вид на замок с реконструкцией</description>
+        <styleUrl>#icon-1535-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.0402629,48.8979649,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.7б. [ОПЦ / ФОТО-СТОП] Вид с моста на Тренчинский замок</name>
+        <description>Железнодорожный мост, переделанный в пешеходный с отличным видом на Тренчинский замок.</description>
+        <styleUrl>#icon-1535-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.0378922,48.8975999,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.7в. [ОПЦ / ФОТО-СТОП] Вид на Тренчинский замок</name>
+        <description>5 минут перейти старый ж/д мост (работает как пешеходный).</description>
+        <styleUrl>#icon-1535-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.0355382,48.8982351,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.8. [ТРАССА 9] Переезд по лесной  трассе 9 в Bojnice.</name>
+        <styleUrl>#icon-1538-1A237E-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.3326064,48.6925705,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.9а. [ПАРКОВКА] Замок Бойнице (Bojnický zámok)</name>
+        <description>16:20–17:45 (1 ч 25 мин). Переезд по лесной трассе 9. Centrálne parkovisko.</description>
+        <styleUrl>#icon-1644-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.5766765,48.7778788,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.9б. [ПАРК / ДВОР] Замок Бойнице (Bojnický zámok)</name>
+        <description>16:20–17:45 (1 ч 25 мин). Прогулка вокруг пруда с лебедями, внутренний дворик и 700-летняя Липа короля Матея на закате.</description>
+        <styleUrl>#icon-1720-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.5775439,48.7802456,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.10. [ОПЦ] Зеркальный лабиринт (если еще будет работать в это время)</name>
+        <styleUrl>#icon-1832-1A237E-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.5763641,48.7774969,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>1.11. [УЖИН И НОЧЕВКА] Бойнице — Panský Pivovar / Bojnický dvor</name>
+        <description>18:00+. Заселение в отель, парковка авто на ночь. Плотный мясной ужин (рулька, ребра) и дегустация пива Panský и Боровички.</description>
+        <styleUrl>#icon-1577-1A237E</styleUrl>
+        <Point>
+          <coordinates>
+            18.5812,48.7795,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 2 (25.10): Злихов – Чичманы – Фачков (Salaš Kľak) – Раец – Манин – Стречно – Долны Кубин</name>
+      <Placemark>
+        <name>2.1а. [ОПЦ - ТРАССА 1774] Переезд к Чичманам через Злиховскую аномалию</name>
+        <styleUrl>#icon-1538-E65100-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.5241685,48.8051,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.1б. [ОПЦ - ТРАССА 574 / 1912] Переезд к Чичманам через Злиховскую аномалию</name>
+        <styleUrl>#icon-1538-E65100-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.4564756,48.8757956,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.1в. [ОПЦ] Zliechovská anomália (Гравитационная аномалия)</name>
+        <description>Выезд из Бойнице через Nitrianske Rudno и Valaská Belá - оптическая гравитационная аномалия на участке дороги в 150 м, где машина на нейтралке и пролитая вода визуально катятся вверх в гору.</description>
+        <styleUrl>#icon-1643-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.453954,48.945712,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.2. [ПРОГУЛКА] Этно-деревня Чичманы (Drevenica Čičmany)</name>
+        <description>10:15–11:25 (1 ч 10 мин). Ровная улица с расписными деревянными срубами XIX века и сувенирные лавки. После осмотра выезжаем на восток к трассе 64.</description>
+        <styleUrl>#icon-1596-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.51684,48.955692,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.3а. [ФОТО-СТОП] Перевал Фачковске-Седло и Salaš Kľak</name>
+        <description>11:20–12:05 (45 мин). Панорама на скалистую вершину Кляк.</description>
+        <styleUrl>#icon-1535-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.611522,48.963482,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.3б. [ПЕРЕКУС] Salaš Kľak, Перевал Фачковске-Седло</name>
+        <description>Быстрый согревающий перекус в деревянной колыбе (капустница, жареный овечий сыр).</description>
+        <styleUrl>#icon-1567-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.6109884,48.9631139,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.4. [ВНУТРЬ] Резной вертеп Slovenský Betlehem (Rajecká Lesná)</name>
+        <description>12:20–13:05 (45 мин). Бесплатная парковка в 30 м, без ступеней. Гигантское движущееся панно из липы (300 фигур, аудиорассказ на русском).</description>
+        <styleUrl>#icon-1643-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.6349217,49.0439317,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.5а. [ОПЦ 1 - ТРАССА 517] Переезд к Манинскому ущелью</name>
+        <styleUrl>#icon-1538-E65100-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.5692789,49.0643332,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.5б. [ОПЦ 1 - ТРАССА 61] Переезд к Манинскому ущелью</name>
+        <styleUrl>#icon-1538-E65100-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.4575546,49.1207838,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.5в. [ОПЦ 1 - КАНЬОН] Манинское ущелье (Manínska tiesňava)</name>
+        <description>14:05–14:45 (40 мин). Авто-проезд сквозь скальный створ шириной 3,7 м и ровная прогулка по асфальтовой дорожке вдоль горного ручья.</description>
+        <styleUrl>#icon-1596-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.5073949,49.1398021,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.5г. [ОПЦ 1 - КАНЬОН 2] Костолецкое ущелье (Kostolecká tiesňava)</name>
+        <description>В 1,5 км дальше по дороге после Манинского ущелья: вид на гигантский скальный купол «Крыша Словакии»</description>
+        <styleUrl>#icon-1643-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.5229921,49.1313038,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.5д [ОПЦ 1] Проезд к 61 дороге после посещения ущелий.</name>
+        <styleUrl>#icon-1538-E65100-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.5350428,49.1466774,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.6. [ОПЦ 2 - ПРОГУЛКА] Озеро в Раецке-Теплице (Rybárska bašta)</name>
+        <description>13:15–13:35 (20 мин). Короткая разминка ног у живописного лебединого озера.</description>
+        <styleUrl>#icon-1596-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.684041,49.131082,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.7а. [ОПЦИЯ / ФОТО-СТОП] Парковка Будатинский замок (Budatínsky hrad)</name>
+        <styleUrl>#icon-1644-E65100-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.7341811,49.2372904,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.7б. [ОПЦИЯ / ФОТО-СТОП] Будатинский замок (Budatínsky hrad)</name>
+        <description>Опциональная 15-минутная остановка в парке у слияния рек Ваг и Кисуца при проезде через Жилину (внутри музей проволоки, по желанию).</description>
+        <styleUrl>#icon-1535-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.7345703,49.2366056,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.8а. [ФОТО-СТОП] Вид с моста на Стречнянский замок (Most Strečno-Nezbudská Lučka)</name>
+        <description>15:15–15:35. Остановка на парковке и выход к центру подвесного пешеходного моста через Ваг ради лучшего открытого ракурса на замок.</description>
+        <styleUrl>#icon-1535-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.86485,49.179532,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.8б. [ФОТО-СТОП СНИЗУ] Стречньянский Град (Hrad Strečno — трасса 18)</name>
+        <description>15:35–15:50. Проезд по каньону Малой Фатры (трасса 18). Остановка на парковке у реки Ваг под отвесной 100-м скалой с замком.</description>
+        <styleUrl>#icon-1535-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            18.863608,49.178892,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.9. [ОПЦ] Деревня Влколинец (Vlkolínec, UNESCO)</name>
+        <description><![CDATA[Опциональный заезд (если не ехали в Манинское ущелье): живой заповедник ЮНЕСКО из 45 цветных карпатских деревянных изб в горах Большой Фатры.<br><br>Въезд в саму деревню запрещен: Туристическая парковка внизу на склоне  за 600–700 метров до входа в деревню. От парковки до первых домиков Влколинца пешком в крутую горку около 15–20 минут, и сама улица деревни тоже идет под ощутимым уклоном вверх вдоль ручья.<br>Кассы до 16:00.]]></description>
+        <styleUrl>#icon-1899-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            19.278317,49.039265,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.10. [ОПЦ ВЕЧЕРОМ] Аквапарк AquaRelax Dolný Kubín</name>
+        <description>Крытый водный и спа-комплекс с теплыми релакс-бассейнами в центре Долного Кубина (работает до 21:00).</description>
+        <styleUrl>#icon-1697-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            19.284086,49.208943,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>2.11. [УЖИН И НОЧЕВКА] Долны Кубин — Koliba Kuzmínovo</name>
+        <description>16:35+. Заселение, прогулка по деревянному Колоннадному мосту. Вечерний ужин (оравская мясная тарелка, галушки) и дегустационный сет ликеров Tatratea.</description>
+        <styleUrl>#icon-1602-E65100</styleUrl>
+        <Point>
+          <coordinates>
+            19.2932,49.2085,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>Бесплатная парковка</name>
+        <styleUrl>#icon-1644-E65100-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            19.2900288,49.2074291,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 3 (26.10): Орава – Тврдошин – Хуты (584) – Дорога Свободы (537) – Попрад</name>
+      <Placemark>
+        <name>3.1а. [ПАРКОВКА] Оравский град парковка (Oravský hrad)</name>
+        <description>09:30–11:15 (1 ч 45 мин). Парковка у моста под 112-м скалой. Участник 74 лет — Малый круг А (ровный Нижний двор, капелла, кареты, терраса); остальные — полный тур (с русским гидом-буклетом).</description>
+        <styleUrl>#icon-1644-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.3594273,49.259346,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.1б. [ПАРКОВКА+ВИД] Оравский град парковка (Oravský hrad)</name>
+        <description>Альтернативная парковка под Оравским Градом и шикарный вид на град снизу.</description>
+        <styleUrl>#icon-1644-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.3565772,49.2624138,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.1. [ВНУТРЬ] Оравский град (Oravský hrad)</name>
+        <description>09:30–11:15 (1 ч 45 мин). Парковка у моста под 112-м скалой. Участник 74 лет — Малый круг А (ровный Нижний двор, капелла, кареты, терраса); остальные — полный тур (с русским гидом-буклетом).</description>
+        <styleUrl>#icon-1598-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.3588191,49.261646,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.2. [ПРОГУЛКА] Деревянные срубы Боброва раля (Bobrova raľa, Podbiel)</name>
+        <description>11:30–11:55 (25 мин). Ровная улица из 47 карпатских деревянных изб XIX века с гонтовыми крышами прямо у дороги.</description>
+        <styleUrl>#icon-1596-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.4836869,49.3062967,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.3. [ВНУТРЬ] Деревянный костел Всех Святых в Тврдошине (All Saints Church, UNESCO)</name>
+        <description>12:00–12:25 (25 мин). В 5 мин от Подбьела по пути на Зуберец. Храм XV века с уникальным расписным куполом «звездного неба» 1653 г. и барочным алтарем. Парковка у ворот, без ступеней.</description>
+        <styleUrl>#icon-1643-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.5581754,49.3362141,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.4. [ФОТО-СТОП] Франтишкова гута (Františkova huta)</name>
+        <description>12:35–12:50 (15 мин). Руины металлургического завода 1836 года на ровной осенней поляне в 40 м от трассы 584.</description>
+        <styleUrl>#icon-1535-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.5078946,49.2977301,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.5. [ФОТО-СТОП] Sochy, резные скульптуры</name>
+        <description>12:55–13:10 (15 мин). Поляна с резными деревянными скульптурами и беседкой прямо у дороги на выезде из села Оравски-Бьели-Поток перед Зуберцем.</description>
+        <styleUrl>#icon-1535-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.5529737,49.2857861,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.6а. [ФОТО-СТОП] Перевал Хуты — смотровая Horské sedlo Huty, 1200 m.n.m.</name>
+        <description>13:20–13:25. Видовая площадка на серпантине трассы 584 на спуске с перевала Хуты.</description>
+        <styleUrl>#icon-1535-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.5618892,49.192068,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.6б. [ФОТО-СТОП] Перевал Хуты — смотровая Vyhliadka na Liptov</name>
+        <description>13:25–13:35 (10 мин). Панорамная точка на южном склоне перевала Хуты с открытым видом на всю долину Липтова и озеро Липтовска-Мара.</description>
+        <styleUrl>#icon-1535-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.5726582,49.1932337,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.7. [ПЕРЕКУС] Koliba Gréta (озеро Липтовска-Мара)</name>
+        <description>13:45–14:30 (45 мин). Быстрый дневной перекус (горячий суп / закуска) с панорамным видом на озеро Липтовска-Мара.</description>
+        <styleUrl>#icon-1567-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.5146105,49.135177,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.8. [ОПЦИЯ] Контактный зоопарк Zoo Kontakt (Liptovský Mikuláš)</name>
+        <description>Опционально по настроению (внимание: по новым правилам хищников гладить больше нельзя — они за ограждением; прямой контакт только с кенгуру, кроликами и козами).</description>
+        <styleUrl>#icon-1507-2E7D32</styleUrl>
+        <Point>
+          <coordinates>
+            19.5723,49.1061,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.9. [ТРАССА 537] Въезд на Дорогу Свободы - Cesta Slobody- základný kameň.</name>
+        <description>Контрольная точка после Прибылины, чтобы навигатор вел машину по панорамной лесной трассе 537 (Cesta Slobody) прямо под горой Кривань, минуя автобан D1.</description>
+        <styleUrl>#icon-1538-097138</styleUrl>
+        <Point>
+          <coordinates>
+            19.8490994,49.1171594,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.10. [ПРОГУЛКА] Озеро Штрбске-Плесо (Parkovisko Štrbské Pleso)</name>
+        <description>15:15–16:30 (1 ч 15 мин). Центральная парковка. Плоский деревянный променад у высокогорного озера (1346 м) с отражением снежных пиков Татр на закате.</description>
+        <styleUrl>#icon-1596-097138</styleUrl>
+        <Point>
+          <coordinates>
+            20.063003,49.1194332,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.11. [ТРАССА 537] Старый Смоковец (продолжение Дороги Свободы)</name>
+        <description>Проезд по восточному участку видовой трассы 537 через курортные поселки Высоких Татр с видом на огни Попрадской котловины.</description>
+        <styleUrl>#icon-1538-097138</styleUrl>
+        <Point>
+          <coordinates>
+            20.2205,49.1391,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.12. [ВЕЧЕРНИЙ РЕЛАКС / ОПЦИЯ] Термальный парк Врбов (Thermal Park Vrbov)</name>
+        <description>17:30–19:30. Открытые геотермальные бассейны с природной минеральной водой +36...+38 °C под звездным небом.</description>
+        <styleUrl>#icon-1697-097138</styleUrl>
+        <Point>
+          <coordinates>
+            20.4265,49.0886,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.13. [ОПЦИЯ КОТИКИ] Котокафе Club Café – Mačacia kaviareň Poprad</name>
+        <description>Уютное кафе с ласковыми котиками в центре Попрада.</description>
+        <styleUrl>#icon-1766-097138</styleUrl>
+        <Point>
+          <coordinates>
+            20.2804806,49.0683893,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.14а. [УЖИН] Попрад — Minipivovar TATRAS Poprad</name>
+        <description>Плотный ужин и дегустационный сет из 6 сортов крафтового пива TATRAS.</description>
+        <styleUrl>#icon-1577-097138</styleUrl>
+        <Point>
+          <coordinates>
+            20.3023686,49.0546109,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.14б. [УЖИН] Попрад - Koliba u Štefana Parkovisko</name>
+        <styleUrl>#icon-1577-097138-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            20.3090939,49.0604988,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>3.15. [НОЧЕВКА] Попрад — Minipivovar TATRAS / Koliba u Štefana</name>
+        <description>20:00+. Заселение в Попраде, машина на прикол. Плотный ужин и дегустационный сет из 6 сортов крафтового пива TATRAS.</description>
+        <styleUrl>#icon-1602-2E7D32</styleUrl>
+        <Point>
+          <coordinates>
+            20.3031,49.0556,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 4 (27.10): Левоча – Спишский Град – Гервартов – Бардейов – Кошице</name>
+      <Placemark>
+        <name>4.1а. [ПРОГУЛКА] Левоча и Базилика Св. Иакова (Levoča, UNESCO)</name>
+        <description>09:40–10:50 (1 ч 10 мин). Парковка прямо на ровной средневековой площади. Ратуша, Клетка позора и заход внутрь Базилики Св. Иакова (резной готический алтарь высотой 18,62 м).</description>
+        <styleUrl>#icon-1644-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            20.5885233,49.0262837,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.1б. [ВНУТРЬ] Базилика Св. Иакова (Levoča, UNESCO)</name>
+        <description>09:40–10:50 (1 ч 10 мин). Базилика Св. Иакова (резной готический алтарь высотой 18,62 м).</description>
+        <styleUrl>#icon-1643-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            20.5889744,49.0263026,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.2. [ПРОГУЛКА + ФОТО-СТОП] Спишская Капитула (Spišská Kapitula)</name>
+        <description>11:05–11:30 (25 мин). «Словацкий Ватикан» — средневековая улица каноников, собор Св. Мартина и панорамный вид через луг на Спишский Град.</description>
+        <styleUrl>#icon-1643-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            20.741359,49.0005631,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.3а. [ОПЦ / ФОТО-СТОП] Спишское Подградье, центр города и вид на Спишский Град.</name>
+        <styleUrl>#icon-1535-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            20.7516417,49.0000738,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.3б. [ОПЦ] Фото-точка 1: западный вид на Спишский град</name>
+        <description>Дополнительная точка у южного подножия холма в Спишске-Подградье с видом снизу вверх на западные бастионы замка.</description>
+        <styleUrl>#icon-1535-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            20.7575851,48.9970076,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.3. [ВНУТРЬ] Спишский Град</name>
+        <description>11:40–13:05 (1 ч 25 мин). Заезд с востока со стороны Hodkovce прямо под стены замка! Асфальтовая дорожка к единственным входным воротам: огромный двор, капелла, пыточная и стены.</description>
+        <styleUrl>#icon-1598-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            20.7675004,48.9994068,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.3в. [ПАРКОВКА] Спишский Град (Верхняя парковка Hodkovce)</name>
+        <description>11:40–13:05 (1 ч 25 мин). Заезд с востока со стороны Hodkovce прямо под стены замка! Асфальтовая дорожка к единственным входным воротам: огромный двор, капелла, пыточная и стены.</description>
+        <styleUrl>#icon-1644-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            20.7703333,48.9985247,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.3г. [ОПЦ] Фото-точка 2: близкий вид на Спишский град (viewpoint)</name>
+        <description>13:05–13:15 (10 мин). Панорамная точка на выезде с верхней парковки — весь Спишский Град как на ладони.</description>
+        <styleUrl>#icon-1535-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            20.772239,48.9970226,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.4. [ПЕРЕКУС] Spišský Salaš</name>
+        <styleUrl>#icon-1567-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            20.7317676,49.0066452,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.5. [ВНУТРЬ] Деревянный костел Св. Франциска в Гервартове (Hervartov, UNESCO)</name>
+        <description>15:00–15:30 (30 мин). Переезд по живописной трассе 545. Старейший деревянный готический храм Словакии (1500 г.) с фресками 1655 г. Парковка в 20 м от калитки, русский аудиорассказ.</description>
+        <styleUrl>#icon-1643-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            21.2040468,49.2466374,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.6а. [ПАРКОВКА] Бардейов</name>
+        <styleUrl>#icon-1644-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2743035,49.2916895,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.6б. [ПАРКОВКА] Бардейов</name>
+        <styleUrl>#icon-1644-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2778568,49.292829,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.6в. [ПАРКОВКА] Бардейов</name>
+        <styleUrl>#icon-1644-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2774666,49.2946824,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.7. [ПРОГУЛКА] Бардейов — Ратушная площадь (Radničné námestie, UNESCO)</name>
+        <description>15:45–16:40 (55 мин). Парковка у крепостных стен в 100 м от плоской готико-ренессансной площади ЮНЕСКО в лучах заката.</description>
+        <styleUrl>#icon-1596-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            21.2759018,49.2923965,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.7а. Поющий фонтан, Бардейов.</name>
+        <styleUrl>#icon-1580-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2733966,49.2937957,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.7б. Смотровая башня в базилике</name>
+        <description>Часы работы 10:00-16:00.</description>
+        <styleUrl>#icon-1523-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            21.2752758,49.2934048,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.8а. [ПАРКОВКА] Кошице Parkovisko Hlavná</name>
+        <styleUrl>#icon-1644-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2597834,48.7174645,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.8б. [ВЕЧЕРНЯЯ ПРОГУЛКА] Кошице — Собор Святой Елизаветы (Dóm svätej Alžbety)</name>
+        <description>18:30+. Променад по плоской пешеходной улице Hlavná вокруг грандиозного готического собора в ночной подсветке.</description>
+        <styleUrl>#icon-1596-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            21.2581302,48.7203339,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.8в. Поющий фонтан, Кошице</name>
+        <styleUrl>#icon-1580-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2576249,48.72117,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.9. [УЖИН] Кошице — Ресторан-пивоварня Pivovar Hostinec</name>
+        <description>19:15+. Старейшая действующая пивоварня страны (1542 г., Hlavná 65): говяжьи щечки, ребра BBQ, крафтовый пивной сет и токайские вина.</description>
+        <styleUrl>#icon-1577-9C27B0</styleUrl>
+        <Point>
+          <coordinates>
+            21.257747,48.7220367,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.10а. [КОТОКАФЕ] Mňau Kafé Кошице</name>
+        <styleUrl>#icon-1766-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2545826,48.7232801,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.10б. Развлекаловка CRAZY SITY</name>
+        <styleUrl>#icon-1832-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2595022,48.7172914,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>4.11. [НОЧЕВКА] Кошице</name>
+        <styleUrl>#icon-1602-9C27B0-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            21.2571603,48.7214747,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 5 (28.10): Карст – Красна Горка – Бетлиар – Серпантин 67 – Телгарт – Банска-Бистрица</name>
+      <Placemark>
+        <name>5.1a. [ФОТО-СТОП] Турнянский замок (Turniansky hrad)</name>
+        <description>09:50–10:05 (15 мин). Парковка на трассе 16 с отличным открытым видом на руины крепости на вершине карстовой горы.</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.872082,48.606728,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.1б. [ФОТО-СТОП] Турнянский замок (съезд на трассе 16)</name>
+        <description>09:50–10:05. Смежный карман на трассе 16 с видом на конусный холм Турнянского замка.</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.871756,48.605803,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.2а. [ОПЦ] Хайская башня - Hájska Veža na vlásku</name>
+        <description><![CDATA[Видовая башня в стиле стимпанк (частная) с видом на окрестности и Турнянский замок. Можно договорится а владельцами о посещении.<br>Важно - к самой деревянной башне «На волоске» от парковки у кладбища села Háj нужно идти пешком в крутую горку по лугу около 25 минут.]]></description>
+        <styleUrl>#icon-1643-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.8498462,48.6325558,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.2б. [ПАРКОВКА] Хайские водопады (Hájske vodopády)</name>
+        <styleUrl>#icon-1644-C2185B-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            20.8500317,48.6382277,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.2в. [ОПЦ] Хайские водопады (Hájske vodopády)</name>
+        <styleUrl>#icon-1892-C2185B-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            20.8505556,48.6361111,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.2г. [ФОТО-СТОП] Статуя Ангела со сломанным крылом Angel Sculpture</name>
+        <description>Гигантская 10-метровая статуя Ангела со сломанным крылом(декорация голливудского фильма «В тылу врага»).</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.8572731,48.628774,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.3а. [ФОТО-СТОП / ОПЦИЯ] Мавзолей Андраши</name>
+        <description>10:35–10:55. Открытый вид на замок Красна Горка через поле + модерновый Мавзолей Франциски и Диониза Андраши (1904 г.) среди ровного парка с таксой из розового мрамора (открыт в среду 08:30–16:00).</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.6059454,48.6452478,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.3б. [ФОТО-СТОП] Замок Красна Горка (вид из села)</name>
+        <description>10:55–11:05. Удобный съезд с трассы E571 в Красногорске-Подградье с близким видом на замок Красна Горка.</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.5889728,48.6510568,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.3в. [ФОТО-СТОП] Замок Красна Горка (верхняя площадка под холмом)</name>
+        <description>11:05–11:15. Площадка у самого подножия конусообразного холма (внутри замок закрыт на реставрацию, осмотр вблизи снаружи).</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.596338,48.657419,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.4а. [ПАРКОВКА] Усадьба и парк Бетлиар</name>
+        <description>Прогулка по парку замка Бетлиар.</description>
+        <styleUrl>#icon-1644-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.5090861,48.7040676,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.4б. [ПАРК / ВНУТРЬ ПО ЖЕЛАНИЮ] Усадьба и парк Бетлиар (Kaštieľ Betliar)</name>
+        <description>11:30–12:50 (1 ч 20 мин). Роскошный плоский английский парк с гротами, мостиками и Римским водопадом вокруг охотничьего дворца графов Андраши.</description>
+        <styleUrl>#icon-1596-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.5104265,48.7062402,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.5. [ФОТО-СТОП] Серпантин Добшина (трасса 67 — видовая петля)</name>
+        <description>13:10–13:20 (10 мин). Панорамный карман на витке горного серпантина трассы 67 с видом на долину.</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.3777286,48.8467932,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.6. [ФОТО-СТОП У ВОДЫ] Озеро Дединки (Palcmanská Maša — Dedinky)</name>
+        <description>13:25–13:35 (10 мин). Короткий съезд к самой кромке зеркальной воды горного озера в Словацком Раю.</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.3835134,48.8648507,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.7. [ФОТО-СТОП] Смотровая Vyhliadka na Dedinky</name>
+        <description>13:40–13:50 (10 мин). Панорамная площадка с видом сверху на фьорды горного озера Palcmanská Maša и поселок Дединки.</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.3632024,48.8535001,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.8а. [ФОТО-СТОП + ПЕРЕКУС] Чмарошский виадук и Depo Café Telgárt</name>
+        <description>14:05–14:55 (50 мин). Парковка у ретро-вагона поезда прямо напротив 9-арочного кирпичного виадука. Горячий перекус, кофе и паровые булочки с маком (Buchty na pare).</description>
+        <styleUrl>#icon-1567-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.2026491,48.8516276,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.8б. [ФОТО-СТОП] Чмарошский виадук</name>
+        <description>Фото-стоп и перекус - Чмарошский виадук и Depo Café Telgárt</description>
+        <styleUrl>#icon-1535-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            20.203901,48.8551004,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.8в. [ФОТО-СТОП / ОПЦ] Телгартский виадук - Telgártsky viadukt</name>
+        <styleUrl>#icon-1535-C2185B-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            20.1987188,48.852677,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.9. [ТРАССА 66] Долина реки Грон (проезд через Брезно)</name>
+        <description>Живописный переезд по прямой трассе 66 вдоль реки Грон и подножия Низких Татр (с остановкой у придорожного салаша за свежими копчеными сырами).</description>
+        <styleUrl>#icon-1538-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            19.7486456,48.8277327,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.10а. [УЖИН] Ресторан Красный рак - Červený Rak Reštaurácia</name>
+        <styleUrl>#icon-1577-C2185B-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            19.1438471,48.7349177,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.10б. [УЖИН] Ресторан Bystrická Klubovňa</name>
+        <styleUrl>#icon-1577-C2185B-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            19.1466489,48.736661,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>5.11. [НОЧЕВКА] Банска-Бистрица — площадь Námestie SNP</name>
+        <description>16:30+. Заселение, прогулка по широкой исторической площади к «падающей» Часовой башне и плотный ужин в Červený Rak или Bystrická Klubovňa.</description>
+        <styleUrl>#icon-1602-C2185B</styleUrl>
+        <Point>
+          <coordinates>
+            19.1458,48.7355,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 6 (29.10): Зволен – Банска-Штьявница – Бргловце – Нитра – Гусиный пир в Гробе</name>
+      <Placemark>
+        <name>6.1. [ФОТО-СТОП] Зволенский замок (Zvolenský zámok)</name>
+        <description>09:35–09:55 (20 мин). Короткая утренняя остановка на площади в центре Зволена для осмотра ренессансного замка снаружи и во дворике.</description>
+        <styleUrl>#icon-1596-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            19.1273294,48.5728037,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.1а. [ПАРКОВКА] Зволенский замок (Zvolenský zámok)</name>
+        <description>Корорткая прогулка вокруг замка.</description>
+        <styleUrl>#icon-1644-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            19.1288093,48.5735656,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.2. [Прогулка] Банска-Штьявница — Верхняя площадь (Námestie sv. Trojice)</name>
+        <description>10:30. Паркуемсямаксимально близко к верхней площади  Святой Троицы (если это возможно), чтобы все объекты были рядом без подъемов по лестницам.</description>
+        <styleUrl>#icon-1596-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.8925914,48.4595124,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.2а. [Парковка] Городская парковка Банска-Штьявница недалеко от Верхней площади</name>
+        <styleUrl>#icon-1644-F9A825-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.8912513,48.4584693,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.2б. [Парковка] Парковка Банска-Штьявница недалеко от Верхней площади</name>
+        <styleUrl>#icon-1644-F9A825-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.8977534,48.4588522,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.2в. [Парковка] Частная парковка  Банска-Штьявница недалеко от Верхней площади</name>
+        <styleUrl>#icon-1644-F9A825-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.8937419,48.457029,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.2г. [Парковка] Парковка Банска-Штьявница</name>
+        <description>Большая парковка возле супера.</description>
+        <styleUrl>#icon-1644-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.902468,48.4575895,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.3. [ВНУТРЬ] VR-путешествие CESTA V ČASE (Банска-Штьявница)</name>
+        <description>10:30–11:30 (1 ч). Интерактивное 3D/VR-путешествие в историю вулкана и серебряных рудников в удобных креслах с русской озвучкой (50 м от парковки).</description>
+        <styleUrl>#icon-1832-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.8921441,48.4595494,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.4. [ВНУТРЬ] Старый замок (Starý zámok v Banskej Štiavnici)</name>
+        <description>11:30–12:15 (45 мин). 200 м по ровной улице. Внутри бывшая романская базилика-крепость, ровный мощеный двор, бастионы и вид на черепичные крыши в кратере.</description>
+        <styleUrl>#icon-1598-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.8915152,48.459336,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.5. [ПЕРЕКУС И КОФЕ] Винтажное кафе Divná Pani</name>
+        <description>12:15–13:10 (55 мин). Атмосферное историческое кафе с антикварными диванами: горячие сэндвичи, киши, домашние торты и кофе.</description>
+        <styleUrl>#icon-1567-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.8943392,48.4588154,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.6. [ФОТО-СТОП] Панорама у Нового замка (Nový zámok Banská Štiavnica)</name>
+        <description>13:10–13:25 (15 мин). Подъезд на авто на парковку у белоснежного бастиона на холме — лучший панорамный ракурс на весь кратер города и Кальварию.</description>
+        <styleUrl>#icon-1535-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.894551,48.456051,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.6а. [ФОТО-СТОП] Новый замок (Nový zámok Banská Štiavnica)</name>
+        <description>Осмотр-фото-стоп со стоянки или короткий обход вокруг замка.</description>
+        <styleUrl>#icon-1643-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.896141,48.4557915,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.7. [ВНУТРЬ] Скальные дома в Бргловце (Múzeum skalné obydlia Brhlovce)</name>
+        <description>14:15–15:00 (45 мин). Жилые комнаты, летняя кухня и погреб, вырубленные вручную в массиве застывшего вулканического пепла (туфа). Парковка у ворот.</description>
+        <styleUrl>#icon-1643-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.7374242,48.2147669,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.7а. [Парковка] Парковка возле скальных жилищ.</name>
+        <styleUrl>#icon-1644-F9A825-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.7385024,48.2143031,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.7б. [Парковка] Парковка при городском муниципалитете Бргловце.</name>
+        <styleUrl>#icon-1644-F9A825-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            18.7390887,48.2147704,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.8. [ВНУТРЬ] Нитранский замок и Верхний город (Nitriansky hrad)</name>
+        <description><![CDATA[15:50–16:50 (1 ч). Площадь Прибины со статуей силача Коргоня, вход внутрь Нитранского замка: барочный собор Св. Эмерама, казематы и вид со стен на закате.<br>Парковка перед замком на площади Яна Павла 2]]></description>
+        <styleUrl>#icon-1598-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            18.0875118,48.3181982,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.9а. [ОПЦ ПО ПУТИ] Вечерняя Трнава («Словацкий Рим»)</name>
+        <description><![CDATA[Опциональная 30-минутная вечерняя прогулка по пути из Нитры в Словенски-Гроб:<br>— Городские крепостные стены (Mestské hradby)<br>— Площадь Святой Троицы (Trojičné námestie) с Городской башней<br>— Базилика Святого Николая (Dóm sv. Mikuláša)]]></description>
+        <styleUrl>#icon-1899-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            17.585467,48.377835,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>6.9б. [ГУСИНЫЙ УЖИН] Словенски-Гроб — Pivnica u Zlatej Husi (Husacie hody)</name>
+        <description>18:15–21:30. Парковка авто на ночь. Главный гастрономический пир: печеный гусь из глиняной печи, томленая печень, локши и малокарпатское вино!</description>
+        <styleUrl>#icon-1577-F9A825</styleUrl>
+        <Point>
+          <coordinates>
+            17.3228,48.2433,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 7 (30.10): Смоленице – Червени-Камень – Винный музей в Пезинке – Девин – Братислава</name>
+      <Placemark>
+        <name>7.1а. [ВНУТРЬ + ВИД НА ЗАМОК] Крафтовая медоварня и пчелиный сад Včelovina</name>
+        <description>09:45–10:30 (45 мин). Обязательная точка! Прогулка по Пчелиному саду с прямым открытым видом снизу на Смоленицкий замок, утренний кофе с медовым десертом и покупка лучшей медовухи страны.</description>
+        <styleUrl>#icon-1643-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.4370489,48.5103155,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.1б. [ОПЦИЯ: ПАРК] Смоленицкий замок (Smolenický zámok)</name>
+        <description>10:30–10:50 (20 мин, опция). Прогулка по ровному английскому парку вокруг замка (внутри замок по пятницам закрыт).</description>
+        <styleUrl>#icon-1720-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.4318504,48.5133649,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.2. [ВНУТРЬ] Замок Червени-Камень (Hrad Červený Kameň)</name>
+        <description><![CDATA[11:05–12:40 (1 ч 35 мин). Парковка у ворот, ровный двор с павлинами. Заходим внутрь (с русским текстом): графские залы Пальфи, аптека XVII века и гигантские двухъярусные подвалы Фуггеров.<br>На территории также соколиный двор с представлениями.]]></description>
+        <styleUrl>#icon-1598-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.3355219,48.391572,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.2а. [ПАРКОВКА] Замок Червени-Камень (Hrad Červený Kameň)</name>
+        <styleUrl>#icon-1644-006064-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            17.3324124,48.3950738,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.3. [ТРАССА 502 / ОПЦИЯ] Модра — Мануфактура майолики (Slovenská ľudová majolika)</name>
+        <description>12:50–13:10 (20 мин). Спуск по Малокарпатской винной дороге 502 через Модру (Словакия!). По желанию — визит в фирменный салон расписной керамики (Dolná 138).</description>
+        <styleUrl>#icon-1538-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.3046676,48.3290296,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.3а. [ОПЦИЯ] Модра — Мануфактура майолики (Slovenská ľudová majolika Modra)</name>
+        <description>Фирменный салон расписной керамики.</description>
+        <styleUrl>#icon-1643-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.3162115,48.326578,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.4. [ВНУТРЬ] Малокарпатский винный музей в Пезинке (Malokarpatské múzeum) Small Carpathian Museum</name>
+        <description>13:15–14:10 (55 мин). Интерактивный музей в подвалах XVII века (есть лифт!): коллекция гигантских дубовых прессов, ароматический бар, «пьяные очки» и покупка лучших вин региона.</description>
+        <styleUrl>#icon-1643-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.2707185,48.2870087,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.5. [ПЕРЕКУС + ПАРК] Водный замок в Пезинке (Šimák Zámok Pezinok)</name>
+        <description>14:10–14:45 (35 мин). Быстрый дневной перекус (суп/штрудель и кофе) на площади или у пруда с павлинами рядом с винным музеем.</description>
+        <styleUrl>#icon-1567-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.2685,48.2882,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.6. [ВНУТРЬ] Замок Девин (Hrad Devín) на закате</name>
+        <description>15:15–16:35 (1 ч 20 мин). Просторная парковка под скалой. Прогулка внутри ровного Нижнего двора крепости и по набережной у слияния Дуная и Моравы в золотых лучах заката + смородиновое вино ríbezlák.</description>
+        <styleUrl>#icon-1598-006064</styleUrl>
+        <Point>
+          <coordinates>
+            16.9781172,48.1738903,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.6а. [ПАРКОВКА] Замок Девин (Hrad Devín)</name>
+        <description>15:15–16:35 (1 ч 20 мин). Просторная парковка под скалой. </description>
+        <styleUrl>#icon-1644-006064</styleUrl>
+        <Point>
+          <coordinates>
+            16.979229,48.175412,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.7. [ВЕЧЕРНЯЯ ПРОГУЛКА] Братислава — Bratislavský Meštiansky Pivovar</name>
+        <description>17:00+. Заселение в центре Братиславы, машина на паркинг. Вечерний променад по подсвеченному Старому городу и набережной Дуная, ужин в старейшей пивоварне столицы (Drevená 8).</description>
+        <styleUrl>#icon-1596-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.1072,48.1462,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>7.8. [УЖИН] Братислава — Bratislavský Meštiansky Pivovar</name>
+        <description>Старейшая пивоварня столицы.</description>
+        <styleUrl>#icon-1577-006064</styleUrl>
+        <Point>
+          <coordinates>
+            17.1081552,48.146978,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 8 (31.10): Старый город Братиславы – Голубая церковь – Mačkafé – Град – Вылет BTS</name>
+      <Placemark>
+        <name>8.1. [ПРОГУЛКА] Старый город Братиславы — Старая ратуша и Главная площадь</name>
+        <description>09:30–10:50 (1 ч 20 мин). Плоская пешеходная прогулка при дневном свете: Старая ратуша, Дворец Примаса, Михайловские ворота, бронзовый сантехник Čumil и Schöne Náci.</description>
+        <styleUrl>#icon-1596-FF5252</styleUrl>
+        <Point>
+          <coordinates>
+            17.1084,48.1436,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>8.2. [ПРОГУЛКА / ФОТО] Голубая церковь Св. Елизаветы (Modrý kostolík)</name>
+        <description>10:50–11:15 (25 мин). Уникальный воздушный храм 1913 года в стиле венгерского модерна (сецессии) небесно-голубого цвета.</description>
+        <styleUrl>#icon-1535-FF5252</styleUrl>
+        <Point>
+          <coordinates>
+            17.1169342,48.1434028,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>8.3. [ВНУТРЬ + ПЕРЕКУС] Кошачье кафе Mačkafé (Zámocká 24)</name>
+        <description>11:30–12:40 (1 ч 10 мин). Обязательный визит по предварительной брони! Кофе, десерты, горячие панини и общение с 10 ласковыми котиками в 250 м от ворот Града.</description>
+        <styleUrl>#icon-1766-FF5252</styleUrl>
+        <Point>
+          <coordinates>
+            17.0999826,48.144732,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>8.4. [САД И ДВОР] Братиславский Град (Подземный паркинг с лифтом)</name>
+        <description>12:40–13:50 (1 ч 10 мин). Подземный гараж Hradný parkovací dom прямо под двором замка (выход наверх на лифте без ступеней!). Барочный сад Марии Терезии и панорама на Дунай и мост UFO.</description>
+        <styleUrl>#icon-1598-FF5252</styleUrl>
+        <Point>
+          <coordinates>
+            17.1002348,48.1421086,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>8.5. [ОПЦИЯ ЗА СЫРАМИ] ТЦ Avion Shopping Park (Kaufland по пути в аэропорт)</name>
+        <description>Опциональный 25-минутный заезд прямо у развязки к аэропорту для покупки в багаж копченых сыров korbáčiky, вафель Tatranky, шоколада Lyra и Tatratea.</description>
+        <styleUrl>#icon-1684-FF5252</styleUrl>
+        <Point>
+          <coordinates>
+            17.1800799,48.1667755,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>8.6. [МАШИНА] Возврат машины  EDENcars</name>
+        <styleUrl>#icon-1741-FF5252-nodesc</styleUrl>
+        <Point>
+          <coordinates>
+            17.1969519,48.1691491,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>8.7. [ФИНИШ] Возврат авто в Аэропорту Братиславы (Letisko BTS — EDENcars)</name>
+        <description>14:30. Заправка полного бака на АЗС Slovnaft/OMV перед въездом, возврат Hyundai Tucson в EDENcars и вылет рейсом W6 7061 в 17:05.</description>
+        <styleUrl>#icon-1504-FF5252</styleUrl>
+        <Point>
+          <coordinates>
+            17.2005,48.1702,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>

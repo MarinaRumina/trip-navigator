@@ -1,0 +1,98 @@
+"""Модуль глобальной конфигурации бэкенда TripPilot.
+
+Отвечает за чтение переменных окружения, настройку путей к файловому хранилищу
+поездок (`data/trips/{trip_slug}/`), базовых курсов валют и констант по умолчанию.
+"""
+
+import os
+import re
+from pathlib import Path
+
+BASE_PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
+DEFAULT_DATA_DIR = BASE_PROJECT_DIR / "data" / "trips"
+
+DEFAULT_TRIP_SLUG = os.getenv("DEFAULT_TRIP_SLUG", "slovakia-2026")
+DEFAULT_TRIP_NAME = "Словакия 2026"
+DEFAULT_BASE_CURRENCY = "EUR"
+DEFAULT_START_DATE = "2026-10-24"
+DEFAULT_END_DATE = "2026-10-31"
+
+# Курсы валют по отношению к 1 EUR (сколько единиц исходной валюты в 1 EUR):
+# 1 EUR = 1.0 EUR, 1 EUR = 1.08 USD, 1 EUR = 4.00 ILS.
+# Формула конвертации в базовую валюту (EUR): amount_base = amount_original / rate_to_eur
+DEFAULT_FX_RATES: dict[str, float] = {
+    "EUR": 1.0,
+    "USD": 1.08,
+    "ILS": 4.00,
+}
+
+PRE_SEEDED_EXPENSE_CATEGORIES: list[str] = [
+    "Еда",
+    "Перекусы",
+    "Билеты",
+    "Покупки",
+    "Парковка",
+    "Топливо",
+    "Сувениры",
+    "Ночлег",
+]
+
+PARTICIPANTS: list[str] = ["Марина", "Дима", "Вика", "Светлана"]
+
+OSRM_BASE_URL = os.getenv("OSRM_BASE_URL", "https://router.project-osrm.org")
+NOMINATIM_BASE_URL = os.getenv("NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org")
+
+
+def get_data_root() -> Path:
+    """Возвращает корневую директорию хранения всех поездок.
+
+    Читает переменную окружения `DATA_DIR` при каждом вызове, что позволяет
+    легко переопределять директорию в модульных тестах через `monkeypatch`.
+
+    Returns:
+        Path: Абсолютный путь к папке `data/trips`.
+    """
+    env_dir = os.getenv("DATA_DIR")
+    root = Path(env_dir).resolve() if env_dir else DEFAULT_DATA_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def sanitize_trip_slug(trip_slug: str) -> str:
+    """Очищает и валидирует идентификатор поездки (slug) для защиты от Path Traversal.
+
+    Args:
+        trip_slug (str): Исходный строковый идентификатор поездки.
+
+    Returns:
+        str: Безопасный идентификатор, содержащий только буквы, цифры, дефис и подчеркивание.
+
+    Raises:
+        ValueError: Если после очистки идентификатор оказался пустым.
+    """
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]", "", trip_slug.strip().lower())
+    if not cleaned:
+        raise ValueError(f"Некорректный идентификатор поездки: '{trip_slug}'")
+    return cleaned
+
+
+def get_trip_dir(trip_slug: str, create_if_missing: bool = True) -> Path:
+    """Возвращает путь к изолированной папке конкретной поездки и создает подпапки.
+
+    Каждая поездка хранит внутри своей папки базу `trip.db`, контекст `context.md`,
+    папку заметок `places/` и папку фотографий `uploads/`.
+
+    Args:
+        trip_slug (str): Уникальный идентификатор поездки (например, `'slovakia-2026'`).
+        create_if_missing (bool): Создавать ли структуру папок, если она еще не существует.
+
+    Returns:
+        Path: Путь к директории поездки `data/trips/{trip_slug}`.
+    """
+    safe_slug = sanitize_trip_slug(trip_slug)
+    trip_dir = get_data_root() / safe_slug
+    if create_if_missing:
+        trip_dir.mkdir(parents=True, exist_ok=True)
+        (trip_dir / "places").mkdir(parents=True, exist_ok=True)
+        (trip_dir / "uploads").mkdir(parents=True, exist_ok=True)
+    return trip_dir

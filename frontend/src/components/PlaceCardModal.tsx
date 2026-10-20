@@ -1,0 +1,294 @@
+/**
+ * Модальное окно карточки локации `PlaceCardModal` с 3 вкладками:
+ * 1) `PlaceGuideTab` (📖 Гид `.md` + Gemini + аудио-рассказчик TTS).
+ * 2) `PlaceReviewsTab` (⭐ Впечатления, тайминг прибытия/выезда и загрузка фото).
+ * 3) `PlaceExpensesTab` (💶 Мультивалютные расходы `EUR`, `USD`, `ILS`).
+ */
+import React, { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import {
+  createExpense,
+  fetchExpenseCategories,
+  fetchExpenses,
+  fetchPlaceGuide,
+  generateAiPlaceGuide,
+  savePlaceGuide,
+  updatePlace,
+  uploadPlacePhoto,
+} from "../api";
+import { useSpeechGuide } from "../hooks/useSpeechGuide";
+import { TranslationDictionary } from "../i18n/translations";
+import {
+  CurrencyCode,
+  ExpenseItem,
+  ParticipantName,
+  Place,
+  PlaceStatus,
+} from "../types";
+import { buildNavigationLinks } from "../utils/navigationLinks";
+import { PlaceExpensesTab } from "./PlaceExpensesTab";
+import { PlaceGuideTab } from "./PlaceGuideTab";
+import { PlaceReviewsTab } from "./PlaceReviewsTab";
+
+export interface PlaceCardModalProps {
+  tripSlug: string;
+  place: Place | null;
+  activeUser: ParticipantName;
+  onClose: () => void;
+  onPlaceUpdated: (updated: Place) => void;
+  onExpenseAdded: () => void;
+  t: TranslationDictionary;
+}
+
+/**
+ * Отображает модальное окно точки маршрута с 3 изолированными вкладками.
+ *
+ * @param props Свойства `PlaceCardModalProps`.
+ * @returns JSX-элемент модального окна или `null`, если точка не выбрана.
+ */
+export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
+  tripSlug,
+  place,
+  activeUser,
+  onClose,
+  onPlaceUpdated,
+  onExpenseAdded,
+  t,
+}) => {
+  const [activeTab, setActiveTab] = useState<"guide" | "reviews" | "expenses">("guide");
+  const [markdown, setMarkdown] = useState("");
+  const [isEditingMd, setIsEditingMd] = useState(false);
+  const [loadingAi, setLoadingAi] = useState(false);
+
+  const [status, setStatus] = useState<PlaceStatus>("planned");
+  const [skipReason, setSkipReason] = useState("");
+  const [arrivedAt, setArrivedAt] = useState("");
+  const [departedAt, setDepartedAt] = useState("");
+  const [rating, setRating] = useState<number>(5);
+  const [review, setReview] = useState("");
+
+  const [categories, setCategories] = useState<string[]>([]);
+  const [placeExpenses, setPlaceExpenses] = useState<ExpenseItem[]>([]);
+  const [expTitle, setExpTitle] = useState("");
+  const [expAmount, setExpAmount] = useState("");
+  const [expCurrency, setExpCurrency] = useState<CurrencyCode>("EUR");
+  const [expCategory, setExpCategory] = useState("Билеты");
+  const [customCategory, setCustomCategory] = useState("");
+
+  const speech = useSpeechGuide();
+
+  useEffect(() => {
+    if (!place) return;
+    setStatus(place.status);
+    setSkipReason(place.skip_reason || "");
+    setArrivedAt(place.arrived_at ? place.arrived_at.slice(0, 16) : "");
+    setDepartedAt(place.departed_at ? place.departed_at.slice(0, 16) : "");
+    setRating(place.rating || 5);
+    setReview(place.user_review || "");
+
+    fetchPlaceGuide(tripSlug, place.id)
+      .then((res) => setMarkdown(res.markdown_content || ""))
+      .catch(() => setMarkdown(""));
+
+    fetchExpenseCategories(tripSlug)
+      .then(setCategories)
+      .catch(() => setCategories(["Еда", "Билеты", "Парковка"]));
+
+    fetchExpenses(tripSlug, place.id)
+      .then((res) => setPlaceExpenses(res.items || []))
+      .catch(() => setPlaceExpenses([]));
+  }, [tripSlug, place]);
+
+  if (!place) return null;
+
+  const navLinks = buildNavigationLinks(place.lat, place.lng);
+
+  const handleAiGuide = async (mode: "generate" | "append") => {
+    setLoadingAi(true);
+    try {
+      const res = await generateAiPlaceGuide(tripSlug, place.id, mode, activeUser);
+      setMarkdown(res.markdown_content);
+    } finally {
+      setLoadingAi(false);
+    }
+  };
+
+  const handleSaveManualMd = async () => {
+    const res = await savePlaceGuide(tripSlug, place.id, markdown, activeUser);
+    setMarkdown(res.markdown_content);
+    setIsEditingMd(false);
+  };
+
+  const handleSaveReviews = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated = await updatePlace(tripSlug, place.id, {
+      status,
+      skip_reason: skipReason || null,
+      arrived_at: arrivedAt ? new Date(arrivedAt).toISOString() : null,
+      departed_at: departedAt ? new Date(departedAt).toISOString() : null,
+      rating,
+      user_review: review,
+      updated_by: activeUser,
+    });
+    onPlaceUpdated(updated);
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const updated = await uploadPlacePhoto(tripSlug, place.id, file, activeUser);
+    onPlaceUpdated(updated);
+  };
+
+  const handleAddExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = parseFloat(expAmount);
+    if (!expTitle.trim() || isNaN(num) || num <= 0) return;
+    const finalCat = customCategory.trim() || expCategory;
+    const item = await createExpense(tripSlug, {
+      place_id: place.id,
+      day_number: place.day_number || 1,
+      title: expTitle.trim(),
+      category: finalCat,
+      amount_original: num,
+      currency_original: expCurrency,
+      created_by: activeUser,
+    });
+    setPlaceExpenses((prev) => [item, ...prev]);
+    setExpTitle("");
+    setExpAmount("");
+    setCustomCategory("");
+    onExpenseAdded();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={place.name}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
+    >
+      <div className="w-full max-w-2xl bg-card text-foreground border border-border rounded-2xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface">
+          <div>
+            <h3 className="font-bold text-base text-foreground">{place.name}</h3>
+            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+              <a
+                href={navLinks.waze}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary underline font-semibold"
+              >
+                Waze
+              </a>
+              <a
+                href={navLinks.googleDriving}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary underline font-semibold"
+              >
+                Google Maps
+              </a>
+              <a
+                href={navLinks.mapyCz}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary underline font-semibold"
+              >
+                Mapy.cz (Тропы)
+              </a>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              speech.stopSpeech();
+              onClose();
+            }}
+            aria-label="Закрыть карточку"
+            className="p-1.5 rounded-lg bg-card hover:bg-muted border border-border"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex border-b border-border bg-surface px-4 gap-2 pt-2">
+          {(
+            [
+              ["guide", t.tabGuide],
+              ["reviews", t.tabReviews],
+              ["expenses", t.tabExpenses],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-t-lg border-b-2 ${
+                activeTab === key
+                  ? "border-primary text-primary bg-card"
+                  : "border-transparent text-muted-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="p-4 overflow-y-auto flex-1 space-y-3 text-sm">
+          {activeTab === "guide" && (
+            <PlaceGuideTab
+              placeName={place.name}
+              markdown={markdown}
+              onChangeMarkdown={setMarkdown}
+              isEditingMd={isEditingMd}
+              onToggleEditMd={() => setIsEditingMd((v) => !v)}
+              onSaveManualMd={handleSaveManualMd}
+              loadingAi={loadingAi}
+              onGenerateAi={handleAiGuide}
+              speech={speech}
+              t={t}
+            />
+          )}
+
+          {activeTab === "reviews" && (
+            <PlaceReviewsTab
+              status={status}
+              onChangeStatus={setStatus}
+              skipReason={skipReason}
+              onChangeSkipReason={setSkipReason}
+              arrivedAt={arrivedAt}
+              onChangeArrivedAt={setArrivedAt}
+              departedAt={departedAt}
+              onChangeDepartedAt={setDepartedAt}
+              rating={rating}
+              onChangeRating={setRating}
+              review={review}
+              onChangeReview={setReview}
+              onPhotoUpload={handlePhotoUpload}
+              onSaveReviews={handleSaveReviews}
+            />
+          )}
+
+          {activeTab === "expenses" && (
+            <PlaceExpensesTab
+              categories={categories}
+              placeExpenses={placeExpenses}
+              expTitle={expTitle}
+              onChangeExpTitle={setExpTitle}
+              expAmount={expAmount}
+              onChangeExpAmount={setExpAmount}
+              expCurrency={expCurrency}
+              onChangeExpCurrency={setExpCurrency}
+              expCategory={expCategory}
+              onChangeExpCategory={setExpCategory}
+              customCategory={customCategory}
+              onChangeCustomCategory={setCustomCategory}
+              onAddExpense={handleAddExpense}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

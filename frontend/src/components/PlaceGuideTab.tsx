@@ -1,0 +1,134 @@
+/**
+ * Подкомпонент вкладки «📖 Гид» (`PlaceGuideTab`) для модального окна `PlaceCardModal`.
+ * Отвечает за отображение и ручное редактирование файла `places/{slug}.md`,
+ * генерацию и дополнение гида через Gemini, а также голосовой плеер TTS (`window.speechSynthesis`).
+ */
+import React from "react";
+import { Edit3, Pause, Play, Sparkles, Square, Volume2 } from "lucide-react";
+import { SpeechGuideControls } from "../hooks/useSpeechGuide";
+import { TranslationDictionary } from "../i18n/translations";
+
+export interface PlaceGuideTabProps {
+  placeName: string;
+  markdown: string;
+  onChangeMarkdown: (val: string) => void;
+  isEditingMd: boolean;
+  onToggleEditMd: () => void;
+  onSaveManualMd: () => Promise<void>;
+  loadingAi: boolean;
+  onGenerateAi: (mode: "generate" | "append") => Promise<void>;
+  speech: SpeechGuideControls;
+  t: TranslationDictionary;
+}
+
+/**
+ * Отображает панель ИИ-генерации, аудио-гид TTS и редактор/просмотрщик `.md` файла.
+ *
+ * @param props Свойства `PlaceGuideTabProps`.
+ * @returns JSX-элемент вкладки «Гид».
+ */
+export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
+  placeName,
+  markdown,
+  onChangeMarkdown,
+  isEditingMd,
+  onToggleEditMd,
+  onSaveManualMd,
+  loadingAi,
+  onGenerateAi,
+  speech,
+  t,
+}) => {
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border border-border">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={loadingAi}
+            onClick={() => onGenerateAi("generate")}
+            className="flex items-center gap-1 bg-accent text-foreground px-2.5 py-1.5 rounded-lg text-xs font-semibold"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{loadingAi ? "Генерация..." : t.generateGeminiGuide}</span>
+          </button>
+          <button
+            type="button"
+            disabled={loadingAi}
+            onClick={() => onGenerateAi("append")}
+            className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border px-2.5 py-1.5 rounded-lg text-xs font-medium"
+          >
+            <span>{t.enrichGeminiGuide}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleEditMd}
+            className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border px-2.5 py-1.5 rounded-lg text-xs font-medium"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>{t.editManually}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {!speech.isPlaying ? (
+            <button
+              type="button"
+              onClick={() => speech.playText(markdown || placeName)}
+              className="flex items-center gap-1 bg-card hover:bg-muted text-primary border border-border px-2.5 py-1.5 rounded-lg text-xs font-bold"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>{t.listenAudioGuide}</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={
+                  speech.isPaused ? speech.resumeSpeech : speech.pauseSpeech
+                }
+                className="flex items-center gap-1 bg-card text-primary border border-border px-2 py-1 rounded text-xs"
+              >
+                {speech.isPaused ? (
+                  <Play className="w-3.5 h-3.5" />
+                ) : (
+                  <Pause className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={speech.stopSpeech}
+                className="flex items-center gap-1 bg-card text-red-500 border border-border px-2 py-1 rounded text-xs"
+              >
+                <Square className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {isEditingMd ? (
+        <div className="space-y-2">
+          <textarea
+            rows={10}
+            value={markdown}
+            onChange={(e) => onChangeMarkdown(e.target.value)}
+            className="w-full bg-surface text-foreground border border-border rounded-xl p-3 text-xs font-mono"
+          />
+          <button
+            type="button"
+            onClick={onSaveManualMd}
+            className="bg-accent text-foreground px-4 py-1.5 rounded-lg text-xs font-semibold"
+          >
+            Сохранить .md файл
+          </button>
+        </div>
+      ) : (
+        <div className="bg-surface border border-border rounded-xl p-3 whitespace-pre-wrap text-xs leading-relaxed">
+          {markdown ||
+            "Гид пока пуст. Нажмите «Сгенерировать живой гид через Gemini»!"}
+        </div>
+      )}
+    </div>
+  );
+};

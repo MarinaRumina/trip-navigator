@@ -1,0 +1,348 @@
+"""Сервис маршрутизации OSRM, симуляции What-If, старта от предыдущего дня и детекции конфликтов.
+
+Выполняет:
+- Запрос дорожной геометрии и времени по каждому сегменту (`A -> B`) через OSRM API
+  (с резервным расчетом по формуле гаверсинуса с коэффициентом 1.35x при оффлайне).
+- Умный выбор точки старта дня:
+  * GPS (`start_lat`, `start_lng`) используется только если сегодня дата этого дня и точка ближе 150 км.
+  * День 1 стартует от первой активной точки Дня 1 в `09:00`.
+  * День N (N > 1) стартует от финальной активной точки предыдущего дня (`Day N-1`) в `09:00`.
+- Точный каскадный расчет `ETA` и `ETD`: для каждой активной точки маршрута всегда прибавляет
+  `planned_duration_min` к `ETA` (`ETD = ETA + planned_duration_min`) без обнуления времени между
+  разными объектами (например, замком и перекусом в центре города).
+- Астрономический расчет заката через `astral` (`Europe/Bratislava`) и проверку конфликтов.
+"""
+
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+import httpx
+from astral import Observer
+from astral.sun import sun
+from sqlalchemy.orm import Session
+
+from app.config import DEFAULT_START_DATE, OSRM_BASE_URL
+from app.models import Place, TripSettings
+from app.schemas import CalculateRouteResponse, RouteStopETASchema
+from app.services.kml_importer import haversine_meters
+
+SLOVAKIA_TZ = ZoneInfo("Europe/Bratislava")
+PROXIMITY_WALK_METERS = 300.0
+MAX_GPS_ORIGIN_DISTANCE_METERS = 150_000.0
+
+
+def parse_hhmm_to_minutes(hhmm: str) -> int:
+    """Переводит время `'HH:MM'` в количество минут от полуночи (00:00)."""
+    parts = hhmm.strip().split(":")
+    return int(parts[0]) * 60 + int(parts[1])
+
+
+def minutes_to_hhmm(total_minutes: int) -> str:
+    """Форматирует количество минут от начала суток обратно в строку `'HH:MM'`."""
+    clamped = max(0, total_minutes) % (24 * 60)
+    return f"{clamped // 60:02d}:{clamped % 60:02d}"
+
+
+def get_trip_day_date(start_date_str: str, day_number: int) -> date:
+    """Вычисляет календарную дату для заданного порядкового дня поездки."""
+    base = datetime.strptime(start_date_str or DEFAULT_START_DATE, "%Y-%m-%d").date()
+    return base + timedelta(days=max(0, day_number - 1))
+
+
+def calculate_sunset_hhmm(lat: float, lng: float, target_date: date) -> str:
+    """Рассчитывает местное время астрономического заката через `astral` (`Europe/Bratislava`)."""
+    try:
+        observer = Observer(latitude=lat, longitude=lng)
+        s = sun(observer, date=target_date, tzinfo=SLOVAKIA_TZ)
+        return s["sunset"].strftime("%H:%M")
+    except Exception:
+        return "16:45"
+
+
+async def fetch_osrm_legs_and_geometry(
+    coords: list[tuple[float, float]],
+) -> tuple[list[tuple[int, float]], list[list[float]], list[list[list[float]]]]:
+    """Запрашивает у OSRM время, дистанцию и полилинию каждого сегмента (`A -> B`).
+
+    При оффлайне вычисляет оценку по гаверсинусу (коэффициент дорог 1.35, скорость 55 км/ч).
+    """
+    if len(coords) < 2:
+        return [], [[lat, lng] for lat, lng in coords], []
+
+    coord_str = ";".join(f"{lng:.6f},{lat:.6f}" for lat, lng in coords)
+    url = (
+        f"{OSRM_BASE_URL}/route/v1/driving/{coord_str}"
+        "?overview=full&geometries=geojson&steps=true"
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            data = resp.json()
+            if data.get("code") == "Ok" and data.get("routes"):
+                route = data["routes"][0]
+                legs: list[tuple[int, float]] = []
+                per_leg_geoms: list[list[list[float]]] = []
+                for idx, leg in enumerate(route.get("legs", [])):
+                    dist_m = float(leg.get("distance", 0.0))
+                    dur_s = float(leg.get("duration", 0.0))
+                    drive_m = (
+                        max(1, round(dur_s / 60.0))
+                        if dist_m >= PROXIMITY_WALK_METERS
+                        else 0
+                    )
+                    legs.append((drive_m, round(dist_m / 1000.0, 2)))
+                    step_pts: list[list[float]] = []
+                    for st in leg.get("steps", []):
+                        for pt in st.get("geometry", {}).get("coordinates", []):
+                            latlng = [pt[1], pt[0]]
+                            if not step_pts or step_pts[-1] != latlng:
+                                step_pts.append(latlng)
+                    if len(step_pts) < 2 and idx + 1 < len(coords):
+                        step_pts = [
+                            [coords[idx][0], coords[idx][1]],
+                            [coords[idx + 1][0], coords[idx + 1][1]],
+                        ]
+                    per_leg_geoms.append(step_pts)
+                raw_geom = route.get("geometry", {}).get("coordinates", [])
+                full_geom = [[pt[1], pt[0]] for pt in raw_geom]
+                if len(legs) == len(coords) - 1:
+                    return legs, full_geom, per_leg_geoms
+    except Exception:
+        pass
+
+    legs_fallback: list[tuple[int, float]] = []
+    per_leg_fallback: list[list[list[float]]] = []
+    for i in range(len(coords) - 1):
+        lat1, lng1 = coords[i]
+        lat2, lng2 = coords[i + 1]
+        raw_m = haversine_meters(lat1, lng1, lat2, lng2)
+        dist_km = round((raw_m / 1000.0) * 1.35, 2)
+        drive_min = (
+            max(1, round((dist_km / 55.0) * 60.0))
+            if raw_m >= PROXIMITY_WALK_METERS
+            else 0
+        )
+        legs_fallback.append((drive_min, dist_km))
+        per_leg_fallback.append([[lat1, lng1], [lat2, lng2]])
+
+    return legs_fallback, [[lat, lng] for lat, lng in coords], per_leg_fallback
+
+
+def recommend_best_postpone_day(
+    db: Session, place: Place, current_day: int, total_days: int = 8
+) -> tuple[int, float]:
+    """Определяет лучший день для переноса точки по минимальному отклонению от центроида дня."""
+    all_places = (
+        db.query(Place).filter(Place.day_number > 0, Place.status != "skipped").all()
+    )
+    best_day = 1 if current_day != 1 else 2
+    best_dist_km = 9999.0
+    for day in range(1, total_days + 1):
+        if day == current_day:
+            continue
+        day_pts = [p for p in all_places if p.day_number == day]
+        if not day_pts:
+            continue
+        avg_lat = sum(p.lat for p in day_pts) / len(day_pts)
+        avg_lng = sum(p.lng for p in day_pts) / len(day_pts)
+        dist_km = round(
+            (haversine_meters(place.lat, place.lng, avg_lat, avg_lng) / 1000.0) * 1.3, 1
+        )
+        if dist_km < best_dist_km:
+            best_dist_km, best_day = dist_km, day
+    return best_day, (0.0 if best_dist_km == 9999.0 else best_dist_km)
+
+
+def resolve_day_origin(
+    db: Session,
+    day_number: int,
+    target_date: date,
+    first_stop: Place | None,
+    start_lat: float | None,
+    start_lng: float | None,
+) -> tuple[tuple[float, float] | None, Place | None]:
+    """Определяет точку утреннего старта для дня маршрута (`Day 1` vs `Day N`)."""
+    if first_stop is None:
+        return None, None
+
+    today_sk = datetime.now(SLOVAKIA_TZ).date()
+    if start_lat is not None and start_lng is not None and today_sk == target_date:
+        dist_m = haversine_meters(
+            float(start_lat), float(start_lng), first_stop.lat, first_stop.lng
+        )
+        if dist_m <= MAX_GPS_ORIGIN_DISTANCE_METERS:
+            return (float(start_lat), float(start_lng)), None
+
+    if day_number > 1:
+        prev_last = (
+            db.query(Place)
+            .filter(
+                Place.day_number == day_number - 1,
+                Place.is_active_in_route.is_(True),
+                Place.status != "skipped",
+            )
+            .order_by(Place.sort_order.desc(), Place.id.desc())
+            .first()
+        )
+        if (
+            prev_last
+            and haversine_meters(
+                prev_last.lat, prev_last.lng, first_stop.lat, first_stop.lng
+            )
+            >= PROXIMITY_WALK_METERS
+        ):
+            return (prev_last.lat, prev_last.lng), prev_last
+
+    return None, None
+
+
+async def calculate_day_route(
+    db: Session,
+    day_number: int,
+    start_time: str = "09:00",
+    start_lat: float | None = None,
+    start_lng: float | None = None,
+    active_place_ids: list[int] | None = None,
+    preview_place_id: int | None = None,
+) -> CalculateRouteResponse:
+    """Рассчитывает маршрут дня с каскадными ETA/ETD (`ETD = ETA + planned_duration_min`), стартом от Day N-1 и проверкой заката."""
+    settings = db.query(TripSettings).first()
+    target_date = get_trip_day_date(
+        settings.start_date if settings else DEFAULT_START_DATE, day_number
+    )
+    day_places = (
+        db.query(Place)
+        .filter(Place.day_number == day_number, Place.status != "skipped")
+        .order_by(Place.sort_order.asc(), Place.id.asc())
+        .all()
+    )
+    base_stops = (
+        [p for p in day_places if p.id in set(active_place_ids)]
+        if active_place_ids is not None
+        else [p for p in day_places if p.is_active_in_route]
+    )
+    stops_to_route = list(base_stops)
+    if preview_place_id is not None and all(
+        p.id != preview_place_id for p in stops_to_route
+    ):
+        preview_place = db.query(Place).filter(Place.id == preview_place_id).first()
+        if preview_place:
+            stops_to_route.append(preview_place)
+
+    origin_coord, origin_place = resolve_day_origin(
+        db,
+        day_number,
+        target_date,
+        stops_to_route[0] if stops_to_route else None,
+        start_lat,
+        start_lng,
+    )
+    has_origin = origin_coord is not None
+    coords = ([origin_coord] if origin_coord else []) + [
+        (p.lat, p.lng) for p in stops_to_route
+    ]
+    legs, geometry, per_leg_geoms = await fetch_osrm_legs_and_geometry(coords)
+
+    detour_delta_min, detour_delta_km = 0, 0.0
+    if preview_place_id is not None and len(stops_to_route) > len(base_stops):
+        base_coords = ([origin_coord] if origin_coord else []) + [
+            (p.lat, p.lng) for p in base_stops
+        ]
+        base_legs, _, _ = await fetch_osrm_legs_and_geometry(base_coords)
+        detour_delta_min = max(
+            0, sum(m for m, _ in legs) - sum(m for m, _ in base_legs)
+        )
+        detour_delta_km = round(
+            max(0.0, sum(k for _, k in legs) - sum(k for _, k in base_legs)), 2
+        )
+
+    current_min = parse_hhmm_to_minutes(start_time)
+    stop_schemas: list[RouteStopETASchema] = []
+    ref_lat = stops_to_route[0].lat if stops_to_route else 48.8
+    ref_lng = stops_to_route[0].lng if stops_to_route else 19.5
+    day_sunset = calculate_sunset_hhmm(ref_lat, ref_lng, target_date)
+
+    for idx, place in enumerate(stops_to_route):
+        leg_idx = idx if has_origin else idx - 1
+        drive_min, dist_km = (
+            legs[leg_idx] if 0 <= leg_idx < len(legs) else (0, 0.0)
+        )
+        leg_geom = (
+            per_leg_geoms[leg_idx] if 0 <= leg_idx < len(per_leg_geoms) else []
+        )
+        prev_pl = stops_to_route[idx - 1] if idx > 0 else origin_place
+
+        raw_dur = (
+            place.planned_duration_min
+            if place.planned_duration_min is not None
+            else 60
+        )
+        eff_dur = max(0, raw_dur)
+
+        eta_min = current_min + drive_min
+        etd_min = eta_min + eff_dur
+        current_min = etd_min
+
+        place_sunset = calculate_sunset_hhmm(place.lat, place.lng, target_date)
+        sunset_min = parse_hhmm_to_minutes(place_sunset)
+        has_conflict, conflict_type, conflict_reason = False, None, None
+
+        if not place.force_keep_despite_conflict:
+            if place.close_time and etd_min > parse_hhmm_to_minutes(place.close_time):
+                has_conflict, conflict_type = True, "closing"
+                conflict_reason = f"Не успеваем до закрытия ({place.close_time}, выезд в {minutes_to_hhmm(etd_min)})"
+            if (
+                not has_conflict
+                and place.requires_daylight
+                and (eta_min + 30 > sunset_min)
+            ):
+                has_conflict, conflict_type = True, "sunset"
+                conflict_reason = (
+                    f"Прибытие близко к закату ({place_sunset}), нужен световой день"
+                )
+
+        rec_day, rec_km = (
+            recommend_best_postpone_day(db, place, day_number)
+            if has_conflict
+            else (None, None)
+        )
+        stop_schemas.append(
+            RouteStopETASchema(
+                place_id=place.id,
+                name=place.name,
+                lat=place.lat,
+                lng=place.lng,
+                eta=minutes_to_hhmm(eta_min),
+                etd=minutes_to_hhmm(etd_min),
+                planned_duration_min=raw_dur,
+                effective_duration_min=eff_dur,
+                drive_from_prev_min=drive_min,
+                distance_from_prev_km=dist_km,
+                prev_place_id=prev_pl.id if prev_pl else None,
+                prev_place_name=prev_pl.name if prev_pl else None,
+                leg_coords=leg_geom,
+                sunset_time=place_sunset,
+                close_time=place.close_time,
+                requires_daylight=place.requires_daylight,
+                has_conflict=has_conflict,
+                conflict_type=conflict_type,
+                conflict_reason=conflict_reason,
+                recommended_postpone_day=rec_day,
+                recommended_postpone_detour_km=rec_km,
+            )
+        )
+
+    return CalculateRouteResponse(
+        day_number=day_number,
+        date_str=target_date.isoformat(),
+        sunset_time=day_sunset,
+        total_drive_min=sum(s.drive_from_prev_min for s in stop_schemas),
+        total_distance_km=round(
+            sum(s.distance_from_prev_km for s in stop_schemas), 2
+        ),
+        detour_delta_min=detour_delta_min,
+        detour_delta_km=detour_delta_km,
+        geometry_coords=geometry,
+        stops=stop_schemas,
+    )

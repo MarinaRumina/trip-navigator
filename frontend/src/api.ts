@@ -1,0 +1,342 @@
+/**
+ * Типизированный HTTP-клиент для взаимодействия фронтенда TripPilot с FastAPI-бэкендом.
+ * Предоставляет функции для работы с поездками, локациями, маршрутами OSRM,
+ * GPS-трекингом, мультивалютными расходами и ИИ-штурманом Gemini.
+ */
+import {
+  CalculateRouteResponse,
+  ChatMessageItem,
+  CurrencyCode,
+  ExpenseItem,
+  ExpensesSummary,
+  HotelLinksResponse,
+  Place,
+  TripSettings,
+  TripStatsReport,
+} from "./types";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+
+/**
+ * Вспомогательная обертка над `fetch` с проверкой HTTP-статуса и разбором JSON.
+ *
+ * @param path Относительный путь эндпоинта API.
+ * @param options Стандартные параметры `RequestInit`.
+ * @returns Распарсенный JSON-ответ заданного типа `T`.
+ */
+async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(options?.headers || {}),
+    },
+    ...options,
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || `HTTP error ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+/** Получает список всех поездок. */
+export async function fetchTrips(): Promise<TripSettings[]> {
+  return requestJson<TripSettings[]>("/api/trips");
+}
+
+/** Создает новую поездку. */
+export async function createNewTrip(payload: {
+  name: string;
+  slug?: string;
+  base_currency?: CurrencyCode;
+  start_date?: string;
+  end_date?: string;
+}): Promise<TripSettings> {
+  return requestJson<TripSettings>("/api/trips", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Загружает KML-карту для неразрушающего Upsert. */
+export async function importKmlFile(
+  tripSlug: string,
+  file: File,
+  updatedBy: string
+): Promise<{ created: number; updated: number; total_parsed: number }> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("updated_by", updatedBy);
+  const res = await fetch(`${API_BASE}/api/trips/${tripSlug}/import-kml`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) throw new Error("Ошибка импорта KML");
+  return res.json();
+}
+
+/** Получает все точки маршрута поездки. */
+export async function fetchPlaces(tripSlug: string): Promise<Place[]> {
+  return requestJson<Place[]>(`/api/trips/${tripSlug}/places`);
+}
+
+/** Создает новую точку (включая Unplanned точку с карты). */
+export async function createPlace(
+  tripSlug: string,
+  payload: Partial<Place> & {
+    name: string;
+    lat: number;
+    lng: number;
+    generate_ai_guide?: boolean;
+  }
+): Promise<Place> {
+  return requestJson<Place>(`/api/trips/${tripSlug}/places`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Частично обновляет точку маршрута (чекбокс, статус, перенос, рейтинг, отзыв). */
+export async function updatePlace(
+  tripSlug: string,
+  placeId: number,
+  payload: Record<string, unknown>
+): Promise<Place> {
+  return requestJson<Place>(`/api/trips/${tripSlug}/places/${placeId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Читает Markdown-гид локации `places/{slug}.md`. */
+export async function fetchPlaceGuide(
+  tripSlug: string,
+  placeId: number
+): Promise<{ place_id: number; slug: string; markdown_content: string }> {
+  return requestJson(`/api/trips/${tripSlug}/places/${placeId}/guide`);
+}
+
+/** Сохраняет отредактированный вручную Markdown-гид локации. */
+export async function savePlaceGuide(
+  tripSlug: string,
+  placeId: number,
+  markdownContent: string,
+  updatedBy: string
+): Promise<{ markdown_content: string }> {
+  return requestJson(`/api/trips/${tripSlug}/places/${placeId}/guide`, {
+    method: "PUT",
+    body: JSON.stringify({
+      markdown_content: markdownContent,
+      updated_by: updatedBy,
+    }),
+  });
+}
+
+/** Генерирует или дополняет гид локации через Gemini + Google Search Grounding. */
+export async function generateAiPlaceGuide(
+  tripSlug: string,
+  placeId: number,
+  mode: "generate" | "append",
+  userName: string
+): Promise<{ markdown_content: string }> {
+  return requestJson(`/api/trips/${tripSlug}/places/${placeId}/generate-guide`, {
+    method: "POST",
+    body: JSON.stringify({ mode, user_name: userName }),
+  });
+}
+
+/** Загружает фотографию пользователя к точке маршрута. */
+export async function uploadPlacePhoto(
+  tripSlug: string,
+  placeId: number,
+  file: File,
+  uploadedBy: string
+): Promise<Place> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("uploaded_by", uploadedBy);
+  const res = await fetch(
+    `${API_BASE}/api/trips/${tripSlug}/places/${placeId}/photos`,
+    {
+      method: "POST",
+      body: form,
+    }
+  );
+  if (!res.ok) throw new Error("Не удалось загрузить фото");
+  return res.json();
+}
+
+/** Рассчитывает маршрут дня через OSRM и проверяет конфликты с закатом/закрытием. */
+export async function calculateDayRoute(
+  tripSlug: string,
+  payload: {
+    day_number: number;
+    start_time?: string;
+    start_lat?: number;
+    start_lng?: number;
+    preview_place_id?: number | null;
+  }
+): Promise<CalculateRouteResponse> {
+  return requestJson<CalculateRouteResponse>(
+    `/api/trips/${tripSlug}/calculate-route`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** Получает ссылки на отели вокруг финальной точки дня. */
+export async function fetchEveningHotelLinks(
+  tripSlug: string,
+  dayNumber: number
+): Promise<HotelLinksResponse> {
+  return requestJson<HotelLinksResponse>(
+    `/api/trips/${tripSlug}/hotel-links?day_number=${dayNumber}&adults=4`
+  );
+}
+
+/** Отправляет GPS-пинг участника или ручную коррекцию на сервер. */
+export async function sendGpsPing(
+  tripSlug: string,
+  payload: {
+    user_name: string;
+    lat: number;
+    lng: number;
+    accuracy_meters?: number;
+    is_manual_override?: boolean;
+  }
+): Promise<Record<string, unknown>> {
+  return requestJson(`/api/trips/${tripSlug}/gps-ping`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Получает текущую консенсусную геопозицию, буфер остановок и парковку. */
+export async function fetchGpsState(tripSlug: string): Promise<{
+  consensus: {
+    user_name: string;
+    lat: number;
+    lng: number;
+    accuracy_meters: number;
+    is_manual_override: boolean;
+  } | null;
+  unconfirmed_stops: Array<{
+    id: number;
+    lat: number;
+    lng: number;
+    started_at: string;
+    ended_at: string;
+    duration_min: number;
+    suggested_name: string | null;
+    status: "pending" | "promoted_to_place" | "discarded";
+    detected_by_user: string;
+  }>;
+  parking: Place | null;
+}> {
+  return requestJson(`/api/trips/${tripSlug}/gps-state`);
+}
+
+/** Превращает обнаруженную 4+ мин остановку в посещенную точку маршрута. */
+export async function promoteUnconfirmedStop(
+  tripSlug: string,
+  stopId: number,
+  payload: { name?: string; day_number?: number; user_name?: string }
+): Promise<Place> {
+  return requestJson(
+    `/api/trips/${tripSlug}/unconfirmed-stops/${stopId}/promote`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** Отклоняет обнаруженную фоновую остановку. */
+export async function discardUnconfirmedStop(
+  tripSlug: string,
+  stopId: number
+): Promise<{ status: string }> {
+  return requestJson(
+    `/api/trips/${tripSlug}/unconfirmed-stops/${stopId}/discard`,
+    {
+      method: "POST",
+    }
+  );
+}
+
+/** Сохраняет пин парковки автомобиля («Где мы припарковались»). */
+export async function saveParkingLocation(
+  tripSlug: string,
+  payload: { lat: number; lng: number; note?: string; user_name: string }
+): Promise<Place> {
+  return requestJson<Place>(`/api/trips/${tripSlug}/parking`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Получает список категорий расходов. */
+export async function fetchExpenseCategories(tripSlug: string): Promise<string[]> {
+  return requestJson<string[]>(`/api/trips/${tripSlug}/expense-categories`);
+}
+
+/** Получает расходы и мультивалютную сводку бюджета. */
+export async function fetchExpenses(
+  tripSlug: string,
+  placeId?: number
+): Promise<ExpensesSummary> {
+  const query = placeId ? `?place_id=${placeId}` : "";
+  return requestJson<ExpensesSummary>(`/api/trips/${tripSlug}/expenses${query}`);
+}
+
+/** Создает новую запись о расходе. */
+export async function createExpense(
+  tripSlug: string,
+  payload: {
+    place_id?: number | null;
+    day_number: number;
+    title: string;
+    category: string;
+    amount_original: number;
+    currency_original: CurrencyCode;
+    created_by: string;
+  }
+): Promise<ExpenseItem> {
+  return requestJson<ExpenseItem>(`/api/trips/${tripSlug}/expenses`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Получает историю чата с ИИ-штурманом Gemini. */
+export async function fetchChatHistory(
+  tripSlug: string
+): Promise<ChatMessageItem[]> {
+  return requestJson<ChatMessageItem[]>(`/api/trips/${tripSlug}/chat`);
+}
+
+/** Отправляет вопрос в ИИ-штурман Gemini. */
+export async function sendChatMessage(
+  tripSlug: string,
+  payload: {
+    user_name: string;
+    message: string;
+    current_lat?: number;
+    current_lng?: number;
+    active_day?: number;
+  }
+): Promise<{ reply: string; message: ChatMessageItem }> {
+  return requestJson(`/api/trips/${tripSlug}/chat`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Получает полный статистический отчет по поездке для экспорта в MD/JSON. */
+export async function fetchTripStatsReport(
+  tripSlug: string
+): Promise<TripStatsReport> {
+  return requestJson<TripStatsReport>(`/api/trips/${tripSlug}/stats-export`);
+}
