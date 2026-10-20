@@ -6,12 +6,14 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AiToastBanner } from "../components/AiToastBanner";
 import { DayTimelineSheet } from "../components/DayTimelineSheet";
 import { GeminiChatDrawer } from "../components/GeminiChatDrawer";
 import { HeaderBar } from "../components/HeaderBar";
 import { PlaceCardModal } from "../components/PlaceCardModal";
 import { StatsExportModal } from "../components/StatsExportModal";
 import { UnplannedStopsBar } from "../components/UnplannedStopsBar";
+import { formatAiProgressStage } from "../hooks/useAiTasks";
 import { TRANSLATIONS } from "../i18n/translations";
 import { Place } from "../types";
 
@@ -68,6 +70,8 @@ vi.mock("../api", () => ({
     Promise.resolve({ ...MOCK_PLACE, ...data })
   ),
   fetchChatHistory: vi.fn().mockResolvedValue([]),
+  deleteChatMessage: vi.fn().mockResolvedValue({ status: "deleted", id: 99 }),
+  clearChatHistory: vi.fn().mockResolvedValue({ status: "cleared", deleted_count: 1 }),
   sendChatMessage: vi.fn().mockResolvedValue({
     reply: "Ответ штурмана",
     model_used: "groq: qwen/qwen3.8-27b",
@@ -179,11 +183,18 @@ export function testHeaderBarAndParkingScenario(): void {
       onToggleTheme={vi.fn()}
       locale="ru"
       onChangeLocale={onChangeLocale}
+      activeAiTaskLabel="⏳ ИИ готовит ответ: «Бойницкий замок» (4 с)..."
       t={TRANSLATIONS.ru}
     />
   );
 
   expect(screen.getByText("125.50 €")).toBeInTheDocument();
+  expect(
+    screen.getByText(/⏳ ИИ готовит ответ: «Бойницкий замок»/)
+  ).toBeInTheDocument();
+  expect(formatAiProgressStage(1)).toContain("🔍 Определяем локацию");
+  expect(formatAiProgressStage(3)).toContain("🌐 Собираем легенды и факты");
+  expect(formatAiProgressStage(7)).toContain("✍️ Оформляем рассказ");
   expect(screen.getByText(TRANSLATIONS.ru.walkToCar)).toBeInTheDocument();
 
   fireEvent.click(screen.getByText(TRANSLATIONS.ru.saveParking));
@@ -397,6 +408,7 @@ export async function testPlaceCardModalTabsScenario(): Promise<void> {
  * Тест 5: Проверяет отправку вопроса в шторке ИИ-штурмана `GeminiChatDrawer` и отображение отчета `StatsExportModal`.
  */
 export async function testChatAndStatsModalsScenario(): Promise<void> {
+  const onOpenToastTarget = vi.fn();
   render(
     <>
       <GeminiChatDrawer
@@ -412,6 +424,7 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
           is_manual_override: false,
         }}
         activeDay={1}
+        places={[MOCK_PLACE]}
         t={TRANSLATIONS.ru}
       />
       <StatsExportModal
@@ -419,12 +432,30 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
         onClose={vi.fn()}
         tripSlug="slovakia-2026"
       />
+      <AiToastBanner
+        toasts={[
+          {
+            id: "guide-1",
+            kind: "guide",
+            title: "Бойницкий замок",
+            placeId: 1,
+          },
+        ]}
+        onOpenToastTarget={onOpenToastTarget}
+        onDismissToast={vi.fn()}
+      />
     </>
   );
 
   await waitFor(() => {
     expect(screen.getByText(/145.50 EUR/)).toBeInTheDocument();
   });
+
+  expect(
+    screen.getByText(/✅ Гид для «Бойницкий замок» готов!/)
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Открыть и прочитать"));
+  expect(onOpenToastTarget).toHaveBeenCalled();
 
   const input = screen.getByPlaceholderText(
     /Спросить штурмана о маршруте, еде или погоде/
@@ -436,6 +467,15 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
     expect(screen.getByText(/Советую заехать в Чичманы!/)).toBeInTheDocument();
     expect(
       screen.getByText(/🤖 Модель: groq: qwen\/qwen3\.8-27b/)
+    ).toBeInTheDocument();
+  });
+
+  // Переключаемся во вкладку Архив бесед и сохраняем ответ в заметки места
+  fireEvent.click(screen.getByText(/🗂️ Архив бесед/));
+  fireEvent.click(screen.getByText(/📌 Сохранить ответ в заметки места/));
+  await waitFor(() => {
+    expect(
+      screen.getByText(/✅ Добавлено в «Бойницкий замок»/)
     ).toBeInTheDocument();
   });
 }

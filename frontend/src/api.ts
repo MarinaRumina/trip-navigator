@@ -116,18 +116,20 @@ export async function fetchPlaceGuide(
   return requestJson(`/api/trips/${tripSlug}/places/${placeId}/guide`);
 }
 
-/** Сохраняет отредактированный вручную Markdown-гид локации. */
+/** Сохраняет отредактированный вручную или дополненный из чата Markdown-гид локации. */
 export async function savePlaceGuide(
   tripSlug: string,
   placeId: number,
   markdownContent: string,
-  updatedBy: string
+  updatedBy: string,
+  append: boolean = false
 ): Promise<{ markdown_content: string }> {
   return requestJson(`/api/trips/${tripSlug}/places/${placeId}/guide`, {
     method: "PUT",
     body: JSON.stringify({
       markdown_content: markdownContent,
       updated_by: updatedBy,
+      append,
     }),
   });
 }
@@ -310,11 +312,19 @@ export async function createExpense(
   });
 }
 
-/** Получает историю чата с ИИ-штурманом Gemini. */
+/** Получает историю чата с ИИ-штурманом Gemini с опциональным поиском по ключевым словам и дате. */
 export async function fetchChatHistory(
-  tripSlug: string
+  tripSlug: string,
+  query?: string,
+  date?: string
 ): Promise<ChatMessageItem[]> {
-  return requestJson<ChatMessageItem[]>(`/api/trips/${tripSlug}/chat`);
+  const params = new URLSearchParams();
+  if (query && query.trim()) params.set("q", query.trim());
+  if (date && date.trim()) params.set("date", date.trim());
+  const qs = params.toString();
+  return requestJson<ChatMessageItem[]>(
+    `/api/trips/${tripSlug}/chat${qs ? `?${qs}` : ""}`
+  );
 }
 
 /** Отправляет вопрос в ИИ-штурман Gemini. */
@@ -326,6 +336,7 @@ export async function sendChatMessage(
     current_lat?: number;
     current_lng?: number;
     active_day?: number;
+    use_google_search?: boolean;
   }
 ): Promise<{
   reply: string;
@@ -335,6 +346,25 @@ export async function sendChatMessage(
   return requestJson(`/api/trips/${tripSlug}/chat`, {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+/** Удаляет конкретное сообщение из истории чата ИИ-штурмана. */
+export async function deleteChatMessage(
+  tripSlug: string,
+  messageId: number
+): Promise<{ status: string; id: number }> {
+  return requestJson(`/api/trips/${tripSlug}/chat/${messageId}`, {
+    method: "DELETE",
+  });
+}
+
+/** Очищает текущую историю чата ИИ-штурмана в БД (архив chat_history.md сохраняется). */
+export async function clearChatHistory(
+  tripSlug: string
+): Promise<{ status: string; deleted_count: number }> {
+  return requestJson(`/api/trips/${tripSlug}/chat`, {
+    method: "DELETE",
   });
 }
 

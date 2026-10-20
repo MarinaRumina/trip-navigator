@@ -34,6 +34,7 @@
 - `bg-muted` (`--bg-muted`) — второстепенные кнопки и бейджи.
 - `text-foreground` (`--text-foreground`) — основной контрастный текст.
 - `text-primary` (`--text-primary`) — акцентный текст и интерактивные ссылки.
+- `text-primary-foreground` (`--primary-foreground: #ffffff`) — контрастный белый текст на синих акцентных кнопках, активных вкладках дней (`День 1`..`День 8`) и кнопке `ИИ-Штурман` в обеих темах.
 - `text-muted-foreground` (`--text-muted`) — подписи, координаты и вторичные метки.
 - `border-border` (`--border-border`) — все разделители и рамки.
 - `bg-accent` (`--color-accent`) — главные кнопки призыва к действию (CTA).

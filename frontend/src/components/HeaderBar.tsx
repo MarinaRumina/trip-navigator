@@ -47,6 +47,7 @@ export interface HeaderBarProps {
   onToggleTheme: () => void;
   locale: SupportedLocale;
   onChangeLocale: (loc: SupportedLocale) => void;
+  activeAiTaskLabel?: string | null;
   t: TranslationDictionary;
 }
 
@@ -73,6 +74,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleTheme,
   locale,
   onChangeLocale,
+  activeAiTaskLabel,
   t,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -208,11 +210,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <span className="hidden sm:inline">{t.statsReport}</span>
           </button>
 
+          {activeAiTaskLabel && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-1.5 bg-surface text-primary border border-primary rounded-lg px-2.5 py-1 text-xs font-semibold animate-pulse"
+            >
+              <span>{activeAiTaskLabel}</span>
+            </div>
+          )}
+
           {/* ИИ-штурман Gemini */}
           <button
             type="button"
             onClick={onOpenChat}
-            className="flex items-center gap-1 bg-accent text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold shadow-sm"
+            className="flex items-center gap-1 bg-accent text-primary-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold shadow-sm"
           >
             <Bot className="w-3.5 h-3.5" />
             <span>{t.aiCoPilot}</span>
@@ -259,7 +271,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           />
           <button
             type="submit"
-            className="bg-accent text-foreground px-3 py-1 rounded text-xs font-semibold"
+            className="bg-accent text-primary-foreground px-3 py-1 rounded text-xs font-semibold"
           >
             Создать
           </button>

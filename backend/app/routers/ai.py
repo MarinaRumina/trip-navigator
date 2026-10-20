@@ -3,13 +3,16 @@
 Содержит эндпоинты:
 - `POST /api/trips/{trip_slug}/places/{place_id}/generate-guide` — генерация или дополнение
   живого аудио-гида в `places/{slug}.md` через Gemini + Google Search Grounding.
-- `GET /api/trips/{trip_slug}/chat` — история переписки с ИИ-штурманом.
-- `POST /api/trips/{trip_slug}/chat` — отправка вопроса в ИИ-штурман с автоматическим
-  обогащением промпта из `context.md`, текущего GPS и ближайших точек маршрута.
+- `GET /api/trips/{trip_slug}/chat` — история переписки с ИИ-штурманом (с поиском `q` и фильтром `date`).
+- `POST /api/trips/{trip_slug}/chat` — отправка вопроса в ИИ-штурман с сохранением в БД и `chat_history.md`.
+- `DELETE /api/trips/{trip_slug}/chat/{message_id}` — удаление конкретного сообщения из истории.
+- `DELETE /api/trips/{trip_slug}/chat` — очистка активного чата в БД (при сохранении `chat_history.md`).
 """
 
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.config import get_trip_dir
@@ -31,6 +34,27 @@ from app.services.place_context import (
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["AI Co-Pilot"])
 
 
+def _append_to_chat_history_md(
+    trip_dir: Path,
+    user_name: str,
+    question: str,
+    reply: str,
+    model_used: str | None,
+) -> None:
+    """Дописывает вопрос и ответ ИИ-штурмана в читаемый архив `data/trips/{trip_slug}/chat_history.md`."""
+    history_path = trip_dir / "chat_history.md"
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    header = "# Архив бесед с ИИ-Штурманом\n\n" if not history_path.exists() else ""
+    model_badge = f" (`{model_used}`)" if model_used else ""
+    entry = (
+        f"{header}## {now_str} — {user_name}{model_badge}\n\n"
+        f"**Вопрос ({user_name}):** {question}\n\n"
+        f"**Ответ ИИ-Штурмана:**\n\n{reply}\n\n---\n\n"
+    )
+    with history_path.open("a", encoding="utf-8") as fh:
+        fh.write(entry)
+
+
 @router.post("/places/{place_id}/generate-guide", response_model=PlaceGuideResponse)
 async def generate_or_enrich_place_guide(
     trip_slug: str,
@@ -38,20 +62,7 @@ async def generate_or_enrich_place_guide(
     payload: dict[str, Any] | None = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Генерирует с нуля или дополняет файл гида `places/{slug}.md` через Gemini / Groq.
-
-    Если генерация завершилась ошибкой (`is_error == True`), возвращает HTTP 502 и НЕ перезаписывает
-    файл `places/{slug}.md` техническим текстом ошибки.
-
-    Args:
-        trip_slug (str): Идентификатор поездки.
-        place_id (int): ID точки маршрута.
-        payload (dict[str, Any] | None): Опции `mode` (`"generate"` или `"append"`) и `user_name`.
-        db (Session): Сессия базы данных поездки.
-
-    Returns:
-        dict[str, Any]: Обновленное содержимое `.md` файла и `model_used` для вкладки «Гид».
-    """
+    """Генерирует с нуля или дополняет файл гида `places/{slug}.md` через Gemini / Groq."""
     place = db.query(Place).filter(Place.id == place_id).first()
     if not place:
         raise HTTPException(status_code=404, detail="Точка маршрута не найдена")
@@ -108,29 +119,34 @@ async def generate_or_enrich_place_guide(
 @router.get("/chat")
 def get_chat_history(
     trip_slug: str,
+    q: str | None = Query(None, description="Поиск по тексту сообщений"),
+    date: str | None = Query(None, description="Фильтр по дате YYYY-MM-DD"),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """Возвращает историю сообщений чата с ИИ-штурманом Gemini.
-
-    Args:
-        trip_slug (str): Идентификатор поездки.
-        db (Session): Сессия базы данных поездки.
-
-    Returns:
-        list[dict[str, Any]]: Список сообщений в хронологическом порядке.
-    """
+    """Возвращает историю сообщений чата с ИИ-штурманом с поддержкой поиска по ключевым словам и дате."""
+    query = db.query(ChatMessage)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        query = query.filter(ChatMessage.content.ilike(pattern))
     messages = (
-        db.query(ChatMessage)
-        .order_by(ChatMessage.timestamp.asc(), ChatMessage.id.asc())
-        .limit(100)
+        query.order_by(ChatMessage.timestamp.asc(), ChatMessage.id.asc())
+        .limit(300)
         .all()
     )
+    if date and date.strip():
+        date_prefix = date.strip()
+        messages = [
+            m
+            for m in messages
+            if m.timestamp and m.timestamp.isoformat().startswith(date_prefix)
+        ]
     return [
         {
             "id": m.id,
             "user_name": m.user_name,
             "role": m.role,
             "content": m.content,
+            "model_used": m.model_used,
             "timestamp": m.timestamp.isoformat() if m.timestamp else None,
         }
         for m in messages
@@ -143,16 +159,7 @@ async def send_chat_message(
     payload: AiChatRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Отправляет сообщение ИИ-штурману с учетом `context.md`, текущего GPS и ближайших мест.
-
-    Args:
-        trip_slug (str): Идентификатор поездки.
-        payload (AiChatRequest): Текст вопроса участника и опциональные координаты/день.
-        db (Session): Сессия базы данных поездки.
-
-    Returns:
-        dict[str, Any]: Ответ ИИ-штурмана, `model_used` и сохраненная запись сообщения.
-    """
+    """Отправляет сообщение ИИ-штурману с учетом `context.md`, текущего GPS и ближайших мест."""
     trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
     base_context = load_trip_context(trip_dir)
 
@@ -186,7 +193,11 @@ async def send_chat_message(
                 + ", ".join(f"{p.name} ({p.status})" for p in day_pts)
             )
 
-    full_system_context = f"{base_context}\n{nearby_summary}\n{day_summary}".strip()
+    style_guard = (
+        "\nКРИТИЧЕСКОЕ ПРАВИЛО: Никогда не упоминай имена участников ('для Светланы', 'для Марины', "
+        "'для Вики', 'для Димы') и не называй марку авто ('Hyundai Tucson'). Пиши обезличенно и естественно."
+    )
+    full_system_context = f"{base_context}\n{nearby_summary}\n{day_summary}\n{style_guard}".strip()
 
     user_msg = ChatMessage(
         user_name=payload.user_name,
@@ -197,7 +208,7 @@ async def send_chat_message(
     db.flush()
 
     ai_res = await ask_ai_navigator_with_meta(
-        prompt=f"[{payload.user_name} спрашивает]: {payload.message}",
+        prompt=f"[Вопрос по маршруту]: {payload.message}",
         system_context=full_system_context,
         use_google_search=payload.use_google_search,
     )
@@ -206,10 +217,19 @@ async def send_chat_message(
         user_name="Gemini",
         role="assistant",
         content=ai_res.text,
+        model_used=ai_res.model_used,
     )
     db.add(assistant_msg)
     db.commit()
     db.refresh(assistant_msg)
+
+    _append_to_chat_history_md(
+        trip_dir=trip_dir,
+        user_name=payload.user_name,
+        question=payload.message,
+        reply=ai_res.text,
+        model_used=ai_res.model_used,
+    )
 
     return {
         "reply": ai_res.text,
@@ -223,3 +243,29 @@ async def send_chat_message(
             "model_used": ai_res.model_used,
         },
     }
+
+
+@router.delete("/chat/{message_id}")
+def delete_chat_message(
+    trip_slug: str,
+    message_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Удаляет конкретное сообщение из истории чата ИИ-штурмана в БД."""
+    msg = db.query(ChatMessage).filter(ChatMessage.id == message_id).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Сообщение не найдено")
+    db.delete(msg)
+    db.commit()
+    return {"status": "deleted", "id": message_id}
+
+
+@router.delete("/chat")
+def clear_chat_history(
+    trip_slug: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Очищает активную историю чата в БД (файл `chat_history.md` сохраняется как вечный архив)."""
+    deleted_count = db.query(ChatMessage).delete()
+    db.commit()
+    return {"status": "cleared", "deleted_count": deleted_count}

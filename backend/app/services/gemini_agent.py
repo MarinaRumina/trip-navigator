@@ -59,6 +59,9 @@ ERROR_PREFIX = "Не удалось получить ответ от ИИ-шту
 # Опциональный переопределяемый клиент для модульных тестов
 client: genai.Client | None = None
 
+# Кэш последней успешно ответившей модели Gemini в памяти процесса для мгновенного выбора
+_LAST_WORKING_GEMINI_MODEL: str | None = None
+
 
 @dataclass
 class AIResponse:
@@ -109,7 +112,11 @@ def load_trip_context(trip_dir: Path) -> str:
     context_file = trip_dir / "context.md"
     if context_file.exists():
         return context_file.read_text(encoding="utf-8")
-    return "Ты — умный штурман и гид семейной поездки по Словакии."
+    return (
+        "Ты — умный штурман и гид семейной поездки по Словакии. "
+        "Пиши обезличенно и естественно: никогда не упоминай имена участников "
+        "('для Светланы', 'для Марины', 'для Вики', 'для Димы') и не называй марку авто ('Hyundai Tucson')."
+    )
 
 
 def summarize_gemini_skip_reason(errors_log: list[str], api_key: str) -> str:
@@ -142,9 +149,14 @@ def resolve_candidate_models(
     preferred_model: str,
     errors_log: list[str] | None = None,
 ) -> list[str]:
-    """Формирует упорядоченный список моделей Gemini с учетом `client.models.list()`."""
+    """Формирует упорядоченный список моделей Gemini с учетом `_LAST_WORKING_GEMINI_MODEL` и `client.models.list()`."""
     base_chain: list[str] = []
-    for m in [preferred_model, *GEMINI_FALLBACK_CHAIN]:
+    seed_models = (
+        [_LAST_WORKING_GEMINI_MODEL, preferred_model, *GEMINI_FALLBACK_CHAIN]
+        if _LAST_WORKING_GEMINI_MODEL
+        else [preferred_model, *GEMINI_FALLBACK_CHAIN]
+    )
+    for m in seed_models:
         if m and m not in base_chain:
             base_chain.append(m)
 
@@ -188,7 +200,8 @@ def _run_sdk_client_chain(
     expect_json: bool,
     errors_log: list[str],
 ) -> AIResponse | None:
-    """Пробует сгенерировать ответ через переданный экземпляр `genai.Client`."""
+    """Пробует сгенерировать ответ через переданный экземпляр `genai.Client` с кэшированием рабочей модели."""
+    global _LAST_WORKING_GEMINI_MODEL
     candidates = resolve_candidate_models(active_client, preferred_model, errors_log)
     search_modes = [True, False] if (use_google_search and not expect_json) else [False]
 
@@ -198,18 +211,33 @@ def _run_sdk_client_chain(
                 config = types.GenerateContentConfig(
                     system_instruction=system_context,
                     temperature=0.3 if expect_json else 0.7,
+                    max_output_tokens=1200,
+                    thinking_config=types.ThinkingConfig(thinking_budget=0),
                 )
                 if with_search:
                     config.tools = [{"google_search": {}}]
                 elif expect_json:
                     config.response_mime_type = "application/json"
 
-                response = active_client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=config,
-                )
+                try:
+                    response = active_client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=config,
+                    )
+                except Exception as inner_err:
+                    if "thinking" in str(inner_err).lower():
+                        config.thinking_config = None
+                        response = active_client.models.generate_content(
+                            model=model_name,
+                            contents=prompt,
+                            config=config,
+                        )
+                    else:
+                        raise inner_err
+
                 if response and response.text:
+                    _LAST_WORKING_GEMINI_MODEL = model_name
                     return AIResponse(
                         text=response.text,
                         model_used=f"gemini: {model_name}",
@@ -245,8 +273,13 @@ async def _try_vertex_rest_with_aq_key(
     errors_log: list[str],
 ) -> AIResponse | None:
     """Прямой REST-запрос к Vertex AI с `Authorization: Bearer` для ключей `AQ....`."""
+    global _LAST_WORKING_GEMINI_MODEL
     unique_models = list(
-        dict.fromkeys(m for m in [preferred_model, "gemini-2.5-flash", "gemini-2.0-flash"] if m)
+        dict.fromkeys(
+            m
+            for m in [_LAST_WORKING_GEMINI_MODEL, preferred_model, "gemini-2.5-flash", "gemini-2.0-flash"]
+            if m
+        )
     )
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -258,7 +291,10 @@ async def _try_vertex_rest_with_aq_key(
             payload: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": system_context}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.3 if expect_json else 0.7},
+                "generationConfig": {
+                    "temperature": 0.3 if expect_json else 0.7,
+                    "maxOutputTokens": 1200,
+                },
             }
             if expect_json:
                 payload["generationConfig"]["responseMimeType"] = "application/json"
@@ -279,6 +315,7 @@ async def _try_vertex_rest_with_aq_key(
                 )
                 text = "".join(p.get("text", "") for p in parts).strip()
                 if text:
+                    _LAST_WORKING_GEMINI_MODEL = m
                     return AIResponse(
                         text=text, model_used=f"gemini: {m}", is_error=False
                     )

@@ -20,6 +20,7 @@ import {
   saveParkingLocation,
   updatePlace,
 } from "./api";
+import { AiToastBanner } from "./components/AiToastBanner";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
 import { HeaderBar } from "./components/HeaderBar";
@@ -27,6 +28,7 @@ import { MapView } from "./components/MapView";
 import { PlaceCardModal } from "./components/PlaceCardModal";
 import { StatsExportModal } from "./components/StatsExportModal";
 import { UnplannedStopsBar } from "./components/UnplannedStopsBar";
+import { formatAiProgressStage, useAiTasks } from "./hooks/useAiTasks";
 import { useGeoTracker } from "./hooks/useGeoTracker";
 import { useThemeAndDirection } from "./hooks/useThemeAndDirection";
 import {
@@ -95,6 +97,23 @@ export const App: React.FC = () => {
   }, [activeTripSlug]);
 
   const geo = useGeoTracker(activeTripSlug, activeUser, refreshTripData);
+  const aiTasks = useAiTasks();
+
+  const firstActiveTask = aiTasks.activeTasks[0];
+  const activeAiTaskLabel = firstActiveTask
+    ? `⏳ ИИ готовит ответ: «${firstActiveTask.title}» (${aiTasks.getElapsedSec(
+        firstActiveTask.startedAtMs
+      )} с)...`
+    : null;
+
+  const activePlaceTask = selectedPlace
+    ? aiTasks.activeTasks.find(
+        (task) => task.kind === "guide" && task.placeId === selectedPlace.id
+      )
+    : undefined;
+  const activeChatTask = aiTasks.activeTasks.find(
+    (task) => task.kind === "chat"
+  );
 
   useEffect(() => {
     refreshTripData();
@@ -277,6 +296,7 @@ export const App: React.FC = () => {
         onToggleTheme={toggleTheme}
         locale={locale}
         onChangeLocale={setLocale}
+        activeAiTaskLabel={activeAiTaskLabel}
         t={t}
       />
 
@@ -395,6 +415,20 @@ export const App: React.FC = () => {
           setSelectedPlace(upd);
         }}
         onExpenseAdded={refreshTripData}
+        isGlobalAiLoading={Boolean(activePlaceTask)}
+        globalAiProgressText={
+          activePlaceTask
+            ? formatAiProgressStage(
+                aiTasks.getElapsedSec(activePlaceTask.startedAtMs)
+              )
+            : null
+        }
+        globalAiResult={
+          selectedPlace ? aiTasks.placeResults[selectedPlace.id] || null : null
+        }
+        onStartBackgroundAiGuide={(pl, mode) =>
+          aiTasks.startPlaceGuideTask(activeTripSlug, pl, mode, activeUser)
+        }
         t={t}
       />
 
@@ -405,7 +439,33 @@ export const App: React.FC = () => {
         activeUser={activeUser}
         consensus={geo.consensus}
         activeDay={activeDay}
+        places={places}
+        isGlobalChatLoading={Boolean(activeChatTask)}
+        globalChatProgressText={
+          activeChatTask
+            ? formatAiProgressStage(
+                aiTasks.getElapsedSec(activeChatTask.startedAtMs)
+              )
+            : null
+        }
+        lastGlobalChatReply={aiTasks.lastChatReply}
+        onSendBackgroundQuestion={(payload) =>
+          aiTasks.startChatQuestionTask(activeTripSlug, payload)
+        }
         t={t}
+      />
+
+      <AiToastBanner
+        toasts={aiTasks.completedToasts}
+        onDismissToast={aiTasks.dismissToast}
+        onOpenToastTarget={(toast) => {
+          if (toast.kind === "guide" && toast.placeId) {
+            const found = places.find((p) => p.id === toast.placeId);
+            if (found) setSelectedPlace(found);
+          } else if (toast.kind === "chat") {
+            setIsChatOpen(true);
+          }
+        }}
       />
 
       <StatsExportModal

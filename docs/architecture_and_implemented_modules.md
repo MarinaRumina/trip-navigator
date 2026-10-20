@@ -10,7 +10,8 @@
 
 - `data/trips/{trip_slug}/trip.db` — база данных SQLite в режиме `PRAGMA journal_mode=WAL` для безопасного конкурентного доступа с нескольких устройств семьи.
 - `data/trips/{trip_slug}/source_map.kml` — резервная копия оригинального KML-файла, загруженного из Google My Maps.
-- [`data/trips/slovakia-2026/context.md`](../data/trips/slovakia-2026/context.md) — глобальный контекст поездки, состав участников («Марина», «Дима», «Вика», «Светлана») и предпочтения, передаваемые в системную инструкцию Gemini.
+- [`data/trips/slovakia-2026/context.md`](../data/trips/slovakia-2026/context.md) — глобальный контекст поездки, внутренний профиль группы и строгий запрет на упоминание имен участников и марки авто в генерируемом тексте.
+- `data/trips/{trip_slug}/chat_history.md` — вечный человекочитаемый Markdown-архив всех вопросов и ответов ИИ-Штурмана.
 - `data/trips/{trip_slug}/places/{place_slug}.md` — индивидуальный Markdown-файл для каждой точки маршрута с историей, легендами, советами и заметками для чтения вслух через голосовой синтезатор.
 - `data/trips/{trip_slug}/uploads/` — загруженные участниками фотографии локаций.
 
@@ -32,7 +33,7 @@
 | [`DeviceLocation`](../backend/app/models.py#L193-L212) | `device_locations` | Последняя координата каждого участника (`user_name` PK, `lat`, `lng`, `accuracy_meters`, `is_manual_override`, `updated_at`). |
 | [`GpsPing`](../backend/app/models.py#L215-L234) | `gps_pings` | Временной ряд GPS-пингов для работы скользящего окна Stay-Point кластеризации. |
 | [`AuditLog`](../backend/app/models.py#L237-L254) | `audit_logs` | Журнал всех действий участников (`user_name`, `action_type`, `description`, `timestamp`). |
-| [`ChatMessage`](../backend/app/models.py#L257-L274) | `chat_messages` | История сообщений чата с ИИ-штурманом Gemini (`role`: `user` / `assistant`). |
+| [`ChatMessage`](../backend/app/models.py#L270-L289) | `chat_messages` | История сообщений чата с ИИ-штурманом Gemini (`role`: `user` / `assistant`, `model_used`, `timestamp`). |
 
 ---
 
@@ -74,7 +75,8 @@
 
 ### 3.4. ИИ-штурман Gemini (`AQ....` Vertex AI Express), гео-привязка Nominatim и живое обнаружение моделей Groq ([`gemini_agent.py`](../backend/app/services/gemini_agent.py), [`place_context.py`](../backend/app/services/place_context.py))
 - [`AIResponse`](../backend/app/services/gemini_agent.py#L61-L67) и [`summarize_gemini_skip_reason`](../backend/app/services/gemini_agent.py#L105-L128) — возвращают текст (`text`), точное имя сработавшей модели и диагностическую сводку причины пропуска Gemini (`model_used`, например `"groq: openai/gpt-oss-120b | Причина пропуска Gemini: HTTP 401 (ACCESS_TOKEN_TYPE_UNSUPPORTED)"`).
-- [`fetch_nominatim_verified_address`](../backend/app/services/place_context.py#L18-L71), [`get_day_neighbors_context`](../backend/app/services/place_context.py#L74-L103) и [`build_place_guide_prompt`](../backend/app/services/place_context.py#L121-L176) — перед генерацией/дополнением гида запрашивают фактический адрес точки в OpenStreetMap Nominatim (`reverse?format=jsonv2&accept-language=ru,sk`), извлекают соседние точки дня (`prev_place_name -> next_place_name`) и исходные заметки из KML-карты, исключая географические галлюцинации модели.
+- [`fetch_nominatim_verified_address`](../backend/app/services/place_context.py#L21-L86) (с in-memory кэшем `_NOMINATIM_CACHE` по `(round(lat, 3), round(lng, 3))`), [`get_day_neighbors_context`](../backend/app/services/place_context.py#L89-L118) и [`build_place_guide_prompt`](../backend/app/services/place_context.py#L136-L195) — перед генерацией/дополнением гида запрашивают фактический адрес точки в OpenStreetMap Nominatim (`reverse?format=jsonv2&accept-language=ru,sk`), извлекают соседние точки дня (`prev_place_name -> next_place_name`) и исходные заметки из KML-карты, исключая географические галлюцинации модели, а также запрещают упоминание имен участников и марки авто в ответе.
+- Ускорение ответов Gemini в 3–4 раза: кэширование последней успешно ответившей модели в `_LAST_WORKING_GEMINI_MODEL`, передача `thinking_config=types.ThinkingConfig(thinking_budget=0)` и `max_output_tokens=1200`.
 - [`reload_env_variables`](../backend/app/services/gemini_agent.py#L84-L100) и [`normalize_backup_url`](../backend/app/services/gemini_agent.py#L74-L81) — динамически перезагружают `.env` (`override=True`), очищают кавычки/пробелы, поддерживают ключи `AQ....` и дополняют `BACKUP_BASE_URL` суффиксом `/chat/completions`.
 - [`discover_live_groq_models`](../backend/app/services/gemini_agent.py#L280-L324) — выполняет `GET /models` к API Groq с заголовком `"User-Agent": "TripPilot/1.0"`, фильтрует только активные текстовые чат-модели (исключая `whisper`, `tts`, `guard`, `vision`, `embedding`, `playai`, `orpheus`) и сортирует их по приоритету качества (`llama-3.3-70b`, `qwen`, `deepseek`, `gemma2`, `llama-3.1`, затем остальные живые модели).
 - [`ask_ai_navigator_with_meta`](../backend/app/services/gemini_agent.py#L327-L441) и [`ask_ai_navigator`](../backend/app/services/gemini_agent.py#L444-L457) — для ключей `AQ....` пробуют по очереди `genai.Client(vertexai=True, api_key=api_key)` (Vertex AI Express Mode), прямой REST-запрос к Vertex AI и стандартный клиент `genai.Client(api_key=api_key)` (с авто-повтором без `google_search`), а затем переключаются на обнаруженные живые модели Groq (с авто-повтором без `response_format` при `400 Bad Request`).
@@ -100,11 +102,13 @@
   - [`useThemeAndDirection.ts`](../frontend/src/hooks/useThemeAndDirection.ts)
   - [`useGeoTracker.ts`](../frontend/src/hooks/useGeoTracker.ts)
   - [`useSpeechGuide.ts`](../frontend/src/hooks/useSpeechGuide.ts)
+  - [`useAiTasks.ts`](../frontend/src/hooks/useAiTasks.ts) (глобальный фоновый менеджер ИИ-задач с пошаговым секундомером `formatAiProgressStage` и очередью Toast-уведомлений)
 - **Модульные компоненты (`components/`):**
-  - [`HeaderBar.tsx`](../frontend/src/components/HeaderBar.tsx)
+  - [`HeaderBar.tsx`](../frontend/src/components/HeaderBar.tsx) (включает глобальный индикатор фоновой генерации ИИ `⏳ ИИ готовит ответ...`)
+  - [`AiToastBanner.tsx`](../frontend/src/components/AiToastBanner.tsx) (всплывающие уведомления с `popover="manual"` и кнопкой `[Открыть и прочитать]`)
   - [`MapView.tsx`](../frontend/src/components/MapView.tsx) + [`MapToolbar.tsx`](../frontend/src/components/MapToolbar.tsx) + [`MapViewportController.tsx`](../frontend/src/components/MapViewportController.tsx) (авто-зум `fitBounds` по точкам дня, `flyTo` при выборе карточки, кликабельные сегменты `legs` `A -> B` и видимый маркер `previewPin`)
   - [`DayTimelineSheet.tsx`](../frontend/src/components/DayTimelineSheet.tsx) + [`DayStopCard.tsx`](../frontend/src/components/DayStopCard.tsx) + [`ConflictDecisionCard.tsx`](../frontend/src/components/ConflictDecisionCard.tsx) (двусторонняя синхронизация «Список ↔ Карта», `scrollIntoView`, кнопка `📖 Гид / Детали` и выбор участка переезда `🚗 +X мин`)
   - [`PlaceCardModal.tsx`](../frontend/src/components/PlaceCardModal.tsx) + [`PlaceGuideTab.tsx`](../frontend/src/components/PlaceGuideTab.tsx) + [`PlaceReviewsTab.tsx`](../frontend/src/components/PlaceReviewsTab.tsx) + [`PlaceExpensesTab.tsx`](../frontend/src/components/PlaceExpensesTab.tsx)
   - [`UnplannedStopsBar.tsx`](../frontend/src/components/UnplannedStopsBar.tsx) (с клиентской дедупликацией в радиусе 350 м)
-  - [`GeminiChatDrawer.tsx`](../frontend/src/components/GeminiChatDrawer.tsx)
+  - [`GeminiChatDrawer.tsx`](../frontend/src/components/GeminiChatDrawer.tsx) + [`ChatArchivePanel.tsx`](../frontend/src/components/ChatArchivePanel.tsx) (переключатель `🌐 Искать в интернете`, поиск по архиву бесед и кнопка `📌 Сохранить ответ в заметки места`)
   - [`StatsExportModal.tsx`](../frontend/src/components/StatsExportModal.tsx)

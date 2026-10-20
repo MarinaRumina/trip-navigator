@@ -104,7 +104,7 @@ export const PlaceExpensesTab: React.FC<PlaceExpensesTabProps> = ({
           />
           <button
             type="submit"
-            className="bg-accent text-foreground px-4 py-1.5 rounded-lg font-semibold"
+            className="bg-accent text-primary-foreground px-4 py-1.5 rounded-lg font-semibold"
           >
             + Добавить расход
           </button>

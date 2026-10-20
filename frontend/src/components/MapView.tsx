@@ -307,7 +307,7 @@ export const MapView: React.FC<MapViewProps> = ({
                 );
                 setPreviewPin(null);
               }}
-              className="flex items-center gap-1 bg-accent text-foreground rounded-lg px-2.5 py-1 font-semibold"
+              className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold"
             >
               <span>{t.driveHereNow}</span>
             </button>

@@ -275,6 +275,7 @@ class ChatMessage(Base):
         user_name (str): Имя участника (или `Gemini` для ответов ассистента).
         role (str): Роль отправителя (`user` или `assistant`).
         content (str): Текст сообщения (Markdown).
+        model_used (str | None): Имя ИИ-модели, сгенерировавшей ответ.
         timestamp (datetime): Время отправки сообщения.
     """
 
@@ -284,4 +285,5 @@ class ChatMessage(Base):
     user_name = Column(String, nullable=False, default="Марина")
     role = Column(String, nullable=False, default="user")
     content = Column(Text, nullable=False)
+    model_used = Column(String, nullable=True)
     timestamp = Column(DateTime, nullable=False, default=utc_now)

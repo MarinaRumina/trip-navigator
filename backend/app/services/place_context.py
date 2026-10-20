@@ -14,9 +14,12 @@ from sqlalchemy.orm import Session
 from app.config import NOMINATIM_BASE_URL
 from app.models import Place
 
+# Кэш результатов обратного геокодирования Nominatim в памяти процесса по (round(lat, 3), round(lng, 3))
+_NOMINATIM_CACHE: dict[tuple[float, float], str] = {}
+
 
 async def fetch_nominatim_verified_address(lat: float, lng: float) -> str:
-    """Выполняет обратное геокодирование координат через OpenStreetMap Nominatim.
+    """Выполняет обратное геокодирование координат через OpenStreetMap Nominatim с in-memory кэшированием.
 
     Args:
         lat (float): Широта точки маршрута.
@@ -26,6 +29,10 @@ async def fetch_nominatim_verified_address(lat: float, lng: float) -> str:
         str: Проверенный фактический адрес (город, улица, регион и `display_name`)
         или строка с координатами при недоступности сети.
     """
+    cache_key = (round(float(lat), 3), round(float(lng), 3))
+    if cache_key in _NOMINATIM_CACHE:
+        return _NOMINATIM_CACHE[cache_key]
+
     url = (
         f"{NOMINATIM_BASE_URL.rstrip('/')}/reverse"
         f"?format=jsonv2&lat={lat}&lon={lng}&accept-language=ru,sk"
@@ -72,7 +79,9 @@ async def fetch_nominatim_verified_address(lat: float, lng: float) -> str:
                 parts.append(f"Полный адрес OSM: {display_name}")
 
             if parts:
-                return " | ".join(parts)
+                verified_str = " | ".join(parts)
+                _NOMINATIM_CACHE[cache_key] = verified_str
+                return verified_str
     except Exception:
         pass
 
@@ -157,11 +166,16 @@ async def build_place_guide_prompt(
         f"ФАКТИЧЕСКИЙ АДРЕС ПО КООРДИНАТАМ (OpenStreetMap): {verified_address}\n"
         f"КОНТЕКСТ В МАРШРУТЕ ДНЯ: Находится рядом с точкой '{prev_place_name}' -> '{next_place_name}'\n"
         f"ИСХОДНЫЕ ЗАМЕТКИ ИЗ КАРТЫ:\n{existing_md_notes}\n\n"
-        f"КРИТИЧЕСКИ ВАЖНО: Никогда не выдумывай другой город или адрес! "
-        f"Описывай место строго по указанному фактическому адресу ({verified_address}) и его роли в маршруте "
+        f"КРИТИЧЕСКИ ВАЖНО:\n"
+        f"1) Никогда не выдумывай другой город или адрес! Описывай место строго по указанному фактическому адресу ({verified_address}) и его роли в маршруте "
         f"(например, если в названии [МАШИНА] EDENcars рядом с аэропортом Братиславы — это пункт получения нашего прокатного авто "
-        f"в Братиславе в 03:00 ночи из Паспорта поездки context.md, дай практические советы по осмотру авто при приемке ночью, "
-        f"выезду с парковки и проверке виньетки eZnamka!). Если информации нет, запрещено придумывать истории или новые факты.\n\n"
+        f"в Братиславе в 03:00 ночи из Паспорта поездки context.md, дай практические советы по осмотру машины при приемке ночью, "
+        f"выезду с парковки и проверке виньетки eZnamka!). Если информации нет, запрещено придумывать истории или новые факты.\n"
+        f"2) ЗАПРЕЩЕНО упоминать имена участников в тексте ответа ('для Светланы', 'для Марины', 'для Вики', 'для Димы'). "
+        f"Пиши обезличенно и естественно: например, 'ровная прогулочная дорожка без ступенек и с лавочками для отдыха', "
+        f"'отличная точка и мягкий свет для эффектных кадров', 'место с приятной атмосферой'.\n"
+        f"3) ЗАПРЕЩЕНО называть марку и модель машины ('Hyundai Tucson'). Пиши просто 'машина' (или 'кроссовер' только там, "
+        f"где речь идет о грунтовых дорогах/крутых перевалах и реально важен клиренс).\n\n"
     )
 
     if mode == "append" and existing_md_text.strip():

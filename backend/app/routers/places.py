@@ -314,12 +314,12 @@ def save_place_guide(
     payload: PlaceGuideUpdateRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Сохраняет отредактированный вручную текст гида в `places/{slug}.md`.
+    """Сохраняет отредактированный вручную текст гида или дописывает заметку в `places/{slug}.md`.
 
     Args:
         trip_slug (str): Идентификатор поездки.
         place_id (int): ID точки маршрута.
-        payload (PlaceGuideUpdateRequest): Новый Markdown-текст и имя автора.
+        payload (PlaceGuideUpdateRequest): Новый Markdown-текст, имя автора и флаг `append`.
         db (Session): Сессия БД поездки.
 
     Returns:
@@ -330,12 +330,17 @@ def save_place_guide(
         raise HTTPException(status_code=404, detail="Точка не найдена")
 
     md_path = get_trip_dir(trip_slug) / "places" / f"{place.slug}.md"
-    md_path.write_text(payload.markdown_content, encoding="utf-8")
+    if payload.append:
+        existing = md_path.read_text(encoding="utf-8") if md_path.exists() else f"# {place.name}\n"
+        final_content = f"{existing.rstrip()}\n\n## 📌 Из беседы с ИИ-Штурманом\n\n{payload.markdown_content.strip()}\n"
+    else:
+        final_content = payload.markdown_content
+    md_path.write_text(final_content, encoding="utf-8")
     log_audit(db, payload.updated_by, "guide_edit", f"Обновлен гид «{place.name}»")
     return {
         "status": "ok",
         "slug": place.slug,
-        "markdown_content": payload.markdown_content,
+        "markdown_content": final_content,
     }
 
 

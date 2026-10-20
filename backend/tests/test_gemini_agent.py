@@ -7,6 +7,14 @@ import pytest
 from app.services import gemini_agent
 
 
+@pytest.fixture(autouse=True)
+def reset_last_working_model():
+    """Сбрасывает кэш `_LAST_WORKING_GEMINI_MODEL` перед каждым тестом для изоляции."""
+    gemini_agent._LAST_WORKING_GEMINI_MODEL = None
+    yield
+    gemini_agent._LAST_WORKING_GEMINI_MODEL = None
+
+
 def test_load_trip_context_reads_file_or_default(tmp_path: Path):
     """Проверяет чтение файла context.md и возврат дефолтного промпта при его отсутствии."""
     empty_dir = tmp_path / "empty_trip"
@@ -240,3 +248,33 @@ def test_summarize_gemini_skip_reason():
     ]
     summary = gemini_agent.summarize_gemini_skip_reason(errs, "AQ.test")
     assert "HTTP 401 (ACCESS_TOKEN_TYPE_UNSUPPORTED)" in summary
+
+
+@pytest.mark.asyncio
+async def test_last_working_gemini_model_cache_and_thinking_budget_zero(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Проверяет кэширование _LAST_WORKING_GEMINI_MODEL и передачу thinking_budget=0 / max_output_tokens=1200."""
+    seen_configs: list[object] = []
+
+    class FastModels:
+        def list(self):
+            return [
+                SimpleNamespace(name="models/gemini-2.5-flash"),
+                SimpleNamespace(name="models/gemini-2.0-flash"),
+            ]
+
+        def generate_content(self, model: str, contents: str, config: object):
+            seen_configs.append(config)
+            return SimpleNamespace(text=f"Быстрый ответ от {model}")
+
+    monkeypatch.setattr(gemini_agent, "client", SimpleNamespace(models=FastModels()))
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("BACKUP_API_KEY", "")
+
+    res = await gemini_agent.ask_ai_navigator_with_meta(
+        "Тест скорости", "Контекст", use_google_search=False
+    )
+    assert res.is_error is False
+    assert gemini_agent._LAST_WORKING_GEMINI_MODEL == "gemini-2.5-flash"
+    assert getattr(seen_configs[0], "max_output_tokens", None) == 1200

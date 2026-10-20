@@ -67,7 +67,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
           onClick={() => onSelectDay(null, false)}
           className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
             activeDay === null && !nearMeMode
-              ? "bg-accent text-foreground border-border"
+              ? "bg-accent text-primary-foreground border-border"
               : "bg-surface text-muted-foreground border-border"
           }`}
         >
@@ -81,7 +81,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             onClick={() => onSelectDay(day, false)}
             className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
               activeDay === day && !nearMeMode
-                ? "bg-accent text-foreground border-border"
+                ? "bg-accent text-primary-foreground border-border"
                 : "bg-surface text-foreground border-border"
             }`}
           >
@@ -94,10 +94,10 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
           onClick={() => onSelectDay(null, true)}
           className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
             nearMeMode
-              ? "bg-accent text-foreground border-border"
+              ? "bg-accent text-primary-foreground border-border"
               : "bg-surface text-primary border-border"
           }`}
-        >
+          >
           📍 {t.nearMe}
         </button>
       </div>
@@ -113,7 +113,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             onClick={onToggleDimPrimary}
             className={`flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-medium ${
               dimPrimaryRoute
-                ? "bg-accent text-foreground"
+                ? "bg-accent text-primary-foreground"
                 : "bg-card text-muted-foreground"
             }`}
           >
@@ -167,7 +167,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             onClick={onToggleFixingGps}
             className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border font-semibold ${
               fixingGpsMode
-                ? "bg-accent text-foreground"
+                ? "bg-accent text-primary-foreground"
                 : "bg-card text-primary"
             }`}
           >

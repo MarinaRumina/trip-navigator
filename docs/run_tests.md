@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 26 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 29 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 11 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -64,7 +64,8 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 14. [`test_aq_key_vertexai_express_mode`](../backend/tests/test_gemini_agent.py#L75-L103) — проверяет инициализацию `genai.Client(vertexai=True, api_key=...)` для ключей с префиксом `AQ.`.
 15. [`test_ask_ai_navigator_reports_all_errors_from_gemini_and_backup`](../backend/tests/test_gemini_agent.py#L107-L152) — проверяет вывод полного списка `errors_log` (и по моделям Gemini, и по моделям Groq Backup), если все попытки завершились неудачей.
 16. [`test_groq_live_model_discovery_and_400_json_retry`](../backend/tests/test_gemini_agent.py#L156-L234) — проверяет авто-обнаружение живых моделей Groq через `GET /models` (фильтрацию `whisper`/`guard`, приоритетную сортировку `qwen/qwen3.8-27b`) и авто-повтор без `response_format` при `400 Bad Request`.
-17. [`test_summarize_gemini_skip_reason`](../backend/tests/test_gemini_agent.py#L237-L243) — проверяет извлечение точного HTTP-кода и причины отказа Google API (`ACCESS_TOKEN_TYPE_UNSUPPORTED`) для диагностического бейджа `model_used`.
+17. [`test_summarize_gemini_skip_reason`](../backend/tests/test_gemini_agent.py#L244-L250) — проверяет извлечение точного HTTP-кода и причины отказа Google API (`ACCESS_TOKEN_TYPE_UNSUPPORTED`) для диагностического бейджа `model_used`.
+18. [`test_last_working_gemini_model_cache_and_thinking_budget_zero`](../backend/tests/test_gemini_agent.py#L254-L280) — проверяет кэширование рабочей модели Gemini в `_LAST_WORKING_GEMINI_MODEL` и установку `thinking_budget=0` / `max_output_tokens=1200`.
 
 ### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (4 теста)
 16. [`test_time_parsing_helpers`](../backend/tests/test_routing.py#L27-L31) — проверяет перевод времени `HH:MM` в минуты от полуночи и обратно.

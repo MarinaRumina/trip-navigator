@@ -136,10 +136,11 @@ class PlaceGuideResponse(BaseModel):
 
 
 class PlaceGuideUpdateRequest(BaseModel):
-    """Запрос на сохранение Markdown-гида точки (`places/{slug}.md`)."""
+    """Запрос на сохранение или дополнение Markdown-гида точки (`places/{slug}.md`)."""
 
     markdown_content: str
     updated_by: str = "Марина"
+    append: bool = False
 
 
 class CalculateRouteRequest(BaseModel):
@@ -261,7 +262,7 @@ class AiChatRequest(BaseModel):
     current_lat: Optional[float] = None
     current_lng: Optional[float] = None
     active_day: Optional[int] = None
-    use_google_search: bool = True
+    use_google_search: bool = False
 
 
 class AiChatResponse(BaseModel):

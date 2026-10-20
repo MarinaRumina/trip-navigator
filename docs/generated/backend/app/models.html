@@ -367,6 +367,9 @@
                                 <a class="variable" href="#ChatMessage.content">content</a>
                         </li>
                         <li>
+                                <a class="variable" href="#ChatMessage.model_used">model_used</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#ChatMessage.timestamp">timestamp</a>
                         </li>
                 </ul>
@@ -677,16 +680,18 @@
 </span><span id="L-275"><a href="#L-275"><span class="linenos">275</span></a><span class="sd">        user_name (str): Имя участника (или `Gemini` для ответов ассистента).</span>
 </span><span id="L-276"><a href="#L-276"><span class="linenos">276</span></a><span class="sd">        role (str): Роль отправителя (`user` или `assistant`).</span>
 </span><span id="L-277"><a href="#L-277"><span class="linenos">277</span></a><span class="sd">        content (str): Текст сообщения (Markdown).</span>
-</span><span id="L-278"><a href="#L-278"><span class="linenos">278</span></a><span class="sd">        timestamp (datetime): Время отправки сообщения.</span>
-</span><span id="L-279"><a href="#L-279"><span class="linenos">279</span></a><span class="sd">    """</span>
-</span><span id="L-280"><a href="#L-280"><span class="linenos">280</span></a>
-</span><span id="L-281"><a href="#L-281"><span class="linenos">281</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"chat_messages"</span>
-</span><span id="L-282"><a href="#L-282"><span class="linenos">282</span></a>
-</span><span id="L-283"><a href="#L-283"><span class="linenos">283</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="L-284"><a href="#L-284"><span class="linenos">284</span></a>    <span class="n">user_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"Марина"</span><span class="p">)</span>
-</span><span id="L-285"><a href="#L-285"><span class="linenos">285</span></a>    <span class="n">role</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
-</span><span id="L-286"><a href="#L-286"><span class="linenos">286</span></a>    <span class="n">content</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</span><span id="L-287"><a href="#L-287"><span class="linenos">287</span></a>    <span class="n">timestamp</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span><span id="L-278"><a href="#L-278"><span class="linenos">278</span></a><span class="sd">        model_used (str | None): Имя ИИ-модели, сгенерировавшей ответ.</span>
+</span><span id="L-279"><a href="#L-279"><span class="linenos">279</span></a><span class="sd">        timestamp (datetime): Время отправки сообщения.</span>
+</span><span id="L-280"><a href="#L-280"><span class="linenos">280</span></a><span class="sd">    """</span>
+</span><span id="L-281"><a href="#L-281"><span class="linenos">281</span></a>
+</span><span id="L-282"><a href="#L-282"><span class="linenos">282</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"chat_messages"</span>
+</span><span id="L-283"><a href="#L-283"><span class="linenos">283</span></a>
+</span><span id="L-284"><a href="#L-284"><span class="linenos">284</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-285"><a href="#L-285"><span class="linenos">285</span></a>    <span class="n">user_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"Марина"</span><span class="p">)</span>
+</span><span id="L-286"><a href="#L-286"><span class="linenos">286</span></a>    <span class="n">role</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
+</span><span id="L-287"><a href="#L-287"><span class="linenos">287</span></a>    <span class="n">content</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="L-288"><a href="#L-288"><span class="linenos">288</span></a>    <span class="n">model_used</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-289"><a href="#L-289"><span class="linenos">289</span></a>    <span class="n">timestamp</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -2371,16 +2376,18 @@ for example, any mapped columns or relationships.</p>
 </span><span id="ChatMessage-276"><a href="#ChatMessage-276"><span class="linenos">276</span></a><span class="sd">        user_name (str): Имя участника (или `Gemini` для ответов ассистента).</span>
 </span><span id="ChatMessage-277"><a href="#ChatMessage-277"><span class="linenos">277</span></a><span class="sd">        role (str): Роль отправителя (`user` или `assistant`).</span>
 </span><span id="ChatMessage-278"><a href="#ChatMessage-278"><span class="linenos">278</span></a><span class="sd">        content (str): Текст сообщения (Markdown).</span>
-</span><span id="ChatMessage-279"><a href="#ChatMessage-279"><span class="linenos">279</span></a><span class="sd">        timestamp (datetime): Время отправки сообщения.</span>
-</span><span id="ChatMessage-280"><a href="#ChatMessage-280"><span class="linenos">280</span></a><span class="sd">    """</span>
-</span><span id="ChatMessage-281"><a href="#ChatMessage-281"><span class="linenos">281</span></a>
-</span><span id="ChatMessage-282"><a href="#ChatMessage-282"><span class="linenos">282</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"chat_messages"</span>
-</span><span id="ChatMessage-283"><a href="#ChatMessage-283"><span class="linenos">283</span></a>
-</span><span id="ChatMessage-284"><a href="#ChatMessage-284"><span class="linenos">284</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="ChatMessage-285"><a href="#ChatMessage-285"><span class="linenos">285</span></a>    <span class="n">user_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"Марина"</span><span class="p">)</span>
-</span><span id="ChatMessage-286"><a href="#ChatMessage-286"><span class="linenos">286</span></a>    <span class="n">role</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
-</span><span id="ChatMessage-287"><a href="#ChatMessage-287"><span class="linenos">287</span></a>    <span class="n">content</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</span><span id="ChatMessage-288"><a href="#ChatMessage-288"><span class="linenos">288</span></a>    <span class="n">timestamp</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span><span id="ChatMessage-279"><a href="#ChatMessage-279"><span class="linenos">279</span></a><span class="sd">        model_used (str | None): Имя ИИ-модели, сгенерировавшей ответ.</span>
+</span><span id="ChatMessage-280"><a href="#ChatMessage-280"><span class="linenos">280</span></a><span class="sd">        timestamp (datetime): Время отправки сообщения.</span>
+</span><span id="ChatMessage-281"><a href="#ChatMessage-281"><span class="linenos">281</span></a><span class="sd">    """</span>
+</span><span id="ChatMessage-282"><a href="#ChatMessage-282"><span class="linenos">282</span></a>
+</span><span id="ChatMessage-283"><a href="#ChatMessage-283"><span class="linenos">283</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"chat_messages"</span>
+</span><span id="ChatMessage-284"><a href="#ChatMessage-284"><span class="linenos">284</span></a>
+</span><span id="ChatMessage-285"><a href="#ChatMessage-285"><span class="linenos">285</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="ChatMessage-286"><a href="#ChatMessage-286"><span class="linenos">286</span></a>    <span class="n">user_name</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"Марина"</span><span class="p">)</span>
+</span><span id="ChatMessage-287"><a href="#ChatMessage-287"><span class="linenos">287</span></a>    <span class="n">role</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
+</span><span id="ChatMessage-288"><a href="#ChatMessage-288"><span class="linenos">288</span></a>    <span class="n">content</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="ChatMessage-289"><a href="#ChatMessage-289"><span class="linenos">289</span></a>    <span class="n">model_used</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="ChatMessage-290"><a href="#ChatMessage-290"><span class="linenos">290</span></a>    <span class="n">timestamp</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -2391,6 +2398,7 @@ for example, any mapped columns or relationships.</p>
     user_name (str): Имя участника (или <code>Gemini</code> для ответов ассистента).
     role (str): Роль отправителя (<code>user</code> или <code>assistant</code>).
     content (str): Текст сообщения (Markdown).
+    model_used (str | None): Имя ИИ-модели, сгенерировавшей ответ.
     timestamp (datetime): Время отправки сообщения.</p>
 </div>
 
@@ -2466,6 +2474,17 @@ for example, any mapped columns or relationships.</p>
         
     </div>
     <a class="headerlink" href="#ChatMessage.content"></a>
+    
+    
+
+                            </div>
+                            <div id="ChatMessage.model_used" class="classattr">
+                                <div class="attr variable">
+            <span class="name">model_used</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ChatMessage.model_used"></a>
     
     
 

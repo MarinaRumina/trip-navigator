@@ -39,6 +39,9 @@
   --color-accent-light: #2563eb;
   --color-accent-dark: #3b82f6;
 
+  --primary-foreground: #ffffff;
+  --accent-foreground: #ffffff;
+
   /* Значения по умолчанию (Light) */
   --bg-background: var(--bg-background-light);
   --bg-card: var(--bg-card-light);

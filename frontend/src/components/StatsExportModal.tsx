@@ -179,7 +179,7 @@ export const StatsExportModal: React.FC<StatsExportModalProps> = ({
                       "application/json;charset=utf-8"
                     )
                   }
-                  className="flex items-center gap-1.5 bg-accent text-foreground rounded-xl px-3 py-2 font-semibold"
+                  className="flex items-center gap-1.5 bg-accent text-primary-foreground rounded-xl px-3 py-2 font-semibold"
                 >
                   <FileJson className="w-4 h-4" />
                   <Download className="w-3.5 h-3.5" />

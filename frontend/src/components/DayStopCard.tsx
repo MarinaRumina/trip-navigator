@@ -143,7 +143,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
                   title="Взаимоисключающий вариант: нажмите, чтобы переключить маршрут на эту альтернативу"
                   className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold border transition-colors ${
                     place.is_active_in_route
-                      ? "bg-accent text-foreground border-primary"
+                      ? "bg-accent text-primary-foreground border-primary"
                       : "bg-surface hover:bg-muted text-primary border-border"
                   }`}
                 >
@@ -226,7 +226,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
                   }
                   className={`rounded-md px-1.5 py-0.5 font-semibold border transition-colors ${
                     isLegSelected
-                      ? "bg-accent text-foreground border-primary"
+                      ? "bg-accent text-primary-foreground border-primary"
                       : "bg-surface hover:bg-muted text-primary border-border"
                   }`}
                 >

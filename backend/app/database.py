@@ -9,7 +9,7 @@
 
 import json
 from typing import Generator
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,6 +44,15 @@ def _configure_sqlite_pragma(dbapi_connection, _connection_record) -> None:
     cursor.close()
 
 
+def _ensure_schema_migrations(engine: Engine) -> None:
+    """Гарантирует наличие новых колонок (например, `model_used` в `chat_messages`) в существующих БД."""
+    with engine.begin() as conn:
+        rows = conn.execute(text("PRAGMA table_info(chat_messages);")).fetchall()
+        col_names = {str(r[1]) for r in rows}
+        if rows and "model_used" not in col_names:
+            conn.execute(text("ALTER TABLE chat_messages ADD COLUMN model_used VARCHAR;"))
+
+
 def get_engine_for_trip(trip_slug: str) -> Engine:
     """Возвращает или создает SQLAlchemy Engine для указанной поездки в режиме WAL.
 
@@ -64,6 +73,7 @@ def get_engine_for_trip(trip_slug: str) -> Engine:
         )
         event.listen(engine, "connect", _configure_sqlite_pragma)
         Base.metadata.create_all(bind=engine)
+        _ensure_schema_migrations(engine)
         _ENGINE_CACHE[cache_key] = engine
         _seed_initial_data(engine, sanitize_trip_slug(trip_slug))
 

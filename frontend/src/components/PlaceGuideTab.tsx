@@ -17,6 +17,7 @@ export interface PlaceGuideTabProps {
   onToggleEditMd: () => void;
   onSaveManualMd: () => Promise<void>;
   loadingAi: boolean;
+  aiProgressText?: string | null;
   onGenerateAi: (mode: "generate" | "append") => Promise<void>;
   modelUsed?: string | null;
   aiError?: string | null;
@@ -38,6 +39,7 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
   onToggleEditMd,
   onSaveManualMd,
   loadingAi,
+  aiProgressText,
   onGenerateAi,
   modelUsed,
   aiError,
@@ -53,10 +55,14 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
             type="button"
             disabled={loadingAi}
             onClick={() => onGenerateAi("generate")}
-            className="flex items-center gap-1 bg-accent text-foreground px-2.5 py-1.5 rounded-lg text-xs font-semibold"
+            className="flex items-center gap-1 bg-accent text-primary-foreground px-2.5 py-1.5 rounded-lg text-xs font-semibold"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>{loadingAi ? "Генерация..." : t.generateGeminiGuide}</span>
+            <span>
+              {loadingAi
+                ? aiProgressText || "🔍 Определяем локацию..."
+                : t.generateGeminiGuide}
+            </span>
           </button>
           <button
             type="button"
@@ -113,6 +119,19 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
         </div>
       </div>
 
+      {loadingAi && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-surface border border-primary rounded-lg px-3 py-2 text-xs font-semibold text-primary flex items-center justify-between gap-2 animate-pulse"
+        >
+          <span>{aiProgressText || "🔍 Определяем локацию... (0 с)"}</span>
+          <span className="text-[11px] text-muted-foreground font-normal">
+            Можно закрыть окно — уведомление придет по готовности
+          </span>
+        </div>
+      )}
+
       {showModelBadge && (
         <div className="bg-surface border border-border rounded-lg px-3 py-1.5 text-xs font-medium text-primary flex items-center gap-1.5">
           <span>🤖 Ответ от модели (Local Dev): {modelUsed}</span>
@@ -139,7 +158,7 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
           <button
             type="button"
             onClick={onSaveManualMd}
-            className="bg-accent text-foreground px-4 py-1.5 rounded-lg text-xs font-semibold"
+            className="bg-accent text-primary-foreground px-4 py-1.5 rounded-lg text-xs font-semibold"
           >
             Сохранить .md файл
           </button>

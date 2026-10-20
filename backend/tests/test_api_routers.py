@@ -125,7 +125,21 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
         assert p_resp.status_code == 200
         assert "ACCESS_TOKEN_TYPE_UNSUPPORTED" in p_resp.json()["model_used"]
         assert any("ФАКТИЧЕСКИЙ АДРЕС ПО КООРДИНАТАМ (OpenStreetMap): Город/нас. пункт: Братислава" in pr for pr in captured_prompts)
+        assert any("ЗАПРЕЩЕНО упоминать имена участников" in pr for pr in captured_prompts)
         place_id = p_resp.json()["id"]
+
+        # Проверяем дописывание заметки из чата ИИ в places/{slug}.md (append=True)
+        append_resp = await client.put(
+            f"/api/trips/slovakia-2026/places/{place_id}/guide",
+            json={
+                "markdown_content": "Совет из чата: парковка у южных ворот бесплатная.",
+                "updated_by": "Марина",
+                "append": True,
+            },
+        )
+        assert append_resp.status_code == 200
+        assert "Из беседы с ИИ-Штурманом" in append_resp.json()["markdown_content"]
+        assert "Легенда о замке от Gemini" in append_resp.json()["markdown_content"]
 
         guide_resp = await client.get(
             f"/api/trips/slovakia-2026/places/{place_id}/guide"
@@ -237,3 +251,19 @@ async def test_expenses_parking_gps_and_ai_chat(monkeypatch: pytest.MonkeyPatch)
         assert chat_resp.status_code == 200
         assert "колыбу" in chat_resp.json()["reply"]
         assert chat_resp.json()["model_used"] == "groq: qwen/qwen3.8-27b"
+        msg_id = chat_resp.json()["message"]["id"]
+
+        # Поиск по архиву чата через параметр q
+        hist_resp = await client.get("/api/trips/slovakia-2026/chat?q=колыбу")
+        assert hist_resp.status_code == 200
+        assert len(hist_resp.json()) == 1
+        assert hist_resp.json()[0]["model_used"] == "groq: qwen/qwen3.8-27b"
+
+        # Удаление одного сообщения и очистка чата
+        del_one = await client.delete(f"/api/trips/slovakia-2026/chat/{msg_id}")
+        assert del_one.status_code == 200
+        assert del_one.json()["status"] == "deleted"
+
+        clear_resp = await client.delete("/api/trips/slovakia-2026/chat")
+        assert clear_resp.status_code == 200
+        assert clear_resp.json()["status"] == "cleared"

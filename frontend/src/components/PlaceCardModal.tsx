@@ -16,6 +16,10 @@ import {
   updatePlace,
   uploadPlacePhoto,
 } from "../api";
+import {
+  PlaceAiResult,
+  formatAiProgressStage,
+} from "../hooks/useAiTasks";
 import { useSpeechGuide } from "../hooks/useSpeechGuide";
 import { TranslationDictionary } from "../i18n/translations";
 import {
@@ -37,6 +41,13 @@ export interface PlaceCardModalProps {
   onClose: () => void;
   onPlaceUpdated: (updated: Place) => void;
   onExpenseAdded: () => void;
+  isGlobalAiLoading?: boolean;
+  globalAiProgressText?: string | null;
+  globalAiResult?: PlaceAiResult | null;
+  onStartBackgroundAiGuide?: (
+    place: Place,
+    mode: "generate" | "append"
+  ) => Promise<PlaceAiResult | null>;
   t: TranslationDictionary;
 }
 
@@ -53,12 +64,17 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
   onClose,
   onPlaceUpdated,
   onExpenseAdded,
+  isGlobalAiLoading = false,
+  globalAiProgressText = null,
+  globalAiResult = null,
+  onStartBackgroundAiGuide,
   t,
 }) => {
   const [activeTab, setActiveTab] = useState<"guide" | "reviews" | "expenses">("guide");
   const [markdown, setMarkdown] = useState("");
   const [isEditingMd, setIsEditingMd] = useState(false);
   const [loadingAi, setLoadingAi] = useState(false);
+  const [localElapsedSec, setLocalElapsedSec] = useState(0);
   const [aiModelUsed, setAiModelUsed] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
@@ -103,13 +119,48 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
       .catch(() => setPlaceExpenses([]));
   }, [tripSlug, place]);
 
+  useEffect(() => {
+    if (!globalAiResult) return;
+    if (globalAiResult.markdownContent) {
+      setMarkdown(globalAiResult.markdownContent);
+    }
+    if (globalAiResult.modelUsed) {
+      setAiModelUsed(globalAiResult.modelUsed);
+    }
+    if (globalAiResult.error) {
+      setAiError(globalAiResult.error);
+    }
+  }, [globalAiResult]);
+
+  useEffect(() => {
+    if (!loadingAi) {
+      setLocalElapsedSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setLocalElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [loadingAi]);
+
   if (!place) return null;
 
   const navLinks = buildNavigationLinks(place.lat, place.lng);
+  const effectiveLoadingAi = loadingAi || isGlobalAiLoading;
+  const effectiveProgressText =
+    globalAiProgressText ||
+    (effectiveLoadingAi ? formatAiProgressStage(localElapsedSec) : null);
 
   const handleAiGuide = async (mode: "generate" | "append") => {
-    setLoadingAi(true);
     setAiError(null);
+    if (onStartBackgroundAiGuide) {
+      const res = await onStartBackgroundAiGuide(place, mode);
+      if (res?.markdownContent) setMarkdown(res.markdownContent);
+      if (res?.modelUsed) setAiModelUsed(res.modelUsed);
+      if (res?.error) setAiError(res.error);
+      return;
+    }
+    setLoadingAi(true);
     try {
       const res = await generateAiPlaceGuide(tripSlug, place.id, mode, activeUser);
       setMarkdown(res.markdown_content);
@@ -253,7 +304,8 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
               isEditingMd={isEditingMd}
               onToggleEditMd={() => setIsEditingMd((v) => !v)}
               onSaveManualMd={handleSaveManualMd}
-              loadingAi={loadingAi}
+              loadingAi={effectiveLoadingAi}
+              aiProgressText={effectiveProgressText}
               onGenerateAi={handleAiGuide}
               modelUsed={aiModelUsed}
               aiError={aiError}

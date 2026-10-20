@@ -342,6 +342,9 @@
                         <li>
                                 <a class="variable" href="#PlaceGuideUpdateRequest.updated_by">updated_by</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#PlaceGuideUpdateRequest.append">append</a>
+                        </li>
                 </ul>
 
             </li>
@@ -797,140 +800,141 @@ GPS-трекинга, мультивалютных расходов и чата 
 </span><span id="L-136"><a href="#L-136"><span class="linenos">136</span></a>
 </span><span id="L-137"><a href="#L-137"><span class="linenos">137</span></a>
 </span><span id="L-138"><a href="#L-138"><span class="linenos">138</span></a><span class="k">class</span><span class="w"> </span><span class="nc">PlaceGuideUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-139"><a href="#L-139"><span class="linenos">139</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение Markdown-гида точки (`places/{slug}.md`)."""</span>
+</span><span id="L-139"><a href="#L-139"><span class="linenos">139</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение или дополнение Markdown-гида точки (`places/{slug}.md`)."""</span>
 </span><span id="L-140"><a href="#L-140"><span class="linenos">140</span></a>
 </span><span id="L-141"><a href="#L-141"><span class="linenos">141</span></a>    <span class="n">markdown_content</span><span class="p">:</span> <span class="nb">str</span>
 </span><span id="L-142"><a href="#L-142"><span class="linenos">142</span></a>    <span class="n">updated_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
-</span><span id="L-143"><a href="#L-143"><span class="linenos">143</span></a>
+</span><span id="L-143"><a href="#L-143"><span class="linenos">143</span></a>    <span class="n">append</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 </span><span id="L-144"><a href="#L-144"><span class="linenos">144</span></a>
-</span><span id="L-145"><a href="#L-145"><span class="linenos">145</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-146"><a href="#L-146"><span class="linenos">146</span></a><span class="w">    </span><span class="sd">"""Запрос на расчет маршрута дня и симуляцию What-If («Примерить в маршрут»)."""</span>
-</span><span id="L-147"><a href="#L-147"><span class="linenos">147</span></a>
-</span><span id="L-148"><a href="#L-148"><span class="linenos">148</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
-</span><span id="L-149"><a href="#L-149"><span class="linenos">149</span></a>    <span class="n">start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="s2">"09:00"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Время старта маршрута HH:MM"</span><span class="p">)</span>
-</span><span id="L-150"><a href="#L-150"><span class="linenos">150</span></a>    <span class="n">start_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-151"><a href="#L-151"><span class="linenos">151</span></a>    <span class="n">start_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-152"><a href="#L-152"><span class="linenos">152</span></a>    <span class="n">active_place_ids</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-153"><a href="#L-153"><span class="linenos">153</span></a>    <span class="n">preview_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="L-154"><a href="#L-154"><span class="linenos">154</span></a>        <span class="kc">None</span><span class="p">,</span>
-</span><span id="L-155"><a href="#L-155"><span class="linenos">155</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"ID опциональной точки для симуляции крюка (What-If)"</span><span class="p">,</span>
-</span><span id="L-156"><a href="#L-156"><span class="linenos">156</span></a>    <span class="p">)</span>
-</span><span id="L-157"><a href="#L-157"><span class="linenos">157</span></a>
+</span><span id="L-145"><a href="#L-145"><span class="linenos">145</span></a>
+</span><span id="L-146"><a href="#L-146"><span class="linenos">146</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-147"><a href="#L-147"><span class="linenos">147</span></a><span class="w">    </span><span class="sd">"""Запрос на расчет маршрута дня и симуляцию What-If («Примерить в маршрут»)."""</span>
+</span><span id="L-148"><a href="#L-148"><span class="linenos">148</span></a>
+</span><span id="L-149"><a href="#L-149"><span class="linenos">149</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
+</span><span id="L-150"><a href="#L-150"><span class="linenos">150</span></a>    <span class="n">start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="s2">"09:00"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Время старта маршрута HH:MM"</span><span class="p">)</span>
+</span><span id="L-151"><a href="#L-151"><span class="linenos">151</span></a>    <span class="n">start_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-152"><a href="#L-152"><span class="linenos">152</span></a>    <span class="n">start_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-153"><a href="#L-153"><span class="linenos">153</span></a>    <span class="n">active_place_ids</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-154"><a href="#L-154"><span class="linenos">154</span></a>    <span class="n">preview_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-155"><a href="#L-155"><span class="linenos">155</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-156"><a href="#L-156"><span class="linenos">156</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"ID опциональной точки для симуляции крюка (What-If)"</span><span class="p">,</span>
+</span><span id="L-157"><a href="#L-157"><span class="linenos">157</span></a>    <span class="p">)</span>
 </span><span id="L-158"><a href="#L-158"><span class="linenos">158</span></a>
-</span><span id="L-159"><a href="#L-159"><span class="linenos">159</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteStopETASchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-160"><a href="#L-160"><span class="linenos">160</span></a><span class="w">    </span><span class="sd">"""Расчетный тайминг конкретной остановки в цепочке маршрута дня."""</span>
-</span><span id="L-161"><a href="#L-161"><span class="linenos">161</span></a>
-</span><span id="L-162"><a href="#L-162"><span class="linenos">162</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-163"><a href="#L-163"><span class="linenos">163</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-164"><a href="#L-164"><span class="linenos">164</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-165"><a href="#L-165"><span class="linenos">165</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-166"><a href="#L-166"><span class="linenos">166</span></a>    <span class="n">eta</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-167"><a href="#L-167"><span class="linenos">167</span></a>    <span class="n">etd</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-168"><a href="#L-168"><span class="linenos">168</span></a>    <span class="n">planned_duration_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-169"><a href="#L-169"><span class="linenos">169</span></a>    <span class="n">effective_duration_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
-</span><span id="L-170"><a href="#L-170"><span class="linenos">170</span></a>    <span class="n">drive_from_prev_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-171"><a href="#L-171"><span class="linenos">171</span></a>    <span class="n">distance_from_prev_km</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-172"><a href="#L-172"><span class="linenos">172</span></a>    <span class="n">prev_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-173"><a href="#L-173"><span class="linenos">173</span></a>    <span class="n">prev_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-174"><a href="#L-174"><span class="linenos">174</span></a>    <span class="n">leg_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="L-175"><a href="#L-175"><span class="linenos">175</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-176"><a href="#L-176"><span class="linenos">176</span></a>    <span class="n">close_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-</span><span id="L-177"><a href="#L-177"><span class="linenos">177</span></a>    <span class="n">requires_daylight</span><span class="p">:</span> <span class="nb">bool</span>
-</span><span id="L-178"><a href="#L-178"><span class="linenos">178</span></a>    <span class="n">has_conflict</span><span class="p">:</span> <span class="nb">bool</span>
-</span><span id="L-179"><a href="#L-179"><span class="linenos">179</span></a>    <span class="n">conflict_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-180"><a href="#L-180"><span class="linenos">180</span></a>    <span class="n">conflict_reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-181"><a href="#L-181"><span class="linenos">181</span></a>    <span class="n">recommended_postpone_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-182"><a href="#L-182"><span class="linenos">182</span></a>    <span class="n">recommended_postpone_detour_km</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-183"><a href="#L-183"><span class="linenos">183</span></a>
+</span><span id="L-159"><a href="#L-159"><span class="linenos">159</span></a>
+</span><span id="L-160"><a href="#L-160"><span class="linenos">160</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteStopETASchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-161"><a href="#L-161"><span class="linenos">161</span></a><span class="w">    </span><span class="sd">"""Расчетный тайминг конкретной остановки в цепочке маршрута дня."""</span>
+</span><span id="L-162"><a href="#L-162"><span class="linenos">162</span></a>
+</span><span id="L-163"><a href="#L-163"><span class="linenos">163</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-164"><a href="#L-164"><span class="linenos">164</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-165"><a href="#L-165"><span class="linenos">165</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-166"><a href="#L-166"><span class="linenos">166</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-167"><a href="#L-167"><span class="linenos">167</span></a>    <span class="n">eta</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-168"><a href="#L-168"><span class="linenos">168</span></a>    <span class="n">etd</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-169"><a href="#L-169"><span class="linenos">169</span></a>    <span class="n">planned_duration_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-170"><a href="#L-170"><span class="linenos">170</span></a>    <span class="n">effective_duration_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+</span><span id="L-171"><a href="#L-171"><span class="linenos">171</span></a>    <span class="n">drive_from_prev_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-172"><a href="#L-172"><span class="linenos">172</span></a>    <span class="n">distance_from_prev_km</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-173"><a href="#L-173"><span class="linenos">173</span></a>    <span class="n">prev_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-174"><a href="#L-174"><span class="linenos">174</span></a>    <span class="n">prev_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-175"><a href="#L-175"><span class="linenos">175</span></a>    <span class="n">leg_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="L-176"><a href="#L-176"><span class="linenos">176</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-177"><a href="#L-177"><span class="linenos">177</span></a>    <span class="n">close_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</span><span id="L-178"><a href="#L-178"><span class="linenos">178</span></a>    <span class="n">requires_daylight</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="L-179"><a href="#L-179"><span class="linenos">179</span></a>    <span class="n">has_conflict</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="L-180"><a href="#L-180"><span class="linenos">180</span></a>    <span class="n">conflict_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-181"><a href="#L-181"><span class="linenos">181</span></a>    <span class="n">conflict_reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-182"><a href="#L-182"><span class="linenos">182</span></a>    <span class="n">recommended_postpone_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-183"><a href="#L-183"><span class="linenos">183</span></a>    <span class="n">recommended_postpone_detour_km</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="L-184"><a href="#L-184"><span class="linenos">184</span></a>
-</span><span id="L-185"><a href="#L-185"><span class="linenos">185</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-186"><a href="#L-186"><span class="linenos">186</span></a><span class="w">    </span><span class="sd">"""Результат расчета маршрута через OSRM и проверки конфликтов с закатом/закрытием."""</span>
-</span><span id="L-187"><a href="#L-187"><span class="linenos">187</span></a>
-</span><span id="L-188"><a href="#L-188"><span class="linenos">188</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-189"><a href="#L-189"><span class="linenos">189</span></a>    <span class="n">date_str</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-190"><a href="#L-190"><span class="linenos">190</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-191"><a href="#L-191"><span class="linenos">191</span></a>    <span class="n">total_drive_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-192"><a href="#L-192"><span class="linenos">192</span></a>    <span class="n">total_distance_km</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-193"><a href="#L-193"><span class="linenos">193</span></a>    <span class="n">detour_delta_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
-</span><span id="L-194"><a href="#L-194"><span class="linenos">194</span></a>    <span class="n">detour_delta_km</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
-</span><span id="L-195"><a href="#L-195"><span class="linenos">195</span></a>    <span class="n">geometry_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span>
-</span><span id="L-196"><a href="#L-196"><span class="linenos">196</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteStopETASchema</span><span class="p">]</span>
-</span><span id="L-197"><a href="#L-197"><span class="linenos">197</span></a>
+</span><span id="L-185"><a href="#L-185"><span class="linenos">185</span></a>
+</span><span id="L-186"><a href="#L-186"><span class="linenos">186</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-187"><a href="#L-187"><span class="linenos">187</span></a><span class="w">    </span><span class="sd">"""Результат расчета маршрута через OSRM и проверки конфликтов с закатом/закрытием."""</span>
+</span><span id="L-188"><a href="#L-188"><span class="linenos">188</span></a>
+</span><span id="L-189"><a href="#L-189"><span class="linenos">189</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-190"><a href="#L-190"><span class="linenos">190</span></a>    <span class="n">date_str</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-191"><a href="#L-191"><span class="linenos">191</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-192"><a href="#L-192"><span class="linenos">192</span></a>    <span class="n">total_drive_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-193"><a href="#L-193"><span class="linenos">193</span></a>    <span class="n">total_distance_km</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-194"><a href="#L-194"><span class="linenos">194</span></a>    <span class="n">detour_delta_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+</span><span id="L-195"><a href="#L-195"><span class="linenos">195</span></a>    <span class="n">detour_delta_km</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+</span><span id="L-196"><a href="#L-196"><span class="linenos">196</span></a>    <span class="n">geometry_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span>
+</span><span id="L-197"><a href="#L-197"><span class="linenos">197</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteStopETASchema</span><span class="p">]</span>
 </span><span id="L-198"><a href="#L-198"><span class="linenos">198</span></a>
-</span><span id="L-199"><a href="#L-199"><span class="linenos">199</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GpsPingRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-200"><a href="#L-200"><span class="linenos">200</span></a><span class="w">    </span><span class="sd">"""Пакет геопозиции от мобильного устройства участника или ручной коррекции."""</span>
-</span><span id="L-201"><a href="#L-201"><span class="linenos">201</span></a>
-</span><span id="L-202"><a href="#L-202"><span class="linenos">202</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
-</span><span id="L-203"><a href="#L-203"><span class="linenos">203</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-204"><a href="#L-204"><span class="linenos">204</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-205"><a href="#L-205"><span class="linenos">205</span></a>    <span class="n">accuracy_meters</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">15.0</span>
-</span><span id="L-206"><a href="#L-206"><span class="linenos">206</span></a>    <span class="n">is_manual_override</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="L-207"><a href="#L-207"><span class="linenos">207</span></a>    <span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-208"><a href="#L-208"><span class="linenos">208</span></a>
+</span><span id="L-199"><a href="#L-199"><span class="linenos">199</span></a>
+</span><span id="L-200"><a href="#L-200"><span class="linenos">200</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GpsPingRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-201"><a href="#L-201"><span class="linenos">201</span></a><span class="w">    </span><span class="sd">"""Пакет геопозиции от мобильного устройства участника или ручной коррекции."""</span>
+</span><span id="L-202"><a href="#L-202"><span class="linenos">202</span></a>
+</span><span id="L-203"><a href="#L-203"><span class="linenos">203</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span><span id="L-204"><a href="#L-204"><span class="linenos">204</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-205"><a href="#L-205"><span class="linenos">205</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-206"><a href="#L-206"><span class="linenos">206</span></a>    <span class="n">accuracy_meters</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">15.0</span>
+</span><span id="L-207"><a href="#L-207"><span class="linenos">207</span></a>    <span class="n">is_manual_override</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="L-208"><a href="#L-208"><span class="linenos">208</span></a>    <span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="L-209"><a href="#L-209"><span class="linenos">209</span></a>
-</span><span id="L-210"><a href="#L-210"><span class="linenos">210</span></a><span class="k">class</span><span class="w"> </span><span class="nc">UnconfirmedStopResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-211"><a href="#L-211"><span class="linenos">211</span></a><span class="w">    </span><span class="sd">"""Обнаруженная фоновая остановка (&gt;= 4 минут в радиусе 250 м)."""</span>
-</span><span id="L-212"><a href="#L-212"><span class="linenos">212</span></a>
-</span><span id="L-213"><a href="#L-213"><span class="linenos">213</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="L-214"><a href="#L-214"><span class="linenos">214</span></a>
-</span><span id="L-215"><a href="#L-215"><span class="linenos">215</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-216"><a href="#L-216"><span class="linenos">216</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-217"><a href="#L-217"><span class="linenos">217</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-218"><a href="#L-218"><span class="linenos">218</span></a>    <span class="n">started_at</span><span class="p">:</span> <span class="n">datetime</span>
-</span><span id="L-219"><a href="#L-219"><span class="linenos">219</span></a>    <span class="n">ended_at</span><span class="p">:</span> <span class="n">datetime</span>
-</span><span id="L-220"><a href="#L-220"><span class="linenos">220</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-221"><a href="#L-221"><span class="linenos">221</span></a>    <span class="n">suggested_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-</span><span id="L-222"><a href="#L-222"><span class="linenos">222</span></a>    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-223"><a href="#L-223"><span class="linenos">223</span></a>    <span class="n">detected_by_user</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-224"><a href="#L-224"><span class="linenos">224</span></a>
+</span><span id="L-210"><a href="#L-210"><span class="linenos">210</span></a>
+</span><span id="L-211"><a href="#L-211"><span class="linenos">211</span></a><span class="k">class</span><span class="w"> </span><span class="nc">UnconfirmedStopResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-212"><a href="#L-212"><span class="linenos">212</span></a><span class="w">    </span><span class="sd">"""Обнаруженная фоновая остановка (&gt;= 4 минут в радиусе 250 м)."""</span>
+</span><span id="L-213"><a href="#L-213"><span class="linenos">213</span></a>
+</span><span id="L-214"><a href="#L-214"><span class="linenos">214</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-215"><a href="#L-215"><span class="linenos">215</span></a>
+</span><span id="L-216"><a href="#L-216"><span class="linenos">216</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-217"><a href="#L-217"><span class="linenos">217</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-218"><a href="#L-218"><span class="linenos">218</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-219"><a href="#L-219"><span class="linenos">219</span></a>    <span class="n">started_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="L-220"><a href="#L-220"><span class="linenos">220</span></a>    <span class="n">ended_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="L-221"><a href="#L-221"><span class="linenos">221</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-222"><a href="#L-222"><span class="linenos">222</span></a>    <span class="n">suggested_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</span><span id="L-223"><a href="#L-223"><span class="linenos">223</span></a>    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-224"><a href="#L-224"><span class="linenos">224</span></a>    <span class="n">detected_by_user</span><span class="p">:</span> <span class="nb">str</span>
 </span><span id="L-225"><a href="#L-225"><span class="linenos">225</span></a>
-</span><span id="L-226"><a href="#L-226"><span class="linenos">226</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-227"><a href="#L-227"><span class="linenos">227</span></a><span class="w">    </span><span class="sd">"""Запрос на добавление расхода с мультивалютной конвертацией."""</span>
-</span><span id="L-228"><a href="#L-228"><span class="linenos">228</span></a>
-</span><span id="L-229"><a href="#L-229"><span class="linenos">229</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-230"><a href="#L-230"><span class="linenos">230</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
-</span><span id="L-231"><a href="#L-231"><span class="linenos">231</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-232"><a href="#L-232"><span class="linenos">232</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-233"><a href="#L-233"><span class="linenos">233</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="L-234"><a href="#L-234"><span class="linenos">234</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
-</span><span id="L-235"><a href="#L-235"><span class="linenos">235</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
-</span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a>
+</span><span id="L-226"><a href="#L-226"><span class="linenos">226</span></a>
+</span><span id="L-227"><a href="#L-227"><span class="linenos">227</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-228"><a href="#L-228"><span class="linenos">228</span></a><span class="w">    </span><span class="sd">"""Запрос на добавление расхода с мультивалютной конвертацией."""</span>
+</span><span id="L-229"><a href="#L-229"><span class="linenos">229</span></a>
+</span><span id="L-230"><a href="#L-230"><span class="linenos">230</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-231"><a href="#L-231"><span class="linenos">231</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+</span><span id="L-232"><a href="#L-232"><span class="linenos">232</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-233"><a href="#L-233"><span class="linenos">233</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-234"><a href="#L-234"><span class="linenos">234</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="L-235"><a href="#L-235"><span class="linenos">235</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
+</span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
 </span><span id="L-237"><a href="#L-237"><span class="linenos">237</span></a>
-</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a><span class="w">    </span><span class="sd">"""Ответ с сохраненным расходом в исходной и базовой валюте."""</span>
-</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a>
-</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a>
-</span><span id="L-243"><a href="#L-243"><span class="linenos">243</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-244"><a href="#L-244"><span class="linenos">244</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
-</span><span id="L-245"><a href="#L-245"><span class="linenos">245</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-246"><a href="#L-246"><span class="linenos">246</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-247"><a href="#L-247"><span class="linenos">247</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a>    <span class="n">amount_base</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>    <span class="n">exchange_rate_used</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
-</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a>
+</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a>
+</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a><span class="w">    </span><span class="sd">"""Ответ с сохраненным расходом в исходной и базовой валюте."""</span>
+</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>
+</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-243"><a href="#L-243"><span class="linenos">243</span></a>
+</span><span id="L-244"><a href="#L-244"><span class="linenos">244</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-245"><a href="#L-245"><span class="linenos">245</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+</span><span id="L-246"><a href="#L-246"><span class="linenos">246</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-247"><a href="#L-247"><span class="linenos">247</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>    <span class="n">amount_base</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a>    <span class="n">exchange_rate_used</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
 </span><span id="L-255"><a href="#L-255"><span class="linenos">255</span></a>
-</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-257"><a href="#L-257"><span class="linenos">257</span></a><span class="w">    </span><span class="sd">"""Запрос к ИИ-штурману Gemini с учетом контекста поездки и текущей геопозиции."""</span>
-</span><span id="L-258"><a href="#L-258"><span class="linenos">258</span></a>
-</span><span id="L-259"><a href="#L-259"><span class="linenos">259</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
-</span><span id="L-260"><a href="#L-260"><span class="linenos">260</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-261"><a href="#L-261"><span class="linenos">261</span></a>    <span class="n">current_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-262"><a href="#L-262"><span class="linenos">262</span></a>    <span class="n">current_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-263"><a href="#L-263"><span class="linenos">263</span></a>    <span class="n">active_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-264"><a href="#L-264"><span class="linenos">264</span></a>    <span class="n">use_google_search</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
-</span><span id="L-265"><a href="#L-265"><span class="linenos">265</span></a>
+</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a>
+</span><span id="L-257"><a href="#L-257"><span class="linenos">257</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-258"><a href="#L-258"><span class="linenos">258</span></a><span class="w">    </span><span class="sd">"""Запрос к ИИ-штурману Gemini с учетом контекста поездки и текущей геопозиции."""</span>
+</span><span id="L-259"><a href="#L-259"><span class="linenos">259</span></a>
+</span><span id="L-260"><a href="#L-260"><span class="linenos">260</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span><span id="L-261"><a href="#L-261"><span class="linenos">261</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-262"><a href="#L-262"><span class="linenos">262</span></a>    <span class="n">current_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-263"><a href="#L-263"><span class="linenos">263</span></a>    <span class="n">current_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-264"><a href="#L-264"><span class="linenos">264</span></a>    <span class="n">active_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-265"><a href="#L-265"><span class="linenos">265</span></a>    <span class="n">use_google_search</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 </span><span id="L-266"><a href="#L-266"><span class="linenos">266</span></a>
-</span><span id="L-267"><a href="#L-267"><span class="linenos">267</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-268"><a href="#L-268"><span class="linenos">268</span></a><span class="w">    </span><span class="sd">"""Ответ ИИ-штурмана в чате с метаданными сработавшей модели (`model_used`)."""</span>
-</span><span id="L-269"><a href="#L-269"><span class="linenos">269</span></a>
-</span><span id="L-270"><a href="#L-270"><span class="linenos">270</span></a>    <span class="n">reply</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a>    <span class="n">model_used</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+</span><span id="L-267"><a href="#L-267"><span class="linenos">267</span></a>
+</span><span id="L-268"><a href="#L-268"><span class="linenos">268</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-269"><a href="#L-269"><span class="linenos">269</span></a><span class="w">    </span><span class="sd">"""Ответ ИИ-штурмана в чате с метаданными сработавшей модели (`model_used`)."""</span>
+</span><span id="L-270"><a href="#L-270"><span class="linenos">270</span></a>
+</span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a>    <span class="n">reply</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a>    <span class="n">model_used</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-273"><a href="#L-273"><span class="linenos">273</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
 </span></pre></div>
 
 
@@ -2248,14 +2252,15 @@ GPS-трекинга, мультивалютных расходов и чата 
     </div>
     <a class="headerlink" href="#PlaceGuideUpdateRequest"></a>
             <div class="pdoc-code codehilite"><pre><span></span><span id="PlaceGuideUpdateRequest-139"><a href="#PlaceGuideUpdateRequest-139"><span class="linenos">139</span></a><span class="k">class</span><span class="w"> </span><span class="nc">PlaceGuideUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="PlaceGuideUpdateRequest-140"><a href="#PlaceGuideUpdateRequest-140"><span class="linenos">140</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение Markdown-гида точки (`places/{slug}.md`)."""</span>
+</span><span id="PlaceGuideUpdateRequest-140"><a href="#PlaceGuideUpdateRequest-140"><span class="linenos">140</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение или дополнение Markdown-гида точки (`places/{slug}.md`)."""</span>
 </span><span id="PlaceGuideUpdateRequest-141"><a href="#PlaceGuideUpdateRequest-141"><span class="linenos">141</span></a>
 </span><span id="PlaceGuideUpdateRequest-142"><a href="#PlaceGuideUpdateRequest-142"><span class="linenos">142</span></a>    <span class="n">markdown_content</span><span class="p">:</span> <span class="nb">str</span>
 </span><span id="PlaceGuideUpdateRequest-143"><a href="#PlaceGuideUpdateRequest-143"><span class="linenos">143</span></a>    <span class="n">updated_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span><span id="PlaceGuideUpdateRequest-144"><a href="#PlaceGuideUpdateRequest-144"><span class="linenos">144</span></a>    <span class="n">append</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 </span></pre></div>
 
 
-            <div class="docstring"><p>Запрос на сохранение Markdown-гида точки (<code>places/{slug}.md</code>).</p>
+            <div class="docstring"><p>Запрос на сохранение или дополнение Markdown-гида точки (<code>places/{slug}.md</code>).</p>
 </div>
 
 
@@ -2283,6 +2288,18 @@ GPS-трекинга, мультивалютных расходов и чата 
     
 
                             </div>
+                            <div id="PlaceGuideUpdateRequest.append" class="classattr">
+                                <div class="attr variable">
+            <span class="name">append</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PlaceGuideUpdateRequest.append"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="CalculateRouteRequest">
                             <input id="CalculateRouteRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
@@ -2295,18 +2312,18 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#CalculateRouteRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="CalculateRouteRequest-146"><a href="#CalculateRouteRequest-146"><span class="linenos">146</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="CalculateRouteRequest-147"><a href="#CalculateRouteRequest-147"><span class="linenos">147</span></a><span class="w">    </span><span class="sd">"""Запрос на расчет маршрута дня и симуляцию What-If («Примерить в маршрут»)."""</span>
-</span><span id="CalculateRouteRequest-148"><a href="#CalculateRouteRequest-148"><span class="linenos">148</span></a>
-</span><span id="CalculateRouteRequest-149"><a href="#CalculateRouteRequest-149"><span class="linenos">149</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
-</span><span id="CalculateRouteRequest-150"><a href="#CalculateRouteRequest-150"><span class="linenos">150</span></a>    <span class="n">start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="s2">"09:00"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Время старта маршрута HH:MM"</span><span class="p">)</span>
-</span><span id="CalculateRouteRequest-151"><a href="#CalculateRouteRequest-151"><span class="linenos">151</span></a>    <span class="n">start_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="CalculateRouteRequest-152"><a href="#CalculateRouteRequest-152"><span class="linenos">152</span></a>    <span class="n">start_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="CalculateRouteRequest-153"><a href="#CalculateRouteRequest-153"><span class="linenos">153</span></a>    <span class="n">active_place_ids</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="CalculateRouteRequest-154"><a href="#CalculateRouteRequest-154"><span class="linenos">154</span></a>    <span class="n">preview_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="CalculateRouteRequest-155"><a href="#CalculateRouteRequest-155"><span class="linenos">155</span></a>        <span class="kc">None</span><span class="p">,</span>
-</span><span id="CalculateRouteRequest-156"><a href="#CalculateRouteRequest-156"><span class="linenos">156</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"ID опциональной точки для симуляции крюка (What-If)"</span><span class="p">,</span>
-</span><span id="CalculateRouteRequest-157"><a href="#CalculateRouteRequest-157"><span class="linenos">157</span></a>    <span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="CalculateRouteRequest-147"><a href="#CalculateRouteRequest-147"><span class="linenos">147</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="CalculateRouteRequest-148"><a href="#CalculateRouteRequest-148"><span class="linenos">148</span></a><span class="w">    </span><span class="sd">"""Запрос на расчет маршрута дня и симуляцию What-If («Примерить в маршрут»)."""</span>
+</span><span id="CalculateRouteRequest-149"><a href="#CalculateRouteRequest-149"><span class="linenos">149</span></a>
+</span><span id="CalculateRouteRequest-150"><a href="#CalculateRouteRequest-150"><span class="linenos">150</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
+</span><span id="CalculateRouteRequest-151"><a href="#CalculateRouteRequest-151"><span class="linenos">151</span></a>    <span class="n">start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="s2">"09:00"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Время старта маршрута HH:MM"</span><span class="p">)</span>
+</span><span id="CalculateRouteRequest-152"><a href="#CalculateRouteRequest-152"><span class="linenos">152</span></a>    <span class="n">start_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="CalculateRouteRequest-153"><a href="#CalculateRouteRequest-153"><span class="linenos">153</span></a>    <span class="n">start_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="CalculateRouteRequest-154"><a href="#CalculateRouteRequest-154"><span class="linenos">154</span></a>    <span class="n">active_place_ids</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="CalculateRouteRequest-155"><a href="#CalculateRouteRequest-155"><span class="linenos">155</span></a>    <span class="n">preview_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="CalculateRouteRequest-156"><a href="#CalculateRouteRequest-156"><span class="linenos">156</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="CalculateRouteRequest-157"><a href="#CalculateRouteRequest-157"><span class="linenos">157</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"ID опциональной точки для симуляции крюка (What-If)"</span><span class="p">,</span>
+</span><span id="CalculateRouteRequest-158"><a href="#CalculateRouteRequest-158"><span class="linenos">158</span></a>    <span class="p">)</span>
 </span></pre></div>
 
 
@@ -2402,30 +2419,30 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#RouteStopETASchema"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteStopETASchema-160"><a href="#RouteStopETASchema-160"><span class="linenos">160</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteStopETASchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="RouteStopETASchema-161"><a href="#RouteStopETASchema-161"><span class="linenos">161</span></a><span class="w">    </span><span class="sd">"""Расчетный тайминг конкретной остановки в цепочке маршрута дня."""</span>
-</span><span id="RouteStopETASchema-162"><a href="#RouteStopETASchema-162"><span class="linenos">162</span></a>
-</span><span id="RouteStopETASchema-163"><a href="#RouteStopETASchema-163"><span class="linenos">163</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="RouteStopETASchema-164"><a href="#RouteStopETASchema-164"><span class="linenos">164</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="RouteStopETASchema-165"><a href="#RouteStopETASchema-165"><span class="linenos">165</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="RouteStopETASchema-166"><a href="#RouteStopETASchema-166"><span class="linenos">166</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="RouteStopETASchema-167"><a href="#RouteStopETASchema-167"><span class="linenos">167</span></a>    <span class="n">eta</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="RouteStopETASchema-168"><a href="#RouteStopETASchema-168"><span class="linenos">168</span></a>    <span class="n">etd</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="RouteStopETASchema-169"><a href="#RouteStopETASchema-169"><span class="linenos">169</span></a>    <span class="n">planned_duration_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="RouteStopETASchema-170"><a href="#RouteStopETASchema-170"><span class="linenos">170</span></a>    <span class="n">effective_duration_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
-</span><span id="RouteStopETASchema-171"><a href="#RouteStopETASchema-171"><span class="linenos">171</span></a>    <span class="n">drive_from_prev_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="RouteStopETASchema-172"><a href="#RouteStopETASchema-172"><span class="linenos">172</span></a>    <span class="n">distance_from_prev_km</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="RouteStopETASchema-173"><a href="#RouteStopETASchema-173"><span class="linenos">173</span></a>    <span class="n">prev_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteStopETASchema-174"><a href="#RouteStopETASchema-174"><span class="linenos">174</span></a>    <span class="n">prev_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteStopETASchema-175"><a href="#RouteStopETASchema-175"><span class="linenos">175</span></a>    <span class="n">leg_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="RouteStopETASchema-176"><a href="#RouteStopETASchema-176"><span class="linenos">176</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="RouteStopETASchema-177"><a href="#RouteStopETASchema-177"><span class="linenos">177</span></a>    <span class="n">close_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-</span><span id="RouteStopETASchema-178"><a href="#RouteStopETASchema-178"><span class="linenos">178</span></a>    <span class="n">requires_daylight</span><span class="p">:</span> <span class="nb">bool</span>
-</span><span id="RouteStopETASchema-179"><a href="#RouteStopETASchema-179"><span class="linenos">179</span></a>    <span class="n">has_conflict</span><span class="p">:</span> <span class="nb">bool</span>
-</span><span id="RouteStopETASchema-180"><a href="#RouteStopETASchema-180"><span class="linenos">180</span></a>    <span class="n">conflict_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteStopETASchema-181"><a href="#RouteStopETASchema-181"><span class="linenos">181</span></a>    <span class="n">conflict_reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteStopETASchema-182"><a href="#RouteStopETASchema-182"><span class="linenos">182</span></a>    <span class="n">recommended_postpone_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteStopETASchema-183"><a href="#RouteStopETASchema-183"><span class="linenos">183</span></a>    <span class="n">recommended_postpone_detour_km</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteStopETASchema-161"><a href="#RouteStopETASchema-161"><span class="linenos">161</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteStopETASchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="RouteStopETASchema-162"><a href="#RouteStopETASchema-162"><span class="linenos">162</span></a><span class="w">    </span><span class="sd">"""Расчетный тайминг конкретной остановки в цепочке маршрута дня."""</span>
+</span><span id="RouteStopETASchema-163"><a href="#RouteStopETASchema-163"><span class="linenos">163</span></a>
+</span><span id="RouteStopETASchema-164"><a href="#RouteStopETASchema-164"><span class="linenos">164</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="RouteStopETASchema-165"><a href="#RouteStopETASchema-165"><span class="linenos">165</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="RouteStopETASchema-166"><a href="#RouteStopETASchema-166"><span class="linenos">166</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="RouteStopETASchema-167"><a href="#RouteStopETASchema-167"><span class="linenos">167</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="RouteStopETASchema-168"><a href="#RouteStopETASchema-168"><span class="linenos">168</span></a>    <span class="n">eta</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="RouteStopETASchema-169"><a href="#RouteStopETASchema-169"><span class="linenos">169</span></a>    <span class="n">etd</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="RouteStopETASchema-170"><a href="#RouteStopETASchema-170"><span class="linenos">170</span></a>    <span class="n">planned_duration_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="RouteStopETASchema-171"><a href="#RouteStopETASchema-171"><span class="linenos">171</span></a>    <span class="n">effective_duration_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+</span><span id="RouteStopETASchema-172"><a href="#RouteStopETASchema-172"><span class="linenos">172</span></a>    <span class="n">drive_from_prev_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="RouteStopETASchema-173"><a href="#RouteStopETASchema-173"><span class="linenos">173</span></a>    <span class="n">distance_from_prev_km</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="RouteStopETASchema-174"><a href="#RouteStopETASchema-174"><span class="linenos">174</span></a>    <span class="n">prev_place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteStopETASchema-175"><a href="#RouteStopETASchema-175"><span class="linenos">175</span></a>    <span class="n">prev_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteStopETASchema-176"><a href="#RouteStopETASchema-176"><span class="linenos">176</span></a>    <span class="n">leg_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="RouteStopETASchema-177"><a href="#RouteStopETASchema-177"><span class="linenos">177</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="RouteStopETASchema-178"><a href="#RouteStopETASchema-178"><span class="linenos">178</span></a>    <span class="n">close_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</span><span id="RouteStopETASchema-179"><a href="#RouteStopETASchema-179"><span class="linenos">179</span></a>    <span class="n">requires_daylight</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="RouteStopETASchema-180"><a href="#RouteStopETASchema-180"><span class="linenos">180</span></a>    <span class="n">has_conflict</span><span class="p">:</span> <span class="nb">bool</span>
+</span><span id="RouteStopETASchema-181"><a href="#RouteStopETASchema-181"><span class="linenos">181</span></a>    <span class="n">conflict_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteStopETASchema-182"><a href="#RouteStopETASchema-182"><span class="linenos">182</span></a>    <span class="n">conflict_reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteStopETASchema-183"><a href="#RouteStopETASchema-183"><span class="linenos">183</span></a>    <span class="n">recommended_postpone_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteStopETASchema-184"><a href="#RouteStopETASchema-184"><span class="linenos">184</span></a>    <span class="n">recommended_postpone_detour_km</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span></pre></div>
 
 
@@ -2697,18 +2714,18 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#CalculateRouteResponse"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="CalculateRouteResponse-186"><a href="#CalculateRouteResponse-186"><span class="linenos">186</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="CalculateRouteResponse-187"><a href="#CalculateRouteResponse-187"><span class="linenos">187</span></a><span class="w">    </span><span class="sd">"""Результат расчета маршрута через OSRM и проверки конфликтов с закатом/закрытием."""</span>
-</span><span id="CalculateRouteResponse-188"><a href="#CalculateRouteResponse-188"><span class="linenos">188</span></a>
-</span><span id="CalculateRouteResponse-189"><a href="#CalculateRouteResponse-189"><span class="linenos">189</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="CalculateRouteResponse-190"><a href="#CalculateRouteResponse-190"><span class="linenos">190</span></a>    <span class="n">date_str</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="CalculateRouteResponse-191"><a href="#CalculateRouteResponse-191"><span class="linenos">191</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="CalculateRouteResponse-192"><a href="#CalculateRouteResponse-192"><span class="linenos">192</span></a>    <span class="n">total_drive_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="CalculateRouteResponse-193"><a href="#CalculateRouteResponse-193"><span class="linenos">193</span></a>    <span class="n">total_distance_km</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="CalculateRouteResponse-194"><a href="#CalculateRouteResponse-194"><span class="linenos">194</span></a>    <span class="n">detour_delta_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
-</span><span id="CalculateRouteResponse-195"><a href="#CalculateRouteResponse-195"><span class="linenos">195</span></a>    <span class="n">detour_delta_km</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
-</span><span id="CalculateRouteResponse-196"><a href="#CalculateRouteResponse-196"><span class="linenos">196</span></a>    <span class="n">geometry_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span>
-</span><span id="CalculateRouteResponse-197"><a href="#CalculateRouteResponse-197"><span class="linenos">197</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteStopETASchema</span><span class="p">]</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="CalculateRouteResponse-187"><a href="#CalculateRouteResponse-187"><span class="linenos">187</span></a><span class="k">class</span><span class="w"> </span><span class="nc">CalculateRouteResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="CalculateRouteResponse-188"><a href="#CalculateRouteResponse-188"><span class="linenos">188</span></a><span class="w">    </span><span class="sd">"""Результат расчета маршрута через OSRM и проверки конфликтов с закатом/закрытием."""</span>
+</span><span id="CalculateRouteResponse-189"><a href="#CalculateRouteResponse-189"><span class="linenos">189</span></a>
+</span><span id="CalculateRouteResponse-190"><a href="#CalculateRouteResponse-190"><span class="linenos">190</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="CalculateRouteResponse-191"><a href="#CalculateRouteResponse-191"><span class="linenos">191</span></a>    <span class="n">date_str</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="CalculateRouteResponse-192"><a href="#CalculateRouteResponse-192"><span class="linenos">192</span></a>    <span class="n">sunset_time</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="CalculateRouteResponse-193"><a href="#CalculateRouteResponse-193"><span class="linenos">193</span></a>    <span class="n">total_drive_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="CalculateRouteResponse-194"><a href="#CalculateRouteResponse-194"><span class="linenos">194</span></a>    <span class="n">total_distance_km</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="CalculateRouteResponse-195"><a href="#CalculateRouteResponse-195"><span class="linenos">195</span></a>    <span class="n">detour_delta_min</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+</span><span id="CalculateRouteResponse-196"><a href="#CalculateRouteResponse-196"><span class="linenos">196</span></a>    <span class="n">detour_delta_km</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+</span><span id="CalculateRouteResponse-197"><a href="#CalculateRouteResponse-197"><span class="linenos">197</span></a>    <span class="n">geometry_coords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span>
+</span><span id="CalculateRouteResponse-198"><a href="#CalculateRouteResponse-198"><span class="linenos">198</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteStopETASchema</span><span class="p">]</span>
 </span></pre></div>
 
 
@@ -2836,15 +2853,15 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#GpsPingRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="GpsPingRequest-200"><a href="#GpsPingRequest-200"><span class="linenos">200</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GpsPingRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="GpsPingRequest-201"><a href="#GpsPingRequest-201"><span class="linenos">201</span></a><span class="w">    </span><span class="sd">"""Пакет геопозиции от мобильного устройства участника или ручной коррекции."""</span>
-</span><span id="GpsPingRequest-202"><a href="#GpsPingRequest-202"><span class="linenos">202</span></a>
-</span><span id="GpsPingRequest-203"><a href="#GpsPingRequest-203"><span class="linenos">203</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
-</span><span id="GpsPingRequest-204"><a href="#GpsPingRequest-204"><span class="linenos">204</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="GpsPingRequest-205"><a href="#GpsPingRequest-205"><span class="linenos">205</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="GpsPingRequest-206"><a href="#GpsPingRequest-206"><span class="linenos">206</span></a>    <span class="n">accuracy_meters</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">15.0</span>
-</span><span id="GpsPingRequest-207"><a href="#GpsPingRequest-207"><span class="linenos">207</span></a>    <span class="n">is_manual_override</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="GpsPingRequest-208"><a href="#GpsPingRequest-208"><span class="linenos">208</span></a>    <span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="GpsPingRequest-201"><a href="#GpsPingRequest-201"><span class="linenos">201</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GpsPingRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="GpsPingRequest-202"><a href="#GpsPingRequest-202"><span class="linenos">202</span></a><span class="w">    </span><span class="sd">"""Пакет геопозиции от мобильного устройства участника или ручной коррекции."""</span>
+</span><span id="GpsPingRequest-203"><a href="#GpsPingRequest-203"><span class="linenos">203</span></a>
+</span><span id="GpsPingRequest-204"><a href="#GpsPingRequest-204"><span class="linenos">204</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span><span id="GpsPingRequest-205"><a href="#GpsPingRequest-205"><span class="linenos">205</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="GpsPingRequest-206"><a href="#GpsPingRequest-206"><span class="linenos">206</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="GpsPingRequest-207"><a href="#GpsPingRequest-207"><span class="linenos">207</span></a>    <span class="n">accuracy_meters</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">15.0</span>
+</span><span id="GpsPingRequest-208"><a href="#GpsPingRequest-208"><span class="linenos">208</span></a>    <span class="n">is_manual_override</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="GpsPingRequest-209"><a href="#GpsPingRequest-209"><span class="linenos">209</span></a>    <span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span></pre></div>
 
 
@@ -2936,20 +2953,20 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#UnconfirmedStopResponse"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="UnconfirmedStopResponse-211"><a href="#UnconfirmedStopResponse-211"><span class="linenos">211</span></a><span class="k">class</span><span class="w"> </span><span class="nc">UnconfirmedStopResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="UnconfirmedStopResponse-212"><a href="#UnconfirmedStopResponse-212"><span class="linenos">212</span></a><span class="w">    </span><span class="sd">"""Обнаруженная фоновая остановка (&gt;= 4 минут в радиусе 250 м)."""</span>
-</span><span id="UnconfirmedStopResponse-213"><a href="#UnconfirmedStopResponse-213"><span class="linenos">213</span></a>
-</span><span id="UnconfirmedStopResponse-214"><a href="#UnconfirmedStopResponse-214"><span class="linenos">214</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="UnconfirmedStopResponse-215"><a href="#UnconfirmedStopResponse-215"><span class="linenos">215</span></a>
-</span><span id="UnconfirmedStopResponse-216"><a href="#UnconfirmedStopResponse-216"><span class="linenos">216</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="UnconfirmedStopResponse-217"><a href="#UnconfirmedStopResponse-217"><span class="linenos">217</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="UnconfirmedStopResponse-218"><a href="#UnconfirmedStopResponse-218"><span class="linenos">218</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="UnconfirmedStopResponse-219"><a href="#UnconfirmedStopResponse-219"><span class="linenos">219</span></a>    <span class="n">started_at</span><span class="p">:</span> <span class="n">datetime</span>
-</span><span id="UnconfirmedStopResponse-220"><a href="#UnconfirmedStopResponse-220"><span class="linenos">220</span></a>    <span class="n">ended_at</span><span class="p">:</span> <span class="n">datetime</span>
-</span><span id="UnconfirmedStopResponse-221"><a href="#UnconfirmedStopResponse-221"><span class="linenos">221</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="UnconfirmedStopResponse-222"><a href="#UnconfirmedStopResponse-222"><span class="linenos">222</span></a>    <span class="n">suggested_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-</span><span id="UnconfirmedStopResponse-223"><a href="#UnconfirmedStopResponse-223"><span class="linenos">223</span></a>    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="UnconfirmedStopResponse-224"><a href="#UnconfirmedStopResponse-224"><span class="linenos">224</span></a>    <span class="n">detected_by_user</span><span class="p">:</span> <span class="nb">str</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="UnconfirmedStopResponse-212"><a href="#UnconfirmedStopResponse-212"><span class="linenos">212</span></a><span class="k">class</span><span class="w"> </span><span class="nc">UnconfirmedStopResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="UnconfirmedStopResponse-213"><a href="#UnconfirmedStopResponse-213"><span class="linenos">213</span></a><span class="w">    </span><span class="sd">"""Обнаруженная фоновая остановка (&gt;= 4 минут в радиусе 250 м)."""</span>
+</span><span id="UnconfirmedStopResponse-214"><a href="#UnconfirmedStopResponse-214"><span class="linenos">214</span></a>
+</span><span id="UnconfirmedStopResponse-215"><a href="#UnconfirmedStopResponse-215"><span class="linenos">215</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="UnconfirmedStopResponse-216"><a href="#UnconfirmedStopResponse-216"><span class="linenos">216</span></a>
+</span><span id="UnconfirmedStopResponse-217"><a href="#UnconfirmedStopResponse-217"><span class="linenos">217</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="UnconfirmedStopResponse-218"><a href="#UnconfirmedStopResponse-218"><span class="linenos">218</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="UnconfirmedStopResponse-219"><a href="#UnconfirmedStopResponse-219"><span class="linenos">219</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="UnconfirmedStopResponse-220"><a href="#UnconfirmedStopResponse-220"><span class="linenos">220</span></a>    <span class="n">started_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="UnconfirmedStopResponse-221"><a href="#UnconfirmedStopResponse-221"><span class="linenos">221</span></a>    <span class="n">ended_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="UnconfirmedStopResponse-222"><a href="#UnconfirmedStopResponse-222"><span class="linenos">222</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="UnconfirmedStopResponse-223"><a href="#UnconfirmedStopResponse-223"><span class="linenos">223</span></a>    <span class="n">suggested_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</span><span id="UnconfirmedStopResponse-224"><a href="#UnconfirmedStopResponse-224"><span class="linenos">224</span></a>    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="UnconfirmedStopResponse-225"><a href="#UnconfirmedStopResponse-225"><span class="linenos">225</span></a>    <span class="n">detected_by_user</span><span class="p">:</span> <span class="nb">str</span>
 </span></pre></div>
 
 
@@ -3077,16 +3094,16 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#ExpenseCreateRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="ExpenseCreateRequest-227"><a href="#ExpenseCreateRequest-227"><span class="linenos">227</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="ExpenseCreateRequest-228"><a href="#ExpenseCreateRequest-228"><span class="linenos">228</span></a><span class="w">    </span><span class="sd">"""Запрос на добавление расхода с мультивалютной конвертацией."""</span>
-</span><span id="ExpenseCreateRequest-229"><a href="#ExpenseCreateRequest-229"><span class="linenos">229</span></a>
-</span><span id="ExpenseCreateRequest-230"><a href="#ExpenseCreateRequest-230"><span class="linenos">230</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="ExpenseCreateRequest-231"><a href="#ExpenseCreateRequest-231"><span class="linenos">231</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
-</span><span id="ExpenseCreateRequest-232"><a href="#ExpenseCreateRequest-232"><span class="linenos">232</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="ExpenseCreateRequest-233"><a href="#ExpenseCreateRequest-233"><span class="linenos">233</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="ExpenseCreateRequest-234"><a href="#ExpenseCreateRequest-234"><span class="linenos">234</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="ExpenseCreateRequest-235"><a href="#ExpenseCreateRequest-235"><span class="linenos">235</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
-</span><span id="ExpenseCreateRequest-236"><a href="#ExpenseCreateRequest-236"><span class="linenos">236</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ExpenseCreateRequest-228"><a href="#ExpenseCreateRequest-228"><span class="linenos">228</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="ExpenseCreateRequest-229"><a href="#ExpenseCreateRequest-229"><span class="linenos">229</span></a><span class="w">    </span><span class="sd">"""Запрос на добавление расхода с мультивалютной конвертацией."""</span>
+</span><span id="ExpenseCreateRequest-230"><a href="#ExpenseCreateRequest-230"><span class="linenos">230</span></a>
+</span><span id="ExpenseCreateRequest-231"><a href="#ExpenseCreateRequest-231"><span class="linenos">231</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="ExpenseCreateRequest-232"><a href="#ExpenseCreateRequest-232"><span class="linenos">232</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+</span><span id="ExpenseCreateRequest-233"><a href="#ExpenseCreateRequest-233"><span class="linenos">233</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="ExpenseCreateRequest-234"><a href="#ExpenseCreateRequest-234"><span class="linenos">234</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="ExpenseCreateRequest-235"><a href="#ExpenseCreateRequest-235"><span class="linenos">235</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="ExpenseCreateRequest-236"><a href="#ExpenseCreateRequest-236"><span class="linenos">236</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
+</span><span id="ExpenseCreateRequest-237"><a href="#ExpenseCreateRequest-237"><span class="linenos">237</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
 </span></pre></div>
 
 
@@ -3190,22 +3207,22 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#ExpenseResponse"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="ExpenseResponse-239"><a href="#ExpenseResponse-239"><span class="linenos">239</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="ExpenseResponse-240"><a href="#ExpenseResponse-240"><span class="linenos">240</span></a><span class="w">    </span><span class="sd">"""Ответ с сохраненным расходом в исходной и базовой валюте."""</span>
-</span><span id="ExpenseResponse-241"><a href="#ExpenseResponse-241"><span class="linenos">241</span></a>
-</span><span id="ExpenseResponse-242"><a href="#ExpenseResponse-242"><span class="linenos">242</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="ExpenseResponse-243"><a href="#ExpenseResponse-243"><span class="linenos">243</span></a>
-</span><span id="ExpenseResponse-244"><a href="#ExpenseResponse-244"><span class="linenos">244</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="ExpenseResponse-245"><a href="#ExpenseResponse-245"><span class="linenos">245</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
-</span><span id="ExpenseResponse-246"><a href="#ExpenseResponse-246"><span class="linenos">246</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="ExpenseResponse-247"><a href="#ExpenseResponse-247"><span class="linenos">247</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="ExpenseResponse-248"><a href="#ExpenseResponse-248"><span class="linenos">248</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="ExpenseResponse-249"><a href="#ExpenseResponse-249"><span class="linenos">249</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="ExpenseResponse-250"><a href="#ExpenseResponse-250"><span class="linenos">250</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="ExpenseResponse-251"><a href="#ExpenseResponse-251"><span class="linenos">251</span></a>    <span class="n">amount_base</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="ExpenseResponse-252"><a href="#ExpenseResponse-252"><span class="linenos">252</span></a>    <span class="n">exchange_rate_used</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="ExpenseResponse-253"><a href="#ExpenseResponse-253"><span class="linenos">253</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="ExpenseResponse-254"><a href="#ExpenseResponse-254"><span class="linenos">254</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ExpenseResponse-240"><a href="#ExpenseResponse-240"><span class="linenos">240</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ExpenseResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="ExpenseResponse-241"><a href="#ExpenseResponse-241"><span class="linenos">241</span></a><span class="w">    </span><span class="sd">"""Ответ с сохраненным расходом в исходной и базовой валюте."""</span>
+</span><span id="ExpenseResponse-242"><a href="#ExpenseResponse-242"><span class="linenos">242</span></a>
+</span><span id="ExpenseResponse-243"><a href="#ExpenseResponse-243"><span class="linenos">243</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="ExpenseResponse-244"><a href="#ExpenseResponse-244"><span class="linenos">244</span></a>
+</span><span id="ExpenseResponse-245"><a href="#ExpenseResponse-245"><span class="linenos">245</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="ExpenseResponse-246"><a href="#ExpenseResponse-246"><span class="linenos">246</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+</span><span id="ExpenseResponse-247"><a href="#ExpenseResponse-247"><span class="linenos">247</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="ExpenseResponse-248"><a href="#ExpenseResponse-248"><span class="linenos">248</span></a>    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="ExpenseResponse-249"><a href="#ExpenseResponse-249"><span class="linenos">249</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="ExpenseResponse-250"><a href="#ExpenseResponse-250"><span class="linenos">250</span></a>    <span class="n">amount_original</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="ExpenseResponse-251"><a href="#ExpenseResponse-251"><span class="linenos">251</span></a>    <span class="n">currency_original</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="ExpenseResponse-252"><a href="#ExpenseResponse-252"><span class="linenos">252</span></a>    <span class="n">amount_base</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="ExpenseResponse-253"><a href="#ExpenseResponse-253"><span class="linenos">253</span></a>    <span class="n">exchange_rate_used</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="ExpenseResponse-254"><a href="#ExpenseResponse-254"><span class="linenos">254</span></a>    <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="ExpenseResponse-255"><a href="#ExpenseResponse-255"><span class="linenos">255</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
 </span></pre></div>
 
 
@@ -3357,15 +3374,15 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#AiChatRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="AiChatRequest-257"><a href="#AiChatRequest-257"><span class="linenos">257</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="AiChatRequest-258"><a href="#AiChatRequest-258"><span class="linenos">258</span></a><span class="w">    </span><span class="sd">"""Запрос к ИИ-штурману Gemini с учетом контекста поездки и текущей геопозиции."""</span>
-</span><span id="AiChatRequest-259"><a href="#AiChatRequest-259"><span class="linenos">259</span></a>
-</span><span id="AiChatRequest-260"><a href="#AiChatRequest-260"><span class="linenos">260</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
-</span><span id="AiChatRequest-261"><a href="#AiChatRequest-261"><span class="linenos">261</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="AiChatRequest-262"><a href="#AiChatRequest-262"><span class="linenos">262</span></a>    <span class="n">current_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="AiChatRequest-263"><a href="#AiChatRequest-263"><span class="linenos">263</span></a>    <span class="n">current_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="AiChatRequest-264"><a href="#AiChatRequest-264"><span class="linenos">264</span></a>    <span class="n">active_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="AiChatRequest-265"><a href="#AiChatRequest-265"><span class="linenos">265</span></a>    <span class="n">use_google_search</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="AiChatRequest-258"><a href="#AiChatRequest-258"><span class="linenos">258</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="AiChatRequest-259"><a href="#AiChatRequest-259"><span class="linenos">259</span></a><span class="w">    </span><span class="sd">"""Запрос к ИИ-штурману Gemini с учетом контекста поездки и текущей геопозиции."""</span>
+</span><span id="AiChatRequest-260"><a href="#AiChatRequest-260"><span class="linenos">260</span></a>
+</span><span id="AiChatRequest-261"><a href="#AiChatRequest-261"><span class="linenos">261</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span><span id="AiChatRequest-262"><a href="#AiChatRequest-262"><span class="linenos">262</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="AiChatRequest-263"><a href="#AiChatRequest-263"><span class="linenos">263</span></a>    <span class="n">current_lat</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="AiChatRequest-264"><a href="#AiChatRequest-264"><span class="linenos">264</span></a>    <span class="n">current_lng</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="AiChatRequest-265"><a href="#AiChatRequest-265"><span class="linenos">265</span></a>    <span class="n">active_day</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="AiChatRequest-266"><a href="#AiChatRequest-266"><span class="linenos">266</span></a>    <span class="n">use_google_search</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 </span></pre></div>
 
 
@@ -3436,7 +3453,7 @@ GPS-трекинга, мультивалютных расходов и чата 
                             <div id="AiChatRequest.use_google_search" class="classattr">
                                 <div class="attr variable">
             <span class="name">use_google_search</span><span class="annotation">: bool</span>        =
-<span class="default_value">True</span>
+<span class="default_value">False</span>
 
         
     </div>
@@ -3457,12 +3474,12 @@ GPS-трекинга, мультивалютных расходов и чата 
 
     </div>
     <a class="headerlink" href="#AiChatResponse"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="AiChatResponse-268"><a href="#AiChatResponse-268"><span class="linenos">268</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="AiChatResponse-269"><a href="#AiChatResponse-269"><span class="linenos">269</span></a><span class="w">    </span><span class="sd">"""Ответ ИИ-штурмана в чате с метаданными сработавшей модели (`model_used`)."""</span>
-</span><span id="AiChatResponse-270"><a href="#AiChatResponse-270"><span class="linenos">270</span></a>
-</span><span id="AiChatResponse-271"><a href="#AiChatResponse-271"><span class="linenos">271</span></a>    <span class="n">reply</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="AiChatResponse-272"><a href="#AiChatResponse-272"><span class="linenos">272</span></a>    <span class="n">model_used</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="AiChatResponse-273"><a href="#AiChatResponse-273"><span class="linenos">273</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="AiChatResponse-269"><a href="#AiChatResponse-269"><span class="linenos">269</span></a><span class="k">class</span><span class="w"> </span><span class="nc">AiChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="AiChatResponse-270"><a href="#AiChatResponse-270"><span class="linenos">270</span></a><span class="w">    </span><span class="sd">"""Ответ ИИ-штурмана в чате с метаданными сработавшей модели (`model_used`)."""</span>
+</span><span id="AiChatResponse-271"><a href="#AiChatResponse-271"><span class="linenos">271</span></a>
+</span><span id="AiChatResponse-272"><a href="#AiChatResponse-272"><span class="linenos">272</span></a>    <span class="n">reply</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="AiChatResponse-273"><a href="#AiChatResponse-273"><span class="linenos">273</span></a>    <span class="n">model_used</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="AiChatResponse-274"><a href="#AiChatResponse-274"><span class="linenos">274</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
 </span></pre></div>
 
 

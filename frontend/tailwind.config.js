@@ -16,9 +16,13 @@ export default {
         primary: {
           DEFAULT: "var(--text-primary)",
           accent: "var(--color-accent)",
+          foreground: "var(--primary-foreground)",
         },
         border: "var(--border-border)",
-        accent: "var(--color-accent)",
+        accent: {
+          DEFAULT: "var(--color-accent)",
+          foreground: "var(--accent-foreground)",
+        },
       },
     },
   },
