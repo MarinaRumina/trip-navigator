@@ -12,6 +12,8 @@ import {
   HotelLinksResponse,
   InsertionCandidate,
   Place,
+  PlaceLayer,
+  TransportMode,
   TripSettings,
   TripStatsReport,
 } from "./types";
@@ -75,6 +77,30 @@ export async function importKmlFile(
   });
   if (!res.ok) throw new Error("Ошибка импорта KML");
   return res.json();
+}
+
+/** Получает все доступные слои/типы точек (PlaceLayer) поездки. */
+export async function fetchPlaceLayers(tripSlug: string): Promise<PlaceLayer[]> {
+  return requestJson<PlaceLayer[]>(`/api/trips/${tripSlug}/layers`);
+}
+
+/** Создает новый пользовательский слой точек (PlaceLayer) в БД поездки. */
+export async function createPlaceLayer(
+  tripSlug: string,
+  payload: {
+    title_ru: string;
+    title_he?: string;
+    slug?: string;
+    icon_name?: string;
+    color_hex?: string;
+    default_duration_min?: number;
+    default_transport_mode?: TransportMode;
+  }
+): Promise<PlaceLayer> {
+  return requestJson<PlaceLayer>(`/api/trips/${tripSlug}/layers`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 /** Получает все точки маршрута поездки. */
@@ -428,6 +454,10 @@ export async function reverseGeocodePoint(
   lng: number;
   category?: string;
   type?: string;
+  suggested_layer_category?: string;
+  rating?: number | null;
+  reviews_count?: number | null;
+  price_level?: string | null;
 }> {
   return requestJson(
     `/api/trips/${tripSlug}/reverse-geocode?lat=${lat}&lng=${lng}`

@@ -30,18 +30,31 @@ import { TranslationDictionary } from "../i18n/translations";
 import {
   CurrencyCode,
   ExpenseItem,
+  LayerCategory,
   ParticipantName,
   Place,
+  PlaceLayer,
   PlaceStatus,
+  TransportMode,
 } from "../types";
 import { buildNavigationLinks } from "../utils/navigationLinks";
 import { PlaceExpensesTab } from "./PlaceExpensesTab";
 import { PlaceGuideTab } from "./PlaceGuideTab";
+import {
+  PlaceLayerSelector,
+  PlaceRatingPriceBadges,
+} from "./PlaceLayerSelector";
 import { PlaceReviewsTab } from "./PlaceReviewsTab";
 
 export interface PlaceCardModalProps {
   tripSlug: string;
   place: Place | null;
+  layers?: PlaceLayer[];
+  onCreateCustomLayer?: (payload: {
+    title_ru: string;
+    default_duration_min: number;
+    default_transport_mode: TransportMode;
+  }) => Promise<PlaceLayer | void>;
   activeUser: ParticipantName;
   onClose: () => void;
   onPlaceUpdated: (updated: Place) => void;
@@ -65,6 +78,8 @@ export interface PlaceCardModalProps {
 export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
   tripSlug,
   place,
+  layers,
+  onCreateCustomLayer,
   activeUser,
   onClose,
   onPlaceUpdated,
@@ -226,6 +241,14 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
     onExpenseAdded();
   };
 
+  const handleChangeModalLayer = async (newLayerSlug: LayerCategory) => {
+    const updated = await updatePlace(tripSlug, place.id, {
+      layer_category: newLayerSlug,
+      updated_by: activeUser,
+    });
+    onPlaceUpdated(updated);
+  };
+
   return (
     <div
       role="dialog"
@@ -237,7 +260,19 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface">
           <div>
             <h3 className="font-bold text-base text-foreground">{place.name}</h3>
-            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+              <PlaceLayerSelector
+                value={place.layer_category}
+                layers={layers}
+                onChangeLayer={handleChangeModalLayer}
+                onCreateCustomLayer={onCreateCustomLayer}
+                compact={false}
+              />
+              <PlaceRatingPriceBadges
+                rating={place.rating}
+                reviewsCount={place.reviews_count}
+                priceLevel={place.price_level}
+              />
               <a
                 href={navLinks.waze}
                 target="_blank"

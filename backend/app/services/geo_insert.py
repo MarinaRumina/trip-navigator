@@ -20,24 +20,31 @@ ROAD_FACTOR = 1.35
 
 
 def build_leg_cache_key(
-    lat1: float, lng1: float, lat2: float, lng2: float
+    lat1: float, lng1: float, lat2: float, lng2: float, mode_suffix: str = ""
 ) -> str:
-    """Формирует канонический ключ сегмента `A -> B` с точностью до 4 знаков (~11 м).
+    """Формирует канонический ключ сегмента `A -> B` с точностью до 4 знаков (~11 м) и суффиксом режима.
 
     Args:
         lat1 (float): Широта точки отправления A.
         lng1 (float): Долгота точки отправления A.
         lat2 (float): Широта точки назначения B.
         lng2 (float): Долгота точки назначения B.
+        mode_suffix (str): Опциональный суффикс режима (например, `':avoid_motorway'`).
 
     Returns:
         str: Строковый ключ вида `'48.7799,18.5775->48.9565,18.5169'`.
     """
-    return f"{lat1:.4f},{lng1:.4f}->{lat2:.4f},{lng2:.4f}"
+    base = f"{lat1:.4f},{lng1:.4f}->{lat2:.4f},{lng2:.4f}"
+    return f"{base}{mode_suffix}" if mode_suffix else base
 
 
 def get_cached_leg(
-    db: Session, lat1: float, lng1: float, lat2: float, lng2: float
+    db: Session,
+    lat1: float,
+    lng1: float,
+    lat2: float,
+    lng2: float,
+    mode_suffix: str = "",
 ) -> tuple[int, float, list[list[float]]] | None:
     """Читает сохраненный сегмент маршрута `A -> B` из таблицы `route_leg_cache` в SQLite.
 
@@ -47,11 +54,12 @@ def get_cached_leg(
         lng1 (float): Долгота точки A.
         lat2 (float): Широта точки B.
         lng2 (float): Долгота точки B.
+        mode_suffix (str): Опциональный суффикс режима (`':avoid_motorway'`).
 
     Returns:
         tuple[int, float, list[list[float]]] | None: Кортеж `(drive_min, distance_km, geom)` или `None`.
     """
-    key = build_leg_cache_key(lat1, lng1, lat2, lng2)
+    key = build_leg_cache_key(lat1, lng1, lat2, lng2, mode_suffix=mode_suffix)
     row = db.query(RouteLegCache).filter(RouteLegCache.leg_key == key).first()
     if not row:
         return None
@@ -71,6 +79,7 @@ def save_cached_leg(
     drive_min: int,
     distance_km: float,
     geom: list[list[float]],
+    mode_suffix: str = "",
 ) -> None:
     """Сохраняет или обновляет рассчитанный дорожный сегмент `A -> B` в SQLite (`route_leg_cache`).
 
@@ -83,8 +92,9 @@ def save_cached_leg(
         drive_min (int): Время в пути в минутах.
         distance_km (float): Дистанция в километрах.
         geom (list[list[float]]): Координаты полилинии сегмента.
+        mode_suffix (str): Опциональный суффикс режима (`':avoid_motorway'`).
     """
-    key = build_leg_cache_key(lat1, lng1, lat2, lng2)
+    key = build_leg_cache_key(lat1, lng1, lat2, lng2, mode_suffix=mode_suffix)
     row = db.query(RouteLegCache).filter(RouteLegCache.leg_key == key).first()
     geom_str = json.dumps(geom)
     if not row:

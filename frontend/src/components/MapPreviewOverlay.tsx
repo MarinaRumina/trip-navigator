@@ -15,13 +15,22 @@ import L from "leaflet";
 import { Check, Loader2, MapPin, Navigation, Plus, X } from "lucide-react";
 import { suggestPlaceInsertions } from "../api";
 import { TranslationDictionary } from "../i18n/translations";
-import { InsertionCandidate } from "../types";
+import {
+  InsertionCandidate,
+  LayerCategory,
+  PlaceLayer,
+  TransportMode,
+} from "../types";
 import { buildNavigationLinks } from "../utils/navigationLinks";
 import {
   GoogleMapsLogoSvg,
   MapyCzLogoSvg,
   WazeLogoSvg,
 } from "./NavigatorLogo";
+import {
+  PlaceLayerSelector,
+  PlaceRatingPriceBadges,
+} from "./PlaceLayerSelector";
 
 export interface PreviewPinState {
   lat: number;
@@ -29,6 +38,10 @@ export interface PreviewPinState {
   name: string;
   placeTypeLabel?: string;
   resolvingName?: boolean;
+  suggestedLayerCategory?: LayerCategory;
+  rating?: number | null;
+  reviewsCount?: number | null;
+  priceLevel?: string | null;
 }
 
 export interface MapPreviewOverlayProps {
@@ -36,6 +49,12 @@ export interface MapPreviewOverlayProps {
   previewPin: PreviewPinState;
   activeDay: number | null;
   nearMeMode: boolean;
+  layers?: PlaceLayer[];
+  onCreateCustomLayer?: (payload: {
+    title_ru: string;
+    default_duration_min: number;
+    default_transport_mode: TransportMode;
+  }) => Promise<PlaceLayer | void>;
   onClosePin: () => void;
   onConfirmAddPlace: (
     name: string,
@@ -43,7 +62,8 @@ export interface MapPreviewOverlayProps {
     lng: number,
     navigateImmediately: boolean,
     targetDay?: number,
-    targetSortOrder?: number
+    targetSortOrder?: number,
+    layerCategory?: LayerCategory
   ) => Promise<void>;
   t: TranslationDictionary;
 }
@@ -59,6 +79,8 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
   previewPin,
   activeDay,
   nearMeMode,
+  layers,
+  onCreateCustomLayer,
   onClosePin,
   onConfirmAddPlace,
   t,
@@ -69,6 +91,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
 
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [draftName, setDraftName] = useState(previewPin.name);
+  const [selectedLayer, setSelectedLayer] = useState<LayerCategory>(
+    previewPin.suggestedLayerCategory || "attraction"
+  );
   const [isDriveMenuOpen, setIsDriveMenuOpen] = useState(false);
   const [candidates, setCandidates] = useState<InsertionCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
@@ -84,6 +109,12 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
   useEffect(() => {
     setDraftName(previewPin.name);
   }, [previewPin.name]);
+
+  useEffect(() => {
+    if (previewPin.suggestedLayerCategory) {
+      setSelectedLayer(previewPin.suggestedLayerCategory);
+    }
+  }, [previewPin.suggestedLayerCategory]);
 
   useEffect(() => {
     setIsAddDialogOpen(false);
@@ -151,7 +182,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
         previewPin.lat,
         previewPin.lng,
         false,
-        activeDay ?? 1
+        activeDay ?? 1,
+        undefined,
+        selectedLayer
       );
       onClosePin();
     } finally {
@@ -175,7 +208,8 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
         previewPin.lng,
         false,
         cand.day_number,
-        cand.sort_order
+        cand.sort_order,
+        selectedLayer
       );
       onClosePin();
     } finally {
@@ -199,7 +233,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
         previewPin.lat,
         previewPin.lng,
         true,
-        activeDay ?? 1
+        activeDay ?? 1,
+        undefined,
+        selectedLayer
       );
       onClosePin();
     } finally {
@@ -230,6 +266,11 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
           <span className="font-bold text-foreground truncate">
             {previewPin.name}
           </span>
+          <PlaceRatingPriceBadges
+            rating={previewPin.rating}
+            reviewsCount={previewPin.reviewsCount}
+            priceLevel={previewPin.priceLevel}
+          />
           <span className="text-muted-foreground shrink-0">
             ({previewPin.lat}, {previewPin.lng})
           </span>
@@ -324,12 +365,21 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
           onSubmit={handleSubmitSingleDay}
           className="border-t border-border pt-2 flex flex-col gap-2"
         >
-          <label
-            htmlFor="add-place-name-input"
-            className="font-semibold text-foreground"
-          >
-            Название точки в маршруте:
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="add-place-name-input"
+              className="font-semibold text-foreground"
+            >
+              Название и слой точки в маршруте:
+            </label>
+            <PlaceLayerSelector
+              value={selectedLayer}
+              layers={layers}
+              onChangeLayer={setSelectedLayer}
+              onCreateCustomLayer={onCreateCustomLayer}
+              compact={false}
+            />
+          </div>
           <div className="relative flex items-center">
             <input
               ref={nameInputRef}

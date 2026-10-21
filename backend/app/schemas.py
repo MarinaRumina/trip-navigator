@@ -1,7 +1,7 @@
 """Pydantic v2 схемы для валидации входящих запросов и сериализации ответов API.
 
-Содержит модели данных для поездок, локаций маршрута, OSRM-симуляции,
-GPS-трекинга, мультивалютных расходов и чата с ИИ-штурманом Gemini.
+Содержит модели данных для поездок, слоев (`PlaceLayer`), локаций маршрута (`Place`),
+OSRM/пешей симуляции с учетом высот, GPS-трекинга, мультивалютных расходов и чата с ИИ.
 """
 
 from datetime import datetime
@@ -41,6 +41,34 @@ class TripSettingsResponse(BaseModel):
     fx_rates: dict[str, float]
 
 
+class PlaceLayerCreateRequest(BaseModel):
+    """Запрос на создание нового пользовательского слоя / типа точек (`PlaceLayer`)."""
+
+    slug: Optional[str] = None
+    title_ru: str = Field(..., min_length=1)
+    title_he: Optional[str] = None
+    icon_name: str = "MapPin"
+    color_hex: str = "#2563eb"
+    default_duration_min: int = 60
+    default_transport_mode: str = "driving"
+
+
+class PlaceLayerResponse(BaseModel):
+    """Представление слоя / типа точек (`PlaceLayer`) для фронтенда."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    slug: str
+    title_ru: str
+    title_he: str
+    icon_name: str
+    color_hex: str
+    default_duration_min: int
+    default_transport_mode: str
+    is_system: bool
+
+
 class PlaceCreateRequest(BaseModel):
     """Запрос на создание новой точки маршрута (включая Unplanned точки с карты)."""
 
@@ -49,7 +77,12 @@ class PlaceCreateRequest(BaseModel):
     lng: float
     day_number: Optional[int] = 0
     sort_order: Optional[int] = None
-    layer_category: str = "main"
+    layer_category: str = "attraction"
+    is_optional: bool = False
+    branch_group: Optional[str] = None
+    branch_option: Optional[int] = None
+    transport_mode: str = "driving"
+    linked_place_id: Optional[int] = None
     status: str = "planned"
     is_active_in_route: bool = True
     is_unplanned: bool = False
@@ -57,6 +90,9 @@ class PlaceCreateRequest(BaseModel):
     close_time: Optional[str] = None
     requires_daylight: bool = True
     planned_duration_min: int = 60
+    rating: Optional[float] = Field(None, ge=0.0, le=5.0)
+    reviews_count: Optional[int] = None
+    price_level: Optional[str] = None
     created_by: str = "Марина"
     generate_ai_guide: bool = False
 
@@ -70,6 +106,11 @@ class PlaceUpdateRequest(BaseModel):
     day_number: Optional[int] = None
     sort_order: Optional[int] = None
     layer_category: Optional[str] = None
+    is_optional: Optional[bool] = None
+    branch_group: Optional[str] = None
+    branch_option: Optional[int] = None
+    transport_mode: Optional[str] = None
+    linked_place_id: Optional[int] = None
     status: Optional[str] = None
     is_active_in_route: Optional[bool] = None
     is_unplanned: Optional[bool] = None
@@ -83,7 +124,9 @@ class PlaceUpdateRequest(BaseModel):
     arrived_at: Optional[datetime] = None
     departed_at: Optional[datetime] = None
     actual_duration_min: Optional[int] = None
-    rating: Optional[int] = Field(None, ge=1, le=5)
+    rating: Optional[float] = Field(None, ge=0.0, le=5.0)
+    reviews_count: Optional[int] = None
+    price_level: Optional[str] = None
     user_review: Optional[str] = None
     force_keep_despite_conflict: Optional[bool] = None
     updated_by: str = "Марина"
@@ -102,6 +145,11 @@ class PlaceResponse(BaseModel):
     day_number: Optional[int]
     sort_order: int
     layer_category: str
+    is_optional: bool = False
+    branch_group: Optional[str] = None
+    branch_option: Optional[int] = None
+    transport_mode: str = "driving"
+    linked_place_id: Optional[int] = None
     status: str
     is_active_in_route: bool
     is_unplanned: bool
@@ -116,7 +164,9 @@ class PlaceResponse(BaseModel):
     arrived_at: Optional[datetime]
     departed_at: Optional[datetime]
     actual_duration_min: Optional[int]
-    rating: Optional[int]
+    rating: Optional[float]
+    reviews_count: Optional[int] = None
+    price_level: Optional[str] = None
     user_review: Optional[str]
     photos: list[str]
     force_keep_despite_conflict: bool
@@ -158,7 +208,7 @@ class CalculateRouteRequest(BaseModel):
 
 
 class RouteStopETASchema(BaseModel):
-    """Расчетный тайминг конкретной остановки в цепочке маршрута дня."""
+    """Расчетный тайминг и характеристики перехода к остановке в цепочке маршрута дня."""
 
     place_id: int
     name: str
@@ -170,6 +220,9 @@ class RouteStopETASchema(BaseModel):
     effective_duration_min: int = 0
     drive_from_prev_min: int
     distance_from_prev_km: float
+    transport_mode: str = "driving"
+    elevation_gain_m: int = 0
+    slope_warning: Optional[str] = None
     prev_place_id: Optional[int] = None
     prev_place_name: Optional[str] = None
     leg_coords: list[list[float]] = Field(default_factory=list)
@@ -184,7 +237,7 @@ class RouteStopETASchema(BaseModel):
 
 
 class CalculateRouteResponse(BaseModel):
-    """Результат расчета маршрута через OSRM и проверки конфликтов с закатом/закрытием."""
+    """Результат расчета маршрута через OSRM и проверки конфликтов."""
 
     day_number: int
     date_str: str
@@ -195,6 +248,7 @@ class CalculateRouteResponse(BaseModel):
     detour_delta_km: float = 0.0
     geometry_coords: list[list[float]]
     stops: list[RouteStopETASchema]
+    warnings: list[str] = Field(default_factory=list)
 
 
 class GpsPingRequest(BaseModel):
@@ -307,7 +361,7 @@ class ReorderDayPlacesRequest(BaseModel):
 
 
 class ReverseGeocodeResponse(BaseModel):
-    """Ответ быстрого обратного геокодирования координат клика на карте через Nominatim."""
+    """Ответ обратного геокодирования координат клика на карте с рейтингом и уровнем цен."""
 
     name: str
     formatted_title: str = ""
@@ -316,4 +370,7 @@ class ReverseGeocodeResponse(BaseModel):
     lng: float
     category: str = ""
     type: str = ""
-
+    suggested_layer_category: str = "attraction"
+    rating: Optional[float] = None
+    reviews_count: Optional[int] = None
+    price_level: Optional[str] = None

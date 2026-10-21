@@ -268,6 +268,28 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
         )
         assert rev_resp.status_code == 200
         assert "name" in rev_resp.json()
+        assert "suggested_layer_category" in rev_resp.json()
+
+        # Динамические слои точек (PlaceLayer): получение предзаполненных и создание своего слоя
+        layers_resp = await client.get("/api/trips/slovakia-2026/layers")
+        assert layers_resp.status_code == 200
+        layer_slugs = [l["slug"] for l in layers_resp.json()]
+        for expected_slug in ("attraction", "viewpoint", "parking", "waypoint", "snack", "meal", "hotel", "entertainment", "logistics"):
+            assert expected_slug in layer_slugs
+
+        new_layer_resp = await client.post(
+            "/api/trips/slovakia-2026/layers",
+            json={
+                "title_ru": "Винные погреба",
+                "icon_name": "wine",
+                "color_hex": "#9333ea",
+                "default_duration_min": 50,
+                "default_transport_mode": "driving",
+            },
+        )
+        assert new_layer_resp.status_code == 200
+        assert new_layer_resp.json()["title_ru"] == "Винные погреба"
+        assert new_layer_resp.json()["is_system"] is False
 
 
 

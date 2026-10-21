@@ -7,25 +7,27 @@
 import React, { useEffect, useRef } from "react";
 import L from "leaflet";
 import {
-  BedDouble,
   Crosshair,
   EyeOff,
   Landmark,
   MapPin,
   Search,
-  Sparkles,
-  Trees,
-  Utensils,
   X,
 } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
-import { LayerCategory } from "../types";
+import { LayerCategory, PlaceLayer } from "../types";
+import {
+  DEFAULT_PLACE_LAYERS,
+  LayerIcon,
+  getShortLayerLabel,
+} from "./PlaceLayerSelector";
 
 export interface MapToolbarProps {
   activeDay: number | null;
   nearMeMode: boolean;
   onSelectDay: (day: number | null, nearMe?: boolean) => void;
-  enabledLayers: Record<LayerCategory, boolean>;
+  layers?: PlaceLayer[];
+  enabledLayers: Record<string, boolean>;
   onToggleLayer: (cat: LayerCategory) => void;
   dimPrimaryRoute: boolean;
   onToggleDimPrimary: () => void;
@@ -47,6 +49,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   activeDay,
   nearMeMode,
   onSelectDay,
+  layers = DEFAULT_PLACE_LAYERS,
   enabledLayers,
   onToggleLayer,
   dimPrimaryRoute,
@@ -66,16 +69,9 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
     }
   }, []);
 
-  const layerItems: Array<{
-    cat: LayerCategory;
-    label: string;
-    Icon: React.FC<{ className?: string }>;
-  }> = [
-    { cat: "optional", label: t.layerOptional, Icon: Trees },
-    { cat: "entertainment", label: t.layerEntertainment, Icon: Sparkles },
-    { cat: "food", label: t.layerFood, Icon: Utensils },
-    { cat: "hotel", label: t.layerHotel, Icon: BedDouble },
-  ];
+  const effectiveLayers = (layers.length > 0 ? layers : DEFAULT_PLACE_LAYERS).filter(
+    (l) => l.slug !== "attraction"
+  );
 
   return (
     <div
@@ -146,22 +142,29 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             <span className="hidden md:inline">{t.dimPrimaryRoute}</span>
           </button>
 
-          {layerItems.map(({ cat, label, Icon }) => (
-            <button
-              key={cat}
-              type="button"
-              title={label}
-              onClick={() => onToggleLayer(cat)}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-medium ${
-                enabledLayers[cat]
-                  ? "bg-card text-foreground"
-                  : "bg-muted text-muted-foreground opacity-50"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span>{label}</span>
-            </button>
-          ))}
+          {effectiveLayers.map((layer) => {
+            const isEnabled = enabledLayers[layer.slug] !== false;
+            const shortLabel = getShortLayerLabel(layer.slug, layers);
+            return (
+              <button
+                key={layer.slug}
+                type="button"
+                title={layer.title_ru}
+                onClick={() => onToggleLayer(layer.slug)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-medium ${
+                  isEnabled
+                    ? "bg-card text-foreground"
+                    : "bg-muted text-muted-foreground opacity-50"
+                }`}
+              >
+                <LayerIcon
+                  slug={layer.slug}
+                  className="w-3.5 h-3.5 text-primary shrink-0"
+                />
+                <span>{shortLabel}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-1.5">

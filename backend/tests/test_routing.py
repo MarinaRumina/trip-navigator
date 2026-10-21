@@ -302,3 +302,74 @@ async def test_what_if_inserts_optional_place_in_middle_by_sort_order_not_at_end
         assert res.detour_delta_km < 5.0
 
 
+@pytest.mark.asyncio
+async def test_walking_elevation_and_day8_airport_deadline():
+    """Проверяет расчет пешего подъема в гору (3.5 км/ч + штраф +2.5 мин за +10м) и критический дедлайн аэропорта Дня 8 (14:15)."""
+    from app.services.elevation_walking import compute_walking_minutes_and_slope
+
+    # 350 метров пешком в гору с набором высоты +40 м:
+    # базовая ходьба = 350 / 58.333 = 6 мин; штраф за +40м = 4 * 2.5 = +10 мин -> итого 16 мин
+    up_res = compute_walking_minutes_and_slope(350.0, 220.0, 260.0)
+    assert up_res["walk_min"] == 16
+    assert up_res["elevation_gain_m"] == 40
+    assert up_res["slope_warning"] == "↗ Подъем +40 м"
+
+    # Крутой спуск (-30 м на 200 м дистанции, уклон 15% > 8%) -> штраф +2 мин
+    down_res = compute_walking_minutes_and_slope(200.0, 300.0, 270.0)
+    assert down_res["elevation_gain_m"] == -30
+    assert down_res["slope_warning"] == "↘ Спуск -30 м"
+    assert down_res["walk_min"] >= 5
+
+    with create_session_for_trip("slovakia-2026") as db:
+        park = Place(
+            slug="d8_castle_park",
+            name="8.1а. Парковка у замка",
+            lat=48.1421,
+            lng=17.1002,
+            day_number=8,
+            sort_order=1,
+            layer_category="parking",
+            transport_mode="driving",
+            is_active_in_route=True,
+            planned_duration_min=0,
+        )
+        castle = Place(
+            slug="d8_castle",
+            name="8.1. Братиславский Град",
+            lat=48.1426,
+            lng=17.1005,
+            day_number=8,
+            sort_order=2,
+            layer_category="attraction",
+            transport_mode="walking",
+            is_active_in_route=True,
+            planned_duration_min=180,
+        )
+        airport = Place(
+            slug="d8_airport_finish",
+            name="8.7. [ФИНИШ] Возврат машины EDENcars / Аэропорт Братиславы",
+            lat=48.1702,
+            lng=17.2127,
+            day_number=8,
+            sort_order=3,
+            layer_category="logistics",
+            transport_mode="driving",
+            is_active_in_route=True,
+            planned_duration_min=0,
+        )
+        db.add_all([park, castle, airport])
+        db.commit()
+
+        # Если выезжаем поздно (11:30 + 3 часа в замке = 14:30+), возникает конфликт airport_deadline!
+        res = await calculate_day_route(db=db, day_number=8, start_time="11:30")
+        castle_stop = next(s for s in res.stops if s.place_id == castle.id)
+        airport_stop = next(s for s in res.stops if s.place_id == airport.id)
+
+        assert castle_stop.transport_mode == "walking"
+        assert airport_stop.has_conflict is True
+        assert airport_stop.conflict_type == "airport_deadline"
+        assert "14:30" in (airport_stop.conflict_reason or "")
+        assert any("ОПАЗДЫВАЕТЕ В АЭРОПОРТ" in w for w in res.warnings)
+
+
+

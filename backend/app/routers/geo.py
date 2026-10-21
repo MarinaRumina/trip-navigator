@@ -29,6 +29,7 @@ from app.services.geo_tracker import (
     reverse_geocode_nominatim,
 )
 from app.services.kml_importer import slugify
+from app.services.place_metadata import enrich_place_metadata
 
 
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["Geo & Tracking"])
@@ -169,7 +170,8 @@ def promote_unconfirmed_stop(
         lng=stop.lng,
         day_number=day_number,
         sort_order=99,
-        layer_category="optional",
+        layer_category="viewpoint",
+        is_optional=True,
         status="visited",
         is_active_in_route=True,
         is_unplanned=True,
@@ -298,13 +300,16 @@ async def reverse_geocode_point_endpoint(
 ) -> ReverseGeocodeResponse:
     """Выполняет быстрое обратное геокодирование координат клика на карте через Nominatim (`/reverse`).
 
+    Дополнительно обогащает найденный объект ориентировочным рейтингом Google (`★ 4.8`),
+    количеством отзывов, ценовой категорией (`€–€€€`) и рекомендуемым слоем (`suggested_layer_category`).
+
     Args:
         trip_slug (str): Идентификатор поездки.
         lat (float): Широта выбранной точки.
         lng (float): Долгота выбранной точки.
 
     Returns:
-        ReverseGeocodeResponse: Найденное форматированное название объекта/дороги/адреса и его тип.
+        ReverseGeocodeResponse: Найденное форматированное название объекта/дороги/адреса и его метаданные.
     """
     _ = trip_slug
     info = await reverse_geocode_nominatim(lat, lng)
@@ -312,13 +317,43 @@ async def reverse_geocode_point_endpoint(
     if not formatted_title or formatted_title.startswith("Живописная остановка ("):
         formatted_title = f"Точка на карте ({lat:.3f}, {lng:.3f})"
     place_type_label = str(info.get("place_type_label") or "Локация").strip()
+    category = str(info.get("category") or "").lower()
+    osm_type = str(info.get("type") or "").lower()
+
+    suggested_layer = "attraction"
+    if osm_type in ("parking", "parking_space") or "парковк" in formatted_title.lower():
+        suggested_layer = "parking"
+    elif osm_type in ("viewpoint", "peak") or "смотров" in place_type_label.lower():
+        suggested_layer = "viewpoint"
+    elif osm_type in ("cafe", "bakery", "ice_cream", "fast_food") or "кафе" in place_type_label.lower():
+        suggested_layer = "snack"
+    elif osm_type in ("restaurant", "pub", "biergarten") or "ресторан" in place_type_label.lower():
+        suggested_layer = "meal"
+    elif osm_type in ("hotel", "guest_house", "chalet", "apartments", "hostel"):
+        suggested_layer = "hotel"
+    elif osm_type in ("theme_park", "water_park", "spa", "zoo"):
+        suggested_layer = "entertainment"
+    elif category == "highway" or "дорога" in place_type_label.lower():
+        suggested_layer = "waypoint"
+
+    meta = enrich_place_metadata(
+        name=formatted_title,
+        layer_category=suggested_layer,
+        lat=lat,
+        lng=lng,
+    )
+
     return ReverseGeocodeResponse(
         name=formatted_title,
         formatted_title=formatted_title,
         place_type_label=place_type_label,
         lat=lat,
         lng=lng,
-        category=str(info.get("category") or ""),
-        type=str(info.get("type") or ""),
+        category=category,
+        type=osm_type,
+        suggested_layer_category=suggested_layer,
+        rating=float(meta["rating"]) if meta["rating"] is not None else None,
+        reviews_count=int(meta["reviews_count"]) if meta["reviews_count"] is not None else None,
+        price_level=str(meta["price_level"]) if meta["price_level"] else None,
     )
 

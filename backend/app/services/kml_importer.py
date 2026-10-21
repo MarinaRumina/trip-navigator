@@ -1,17 +1,13 @@
-"""Сервис умного семантического импорта KML-карт из Google My Maps.
+"""Сервис умного дифференцированного импорта KML-карт из Google My Maps.
 
 Обеспечивает:
-- Очистку стартовых демо-точек (`INITIAL_SLOVAKIA_PLACES`) при импорте реального маршрута.
-- Определение `day_number` строго по слоям `<Folder>` и `sort_order` по порядку точек внутри `<Folder>`.
-- Семантический классификатор `analyze_place_semantics(name, description)`:
-  * `[СТАРТ]`, `Аэропорт`, `Letisko`, `[МАШИНА]`, `EDENcars`, `[ФИНИШ]` -> `0 мин`, `requires_daylight=False`.
-  * Парковки -> `0 мин`, `requires_daylight=False`.
-  * Транзит / трассы -> `5 мин`, `requires_daylight=True`.
-  * Фото-стопы / смотровые / мосты -> `20 мин`, `requires_daylight=True`.
-  * Перекусы / колыбы / кафе -> `45 мин`, `layer_category="food"`, `requires_daylight=False`.
-  * Ужины и вечерние прогулки -> `60 мин`, ночевки/отели -> `0 мин`, `requires_daylight=False`.
-- Умную дедупликацию подпунктов (`1.5` и `1.5a`, `1.9а` и `1.9б`) и парковок в радиусе 800 м от объекта,
-  чтобы автомобильный роутер OSRM не строил двойные петли к парковке и пешеходной зоне замка одновременно.
+- Анализ `<styleUrl>` иконок Google My Maps в комбинации с семантикой названия и описания.
+- Разделение сущности места (`layer_category`: `attraction`, `viewpoint`, `parking`, `waypoint`,
+  `snack`, `meal`, `hotel`, `entertainment`, `logistics`) и флага опциональности (`is_optional`).
+- Глубокий анализ веток альтернатив (`branch_group`, `branch_option`): первая опция (`branch_option == 1`
+  или вариант `а`) ВСЕГДА включается в маршрут по умолчанию (`is_active_in_route = True`).
+- Связывание парковок и замков (`linked_place_id`, порядок `Парковка -> Пешком -> Объект`, `transport_mode = "walking"`).
+- Автоматическое заполнение `rating`, `reviews_count` и `price_level`.
 """
 
 import json
@@ -24,6 +20,12 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models import Place
+from app.services.kml_branches_and_parking import (
+    assign_branches_and_defaults,
+     extract_explicit_branch_option,
+    parse_kml_style_icon,
+)
+from app.services.place_metadata import enrich_place_metadata
 
 KML_NS = {"kml": "http://www.opengis.net/kml/2.2"}
 PARKING_OBJECT_DEDUP_METERS = 800.0
@@ -59,14 +61,7 @@ def haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> floa
 
 
 def extract_number_and_suffix(name: str) -> tuple[str | None, str]:
-    """Извлекает базовый номер точки (например `'1.5'`) и буквенный суффикс (`'a'`, `'б'`).
-
-    Args:
-        name (str): Название точки из KML.
-
-    Returns:
-        tuple[str | None, str]: `(base_number, letter_suffix_lower)`.
-    """
+    """Извлекает базовый номер точки (`'1.5'`) и буквенный суффикс (`'a'`, `'б'`)."""
     m = POINT_NUM_RE.match(name)
     if not m:
         return None, ""
@@ -77,6 +72,7 @@ def extract_links_and_clean_text(
     raw_html: str, lat: float, lng: float, name: str
 ) -> tuple[list[dict[str, str]], str]:
     """Извлекает ссылки из HTML-описания KML и очищает текст для Markdown-заметки."""
+    _ = name
     links: list[dict[str, str]] = []
     clean_text = raw_html or ""
 
@@ -118,44 +114,48 @@ def detect_day_and_category(
     day_num = int(day_match.group(1) or day_match.group(2)) if day_match else 0
 
     if any(w in fname for w in ["еда", "колыб", "ресторан", "кафе", "обед", "food"]):
-        return day_num, "food"
-    if any(
-        w in fname
-        for w in ["развлеч", "сыр", "лошад", "терм", "активн", "мастер", "fun"]
-    ):
+        return day_num, "meal"
+    if any(w in fname for w in ["развлеч", "сыр", "лошад", "терм", "активн", "мастер", "fun"]):
         return day_num, "entertainment"
     if any(w in fname for w in ["ночлег", "отел", "апарт", "жилье", "hotel", "sleep"]):
         return day_num, "hotel"
     if any(w in fname for w in ["опци", "запас", "альтерн", "optional"]):
-        return day_num, "optional"
+        return day_num, "attraction"
 
-    return (day_num or fallback_day), "main"
+    return (day_num or fallback_day), "attraction"
 
 
 def analyze_place_semantics(
-    name: str, description: str = "", folder_category: str = "main"
+    name: str,
+    description: str = "",
+    folder_category: str = "main",
+    style_url: str | None = None,
 ) -> dict[str, Any]:
-    """Семантически анализирует название и описание точки (RU/SK/EN).
+    """Комбинирует `<styleUrl>` и семантику названия/описания для определения слоя, тайминга и режима движения.
 
     Args:
         name (str): Название точки из KML.
         description (str): Очищенный текст описания точки.
         folder_category (str): Категория родительской папки `<Folder>`.
+        style_url (str | None): Код стиля `<styleUrl>` из KML.
 
     Returns:
-        dict[str, Any]: Словарь с ключами `layer_category`, `planned_duration_min`,
-            `requires_daylight`, `is_active_in_route`, `semantic_group`.
+        dict[str, Any]: Словарь с полями `layer_category`, `is_optional`, `transport_mode`,
+            `planned_duration_min`, `requires_daylight`, `is_active_in_route`, `semantic_group`,
+            `rating`, `reviews_count`, `price_level`.
     """
     n_low = name.lower()
     full_low = f"{n_low} {description.lower()}"
+    icon_code, icon_layer = parse_kml_style_icon(style_url)
 
     is_optional = bool(
         re.search(r"\bопц|\bопция|альтернатив|\boptional\b", n_low)
         or ("по желанию" in n_low and not n_low.startswith("5.4б"))
         or folder_category == "optional"
     )
+    explicit_opt_num = extract_explicit_branch_option(name)
 
-    is_start_or_finish = any(
+    is_logistics = icon_code in ("1504", "1741", "1684") or any(
         w in n_low
         for w in [
             "[старт",
@@ -166,17 +166,21 @@ def analyze_place_semantics(
             "[финиш",
             "возврат авто",
             "возврат машины",
+            "kaufland",
+            "avion shopping",
         ]
     )
 
-    is_parking = any(
-        w in n_low for w in ["парковка", "паркинг", "parking", "parkovisko", "стоянка"]
+    is_parking = (
+        icon_code == "1644"
+        or any(w in n_low for w in ["парковка", "паркинг", "parking", "parkovisko", "стоянка"])
     ) and not any(
         w in n_low for w in ["[прогулка", "[ужин", "[перекус", "[ночевка", "[сад"]
     )
 
-    is_transit = (
-        any(
+    is_waypoint = (
+        icon_code in ("1538", "1528", "1739")
+        or any(
             w in n_low
             for w in [
                 "трасса",
@@ -186,31 +190,23 @@ def analyze_place_semantics(
                 "[проезд",
                 "переезд",
                 "съезд",
-                "серпантин",
                 "дорога",
                 "cesta",
             ]
         )
-        and "cesta v čase" not in n_low
+    ) and not any(
+        w in n_low for w in ["cesta v čase", "[фото-стоп", "мануфактура", "парковка"]
     )
 
-    is_overnight = any(
-        w in n_low
-        for w in ["ночевка", "ночлег", "отель", "hotel", "penzión", "апартамент"]
+    is_hotel = (
+        icon_code == "1602"
+        or any(w in n_low for w in ["ночевка", "ночлег", "отель", "hotel", "penzión", "апартамент"])
     ) and not any(w in n_low for w in ["ужин", "перекус", "обед"])
 
-    is_dinner_or_evening = any(
-        w in n_low
-        for w in ["ужин", "вечер", "площадь", "námestie", "гусиный", "husacie"]
-    )
-
-    is_food = any(
+    is_snack = icon_code in ("1567", "1766") or any(
         w in n_low
         for w in [
             "перекус",
-            "обед",
-            "колыба",
-            "koliba",
             "салаш",
             "salaš",
             "кафе",
@@ -219,20 +215,31 @@ def analyze_place_semantics(
             "kafé",
             "kaviareň",
             "mačkafé",
-            "ресторан",
-            "reštaurácia",
             "шоколад",
             "сыр",
             "korbáčiky",
-            "пир",
-            "гусь",
             "медоварня",
+        ]
+    )
+
+    is_meal = icon_code in ("1577", "1534") or any(
+        w in n_low
+        for w in [
+            "ужин",
+            "обед",
+            "колыба",
+            "koliba",
+            "ресторан",
+            "reštaurácia",
+            "пир",
+            "гусиный",
+            "husacie",
             "пивовар",
             "pivovar",
         ]
     )
 
-    is_viewpoint = any(
+    is_viewpoint = icon_code in ("1535", "1502", "1523", "1580") or any(
         w in n_low
         for w in [
             "фото",
@@ -248,133 +255,78 @@ def analyze_place_semantics(
             "viadukt",
             "аномалия",
             "окно в прошлое",
-            "озеро",
-            "водопад",
             "фонтан",
             "скульптур",
         ]
     )
 
-    is_thermal = any(
+    is_entertainment = icon_code in ("1697", "1832", "1507") or any(
         w in full_low
-        for w in ["терм", "аквапарк", "thermal", "aquarelax", "bešeňová", "vrbov"]
+        for w in [
+            "терм",
+            "аквапарк",
+            "thermal",
+            "aquarelax",
+            "bešeňová",
+            "vrbov",
+            "лабиринт",
+            "зоопарк",
+            "zoo kontakt",
+            "cesta v čase",
+            "развлекаловка",
+        ]
     )
 
-    if is_start_or_finish:
-        duration, daylight, cat, group = 0, False, "main", "start_finish"
+    transport_mode = "driving"
+    if is_logistics:
+        duration = 30 if "kaufland" in n_low or "тц" in n_low else 0
+        daylight, cat, group = False, "logistics", "start_finish"
+        if "edencars" in n_low and "возврат" not in n_low:
+            transport_mode = "walking"
     elif is_parking:
-        duration, daylight, cat, group = 0, False, "main", "parking"
-    elif is_transit:
-        duration, daylight, cat, group = 5, True, "main", "transit"
-    elif is_overnight:
+        duration, daylight, cat, group = 0, False, "parking", "parking"
+    elif is_waypoint:
+        duration, daylight, cat, group = 0, True, "waypoint", "transit"
+        transport_mode = "pass_through"
+    elif is_hotel:
         duration, daylight, cat, group = 0, False, "hotel", "overnight"
-    elif is_dinner_or_evening:
-        cat = "food" if ("ужин" in n_low or "пир" in n_low) else "hotel"
-        group = "dinner" if cat == "food" else "evening"
-        duration, daylight = 60, False
-    elif is_food or folder_category == "food":
-        duration, daylight, cat, group = 45, False, "food", "food"
+    elif is_snack and "[фото-стоп" not in n_low:
+        duration, daylight, cat, group = 35, False, "snack", "food"
+    elif is_meal or folder_category in ("food", "meal"):
+        duration, daylight, cat, group = 60, False, "meal", "dinner"
+    elif is_entertainment or folder_category == "entertainment":
+        duration, daylight, cat, group = 90, False, "entertainment", "attraction"
     elif is_viewpoint:
-        duration, daylight, cat, group = 20, True, "main", "viewpoint"
-    elif is_thermal:
-        duration, daylight, cat, group = 60, False, "entertainment", "attraction"
+        duration = 35 if is_snack else 20
+        daylight, cat, group = True, "viewpoint", "viewpoint"
     else:
+        cat = icon_layer if icon_layer and icon_layer != "waypoint" else "attraction"
         duration = 60
-        daylight = folder_category not in ("hotel", "food", "entertainment")
-        cat = folder_category if folder_category != "main" else "main"
+        daylight = not any(w in n_low for w in ["вечер", "ужин", "ноч"])
         group = "attraction"
 
-    if is_optional:
-        cat = "optional"
+    if explicit_opt_num == 1:
+        is_active = True
+    elif is_optional:
         is_active = False
     else:
         is_active = folder_category not in ("optional", "entertainment")
 
+    meta = enrich_place_metadata(name, description, cat)
     return {
         "layer_category": cat,
+        "is_optional": is_optional,
+        "branch_group": None,
+        "branch_option": explicit_opt_num,
+        "transport_mode": transport_mode,
         "planned_duration_min": duration,
         "requires_daylight": daylight,
         "is_active_in_route": is_active,
         "semantic_group": group,
+        "rating": meta["rating"],
+        "reviews_count": meta["reviews_count"],
+        "price_level": meta["price_level"],
     }
-
-
-def _deduplicate_folder_items(items: list[dict[str, Any]], day_number: int, folder_cat: str) -> None:
-    """Деактивирует технические подпункты (`1.5a`), дубли парковок в радиусе 800 м и вторые альтернативы.
-
-    1. Внутри группы с одинаковым базовым номером (`X.Y`, например `1.4` + `1.4а..в` или `1.9а` + `1.9б`):
-       - Если есть точка без суффикса (`X.Y`) и она не парковка — активна только она, а все `X.Yа/б/в` получают `is_active_in_route = False`.
-       - Если все точки группы имеют буквенный суффикс (`1.9а`, `1.9б`), активной выбирается первая не-парковочная точка с `duration > 0` (например `1.9б. [ПАРК / ДВОР] Замок Бойнице`), а парковка `1.9а` получает `is_active_in_route = False`.
-    2. Любая парковка (`semantic_group == "parking"`), находящаяся в радиусе <= 800 м от активного не-парковочного объекта этого же дня, получает `is_active_in_route = False`, чтобы OSRM не строил петлю и на парковку, и в пешеходную зону замка.
-    3. Подряд идущие однотипные парковки или ужины: активен только первый вариант.
-    """
-    by_base_num: dict[str, list[dict[str, Any]]] = {}
-    for it in items:
-        bnum = it["base_num"]
-        if bnum:
-            by_base_num.setdefault(bnum, []).append(it)
-
-    for bnum, group in by_base_num.items():
-        if len(group) < 2:
-            continue
-        active_candidates = [g for g in group if g["sem"]["is_active_in_route"]]
-        if not active_candidates:
-            continue
-
-        # Ищем главную точку без буквенного суффикса (например 1.5 или 3.1), которая не является парковкой
-        exact_main = next(
-            (
-                g
-                for g in active_candidates
-                if g["suffix"] == "" and g["sem"]["semantic_group"] != "parking"
-            ),
-            None,
-        )
-        # Иначе берем первую не-парковочную точку с временем осмотра > 0 (например 1.9б вместо парковки 1.9а)
-        best_non_parking = next(
-            (
-                g
-                for g in active_candidates
-                if g["sem"]["semantic_group"] != "parking"
-                and g["sem"]["planned_duration_min"] > 0
-            ),
-            None,
-        )
-        winner = exact_main or best_non_parking or active_candidates[0]
-
-        for g in group:
-            if g is not winner:
-                g["sem"]["is_active_in_route"] = False
-                if g["sem"]["semantic_group"] in ("dinner", "food", "viewpoint"):
-                    g["sem"]["layer_category"] = "optional"
-
-    # Отключаем парковки в радиусе 800 м от любого активного объекта дня (кроме самой парковки)
-    active_objects = [
-        it
-        for it in items
-        if it["sem"]["is_active_in_route"]
-        and it["sem"]["semantic_group"] != "parking"
-    ]
-    for it in items:
-        if it["sem"]["semantic_group"] == "parking" and it["sem"]["is_active_in_route"]:
-            near_object = any(
-                haversine_meters(it["lat"], it["lng"], obj["lat"], obj["lng"])
-                <= PARKING_OBJECT_DEDUP_METERS
-                for obj in active_objects
-            )
-            if near_object:
-                it["sem"]["is_active_in_route"] = False
-
-    # Подряд идущие парковки или ужины без номеров
-    prev_group: str | None = None
-    for it in items:
-        cur_group = it["sem"]["semantic_group"]
-        if cur_group in ("parking", "dinner", "food") and prev_group == cur_group:
-            it["sem"]["layer_category"] = "optional"
-            it["sem"]["is_active_in_route"] = False
-        if day_number == 0 and folder_cat != "main":
-            it["sem"]["is_active_in_route"] = False
-        prev_group = cur_group
 
 
 def import_kml_to_trip(
@@ -383,7 +335,7 @@ def import_kml_to_trip(
     kml_bytes: bytes,
     updated_by: str = "System",
 ) -> dict[str, int]:
-    """Импортирует KML-файл в БД поездки с семантическим анализом и дедупликацией подпунктов."""
+    """Импортирует KML-файл в БД поездки с анализом `<styleUrl>`, веток и связкой парковок."""
     trip_dir.mkdir(parents=True, exist_ok=True)
     places_dir = trip_dir / "places"
     places_dir.mkdir(parents=True, exist_ok=True)
@@ -431,10 +383,13 @@ def import_kml_to_trip(
                 continue
             lng, lat = float(parts[0]), float(parts[1])
 
+            style_el = pm.find("kml:styleUrl", KML_NS)
+            style_url = style_el.text.strip() if style_el is not None and style_el.text else None
+
             desc_el = pm.find("kml:description", KML_NS)
             raw_desc = desc_el.text if desc_el is not None and desc_el.text else ""
             links, clean_desc = extract_links_and_clean_text(raw_desc, lat, lng, name)
-            sem = analyze_place_semantics(name, clean_desc, folder_cat)
+            sem = analyze_place_semantics(name, clean_desc, folder_cat, style_url=style_url)
             base_num, suffix = extract_number_and_suffix(name)
 
             parsed_items.append(
@@ -448,10 +403,14 @@ def import_kml_to_trip(
                     "sem": sem,
                     "base_num": base_num,
                     "suffix": suffix,
+                    "linked_partner_item": None,
+                    "orm_place": None,
                 }
             )
 
-        _deduplicate_folder_items(parsed_items, day_number, folder_cat)
+        assign_branches_and_defaults(
+            parsed_items, day_number, folder_cat, haversine_meters
+        )
 
         for item in parsed_items:
             idx = item["idx"]
@@ -490,11 +449,20 @@ def import_kml_to_trip(
                     matched.day_number = day_number
                 matched.sort_order = idx
                 matched.layer_category = sem["layer_category"]
+                matched.is_optional = sem["is_optional"]
+                matched.branch_group = sem["branch_group"]
+                matched.branch_option = sem["branch_option"]
+                matched.transport_mode = sem["transport_mode"]
                 matched.planned_duration_min = sem["planned_duration_min"]
                 matched.requires_daylight = sem["requires_daylight"]
                 matched.is_active_in_route = sem["is_active_in_route"]
+                if matched.rating is None:
+                    matched.rating = sem["rating"]
+                matched.reviews_count = sem["reviews_count"]
+                matched.price_level = sem["price_level"]
                 matched.external_links_json = json.dumps(links, ensure_ascii=False)
                 matched.updated_by = updated_by
+                item["orm_place"] = matched
                 stats["updated"] += 1
             else:
                 base_slug = (
@@ -515,16 +483,24 @@ def import_kml_to_trip(
                     day_number=day_number,
                     sort_order=idx,
                     layer_category=sem["layer_category"],
+                    is_optional=sem["is_optional"],
+                    branch_group=sem["branch_group"],
+                    branch_option=sem["branch_option"],
+                    transport_mode=sem["transport_mode"],
                     status="planned",
                     is_active_in_route=sem["is_active_in_route"],
                     is_unplanned=False,
                     requires_daylight=sem["requires_daylight"],
                     planned_duration_min=sem["planned_duration_min"],
+                    rating=sem["rating"],
+                    reviews_count=sem["reviews_count"],
+                    price_level=sem["price_level"],
                     external_links_json=json.dumps(links, ensure_ascii=False),
                     created_by=updated_by,
                     updated_by=updated_by,
                 )
                 db.add(new_place)
+                item["orm_place"] = new_place
                 stats["created"] += 1
 
                 md_path = places_dir / f"{slug}.md"
@@ -533,6 +509,13 @@ def import_kml_to_trip(
                     if clean_desc:
                         md_content += f"## Заметки из карты\n{clean_desc}\n\n"
                     md_path.write_text(md_content, encoding="utf-8")
+
+        db.flush()
+        for item in parsed_items:
+            partner = item.get("linked_partner_item")
+            orm_pl = item.get("orm_place")
+            if orm_pl is not None and partner is not None and partner.get("orm_place") is not None:
+                orm_pl.linked_place_id = partner["orm_place"].id
 
     db.commit()
     return stats

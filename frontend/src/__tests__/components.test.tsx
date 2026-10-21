@@ -292,26 +292,42 @@ export function testDayTimelineConflictResolutionScenario(): void {
   const onSwitchAlternative = vi.fn().mockResolvedValue(undefined);
   const onTogglePlaceActive = vi.fn().mockResolvedValue(undefined);
   const onSetPreviewPlaceId = vi.fn();
+  const onAcceptPreviewPlace = vi.fn().mockResolvedValue(undefined);
+  const onApplyBranchPreset = vi.fn().mockResolvedValue(undefined);
+  const onChangeLayer = vi.fn().mockResolvedValue(undefined);
+  const onChangeTransportMode = vi.fn().mockResolvedValue(undefined);
 
   const altPlaceA: Place = {
     ...MOCK_PLACE,
     id: 1,
     name: "1.9а. [ПАРКОВКА] Замок Бойнице",
+    layer_category: "parking",
     is_active_in_route: false,
     planned_duration_min: 0,
+    branch_group: "day1_bojnice_branch",
+    branch_option: 1,
   };
   const altPlaceB: Place = {
     ...MOCK_PLACE,
     id: 2,
     name: "1.9б. [ПАРК / ДВОР] Замок Бойнице",
+    layer_category: "attraction",
+    transport_mode: "walking",
+    linked_place_id: 1,
+    rating: 4.8,
+    reviews_count: 14500,
+    price_level: "Вход ~15 €",
     is_active_in_route: true,
     planned_duration_min: 120,
+    branch_group: "day1_bojnice_branch",
+    branch_option: 2,
   };
   const optionalPlace: Place = {
     ...MOCK_PLACE,
     id: 3,
     name: "1.7б. [ОПЦ / ФОТО-СТОП] Вид с моста на Тренчинский замок",
-    layer_category: "optional",
+    layer_category: "viewpoint",
+    is_optional: true,
     is_active_in_route: false,
     planned_duration_min: 20,
   };
@@ -329,6 +345,9 @@ export function testDayTimelineConflictResolutionScenario(): void {
         detour_delta_min: 25,
         detour_delta_km: 18.0,
         geometry_coords: [],
+        warnings: [
+          "⚠️ ВНИМАНИЕ: ВЫ ОПАЗДЫВАЕТЕ В АЭРОПОРТ БРАТИСЛАВЫ (возврат машины к 14:30)!",
+        ],
         stops: [
           {
             place_id: 2,
@@ -340,6 +359,9 @@ export function testDayTimelineConflictResolutionScenario(): void {
             planned_duration_min: 120,
             drive_from_prev_min: 45,
             distance_from_prev_km: 38.5,
+            transport_mode: "walking",
+            elevation_gain_m: 42,
+            slope_warning: "↗ Подъем +42 м",
             sunset_time: "16:45",
             close_time: "17:00",
             requires_daylight: true,
@@ -353,9 +375,13 @@ export function testDayTimelineConflictResolutionScenario(): void {
       }}
       previewPlaceId={3}
       onSetPreviewPlaceId={onSetPreviewPlaceId}
+      onAcceptPreviewPlace={onAcceptPreviewPlace}
       onTogglePlaceActive={onTogglePlaceActive}
       onSwitchAlternative={onSwitchAlternative}
+      onApplyBranchPreset={onApplyBranchPreset}
       onChangeDuration={onChangeDuration}
+      onChangeLayer={onChangeLayer}
+      onChangeTransportMode={onChangeTransportMode}
       onForceKeepPlace={onForceKeep}
       onSkipPlace={onSkip}
       onPostponePlace={onPostpone}
@@ -374,6 +400,22 @@ export function testDayTimelineConflictResolutionScenario(): void {
 
   expect(screen.getByText(/Не успеваем до закрытия/)).toBeInTheDocument();
   expect(screen.getByText(/\+25 мин крюк/)).toBeInTheDocument();
+  expect(screen.getByText(/ОПАЗДЫВАЕТЕ В АЭРОПОРТ/)).toBeInTheDocument();
+  expect(screen.getByText("↗ Подъем +42 м")).toBeInTheDocument();
+  expect(screen.getByText("Вход ~15 €")).toBeInTheDocument();
+  expect(screen.getByText("Пешком от парковки")).toBeInTheDocument();
+
+  // Проверяем кнопку [✓ Принять в маршрут] в баннере What-If
+  fireEvent.click(screen.getByText("✓ Принять в маршрут"));
+  expect(onAcceptPreviewPlace).toHaveBeenCalledWith(3);
+
+  // Проверяем кнопки быстрых пресетов над развилкой [Вариант 1] | [Вариант 2] | [Включить оба]
+  fireEvent.click(screen.getByText("Включить оба"));
+  expect(onApplyBranchPreset).toHaveBeenCalledWith(
+    "day1_bojnice_branch",
+    "both",
+    [altPlaceA, altPlaceB]
+  );
 
   // Проверяем, что у примеренной точки 1.7б чекбокс отмечен и клик снимает галочку (передает false)
   const optCheckbox = screen.getByLabelText(
@@ -603,7 +645,9 @@ export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promis
 
   // Открываем диалог подтверждения названия по кнопке «Добавить в маршрут»
   fireEvent.click(screen.getByText("Добавить в маршрут"));
-  const nameInput = screen.getByLabelText("Название точки в маршруте:") as HTMLInputElement;
+  const nameInput = screen.getByLabelText(
+    "Название и слой точки в маршруте:"
+  ) as HTMLInputElement;
   expect(nameInput.value).toBe("Дорога / Трасса № 1753 (в районе Липтов)");
 
   // Кнопка ✕ внутри поля ввода очищает старое имя в 1 клик
@@ -628,7 +672,8 @@ export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promis
       19.1,
       false,
       1,
-      2
+      2,
+      "attraction"
     );
   });
 }

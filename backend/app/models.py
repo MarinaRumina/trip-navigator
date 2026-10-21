@@ -2,8 +2,8 @@
 
 Каждая поездка в TripPilot имеет собственную изолированную базу SQLite
 в режиме WAL (`data/trips/{trip_slug}/trip.db`), содержащую настройки поездки,
-точки маршрута, буфер незапланированных остановок, мультивалютные расходы,
-координаты участников, журнал действий и историю чата с ИИ-штурманом.
+динамические слои точек (`PlaceLayer`), точки маршрута (`Place`), буфер остановок,
+мультивалютные расходы, координаты участников, кэш маршрутов и высот.
 """
 
 from datetime import datetime, timezone
@@ -23,26 +23,12 @@ Base = declarative_base()
 
 
 def utc_now() -> datetime:
-    """Возвращает текущее время в UTC без tzinfo для совместимости с SQLite DateTime.
-
-    Returns:
-        datetime: Текущий момент времени в UTC.
-    """
+    """Возвращает текущее время в UTC без tzinfo для совместимости с SQLite DateTime."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class TripSettings(Base):
-    """Глобальные настройки конкретной поездки, включая даты и курсы валют.
-
-    Attributes:
-        id (int): Первичный ключ настроек.
-        name (str): Отображаемое название поездки (по умолчанию «Словакия 2026»).
-        slug (str): Уникальный строковый идентификатор папки поездки.
-        base_currency (str): Базовая валюта учета бюджета (по умолчанию EUR).
-        start_date (str): Дата начала поездки в формате YYYY-MM-DD.
-        end_date (str): Дата окончания поездки в формате YYYY-MM-DD.
-        fx_rates_json (str): JSON-словарь курсов валют (EUR, USD, ILS) к базовой валюте.
-    """
+    """Глобальные настройки конкретной поездки, включая даты и курсы валют."""
 
     __tablename__ = "trip_settings"
 
@@ -59,41 +45,36 @@ class TripSettings(Base):
     )
 
 
-class Place(Base):
-    """Точка маршрута или локация на карте (основной план, опции, еда, отели, парковка).
+class PlaceLayer(Base):
+    """Динамический слой / тип точек маршрута (предзаполненные системные + пользовательские).
 
     Attributes:
-        id (int): Уникальный идентификатор точки.
-        slug (str): Уникальный идентификатор файла описания `places/{slug}.md`.
-        kml_feature_id (str | None): Идентификатор объекта из KML для идемпотентного Upsert.
-        name (str): Название локации.
-        lat (float): Географическая широта.
-        lng (float): Географическая долгота.
-        day_number (int | None): Номер дня (1..8) или 0 для глобального слоя без привязки ко дню.
-        sort_order (int): Порядковый номер локации внутри маршрута дня.
-        layer_category (str): Категория слоя (`main`, `optional`, `food`, `entertainment`, `hotel`, `parking`).
-        status (str): Статус посещения (`planned`, `visited`, `skipped`, `postponed`).
-        is_active_in_route (bool): Включена ли точка в текущий расчет маршрута OSRM (чекбокс).
-        is_unplanned (bool): Добавлена ли точка «на лету» (клик по карте, поиск или авто-кластер).
-        skip_reason (str | None): Причина пропуска точки.
-        postponed_from_day (int | None): Из какого дня была перенесена точка.
-        postponed_to_day (int | None): На какой день была перенесена точка.
-        open_time (str | None): Время открытия локации в формате HH:MM.
-        close_time (str | None): Время закрытия локации в формате HH:MM.
-        requires_daylight (bool): Требуется ли световой день (для природы, замков, смотровых).
-        planned_duration_min (int): Планируемое время осмотра в минутах.
-        external_links_json (str): JSON-массив внешних ссылок `[{title, url}]`.
-        arrived_at (datetime | None): Фактическое время прибытия (Check-in).
-        departed_at (datetime | None): Фактическое время выезда (Check-out).
-        actual_duration_min (int | None): Фактическая длительность визита в минутах.
-        rating (int | None): Оценка от 1 до 5 звезд.
-        user_review (str | None): Текстовый отзыв участников.
-        photos_json (str): JSON-список прикрепленных фотографий из папки `uploads/`.
-        force_keep_despite_conflict (bool): Флаг «Всё равно едем» при конфликте с закатом/закрытием.
-        created_by (str): Имя участника, создавшего запись.
-        updated_by (str): Имя участника, последним обновившего запись.
-        updated_at (datetime): Дата и время последнего обновления.
+        id (int): Первичный ключ слоя.
+        slug (str): Уникальный строковый код слоя (`attraction`, `viewpoint`, `parking`, `waypoint` и т.д.).
+        title_ru (str): Название слоя на русском языке.
+        title_he (str): Название слоя на иврите.
+        icon_name (str): Имя SVG-иконки Lucide (`Landmark`, `Camera`, `ParkingCircle`, `Route` и т.д.).
+        color_hex (str): HEX-цвет маркера на карте.
+        default_duration_min (int): Длительность осмотра по умолчанию (мин).
+        default_transport_mode (str): Режим достижения по умолчанию (`driving` | `walking` | `pass_through`).
+        is_system (bool): Является ли слой системным предзаполненным.
     """
+
+    __tablename__ = "place_layers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    slug = Column(String, unique=True, index=True, nullable=False)
+    title_ru = Column(String, nullable=False)
+    title_he = Column(String, nullable=False, default="")
+    icon_name = Column(String, nullable=False, default="MapPin")
+    color_hex = Column(String, nullable=False, default="#2563eb")
+    default_duration_min = Column(Integer, nullable=False, default=60)
+    default_transport_mode = Column(String, nullable=False, default="driving")
+    is_system = Column(Boolean, nullable=False, default=False)
+
+
+class Place(Base):
+    """Точка маршрута или локация на карте с поддержкой слоев, веток, режима движения и рейтингов."""
 
     __tablename__ = "places"
 
@@ -105,7 +86,12 @@ class Place(Base):
     lng = Column(Float, nullable=False)
     day_number = Column(Integer, nullable=True, default=0)
     sort_order = Column(Integer, nullable=False, default=1)
-    layer_category = Column(String, nullable=False, default="main")
+    layer_category = Column(String, nullable=False, default="attraction")
+    is_optional = Column(Boolean, nullable=False, default=False)
+    branch_group = Column(String, nullable=True)
+    branch_option = Column(Integer, nullable=True)
+    transport_mode = Column(String, nullable=False, default="driving")
+    linked_place_id = Column(Integer, nullable=True)
     status = Column(String, nullable=False, default="planned")
     is_active_in_route = Column(Boolean, nullable=False, default=True)
     is_unplanned = Column(Boolean, nullable=False, default=False)
@@ -120,7 +106,9 @@ class Place(Base):
     arrived_at = Column(DateTime, nullable=True)
     departed_at = Column(DateTime, nullable=True)
     actual_duration_min = Column(Integer, nullable=True)
-    rating = Column(Integer, nullable=True)
+    rating = Column(Float, nullable=True)
+    reviews_count = Column(Integer, nullable=True)
+    price_level = Column(String, nullable=True)
     user_review = Column(Text, nullable=True)
     photos_json = Column(Text, nullable=False, default="[]")
     force_keep_despite_conflict = Column(Boolean, nullable=False, default=False)
@@ -130,19 +118,7 @@ class Place(Base):
 
 
 class UnconfirmedStop(Base):
-    """Буфер обнаруженных фоновых остановок (Stay-Point кластеров от 4 минут).
-
-    Attributes:
-        id (int): Первичный ключ остановки.
-        lat (float): Широта центра кластера остановки.
-        lng (float): Долгота центра кластера остановки.
-        started_at (datetime): Время начала остановки.
-        ended_at (datetime): Время окончания остановки.
-        duration_min (int): Длительность остановки в минутах.
-        suggested_name (str | None): Предложенное название из обратного геокодирования Nominatim.
-        status (str): Статус (`pending`, `promoted_to_place`, `discarded`).
-        detected_by_user (str): Имя участника, по чьему треку обнаружена остановка.
-    """
+    """Буфер обнаруженных фоновых остановок (Stay-Point кластеров от 4 минут)."""
 
     __tablename__ = "unconfirmed_stops"
 
@@ -158,21 +134,7 @@ class UnconfirmedStop(Base):
 
 
 class Expense(Base):
-    """Запись о расходе с автоматической конвертацией в базовую валюту поездки (EUR).
-
-    Attributes:
-        id (int): Первичный ключ расхода.
-        place_id (int | None): Привязка к конкретной локации (опционально).
-        day_number (int): Номер дня поездки.
-        title (str): Описание расхода.
-        category (str): Категория расхода (например, «Еда», «Билеты», «Топливо»).
-        amount_original (float): Сумма в исходной валюте оплаты.
-        currency_original (str): Исходная валюта (`EUR`, `USD`, `ILS`).
-        amount_base (float): Сумма, сконвертированная в базовую валюту поездки (EUR).
-        exchange_rate_used (float): Использованный курс конвертации.
-        created_by (str): Имя участника, добавившего расход.
-        created_at (datetime): Дата и время создания записи.
-    """
+    """Запись о расходе с автоматической конвертацией в базовую валюту поездки (EUR)."""
 
     __tablename__ = "expenses"
 
@@ -190,12 +152,7 @@ class Expense(Base):
 
 
 class ExpenseCategory(Base):
-    """Справочник категорий расходов (предзаполненные + пользовательские).
-
-    Attributes:
-        id (int): Первичный ключ категории.
-        name (str): Уникальное название категории.
-    """
+    """Справочник категорий расходов (предзаполненные + пользовательские)."""
 
     __tablename__ = "expense_categories"
 
@@ -204,16 +161,7 @@ class ExpenseCategory(Base):
 
 
 class DeviceLocation(Base):
-    """Текущая геопозиция конкретного участника поездки или ручная коррекция.
-
-    Attributes:
-        user_name (str): Имя участника (первичный ключ).
-        lat (float): Широта.
-        lng (float): Долгота.
-        accuracy_meters (float): Погрешность GPS в метрах.
-        is_manual_override (bool): Установлена ли точка вручную кнопкой «Поправить геопозицию».
-        updated_at (datetime): Время получения сигнала.
-    """
+    """Текущая геопозиция конкретного участника поездки или ручная коррекция."""
 
     __tablename__ = "device_locations"
 
@@ -226,16 +174,7 @@ class DeviceLocation(Base):
 
 
 class GpsPing(Base):
-    """История GPS-пингов для работы алгоритма Stay-Point Cluster (>= 4 минут в радиусе 250 м).
-
-    Attributes:
-        id (int): Первичный ключ пинга.
-        user_name (str): Имя участника.
-        lat (float): Широта.
-        lng (float): Долгота.
-        accuracy_meters (float): Погрешность измерения в метрах.
-        timestamp (datetime): Время фиксации координаты.
-    """
+    """История GPS-пингов для работы алгоритма Stay-Point Cluster (>= 4 минут в радиусе 250 м)."""
 
     __tablename__ = "gps_pings"
 
@@ -248,15 +187,7 @@ class GpsPing(Base):
 
 
 class AuditLog(Base):
-    """Журнал изменений маршрута, статусов и бюджета участниками поездки.
-
-    Attributes:
-        id (int): Первичный ключ записи лога.
-        user_name (str): Имя участника, совершившего действие.
-        action_type (str): Тип действия (например, `check_in`, `skip_place`, `add_expense`).
-        description (str): Человекочитаемое описание действия.
-        timestamp (datetime): Время события.
-    """
+    """Журнал изменений маршрута, статусов и бюджета участниками поездки."""
 
     __tablename__ = "audit_logs"
 
@@ -268,16 +199,7 @@ class AuditLog(Base):
 
 
 class ChatMessage(Base):
-    """История переписки участников с ИИ-штурманом Gemini.
-
-    Attributes:
-        id (int): Первичный ключ сообщения.
-        user_name (str): Имя участника (или `Gemini` для ответов ассистента).
-        role (str): Роль отправителя (`user` или `assistant`).
-        content (str): Текст сообщения (Markdown).
-        model_used (str | None): Имя ИИ-модели, сгенерировавшей ответ.
-        timestamp (datetime): Время отправки сообщения.
-    """
+    """История переписки участников с ИИ-штурманом Gemini."""
 
     __tablename__ = "chat_messages"
 
@@ -290,19 +212,7 @@ class ChatMessage(Base):
 
 
 class RouteLegCache(Base):
-    """Кэш рассчитанных дорожных сегментов OSRM (`A -> B`) в SQLite.
-
-    Обеспечивает мгновенный пересчет маршрута и таймингов при перетаскивании
-    карточек (Drag-and-Drop) и переключении чекбоксов без повторных сетевых запросов.
-
-    Attributes:
-        id (int): Первичный ключ записи кэша.
-        leg_key (str): Уникальный ключ сегмента `"lat1,lng1->lat2,lng2"` (округление до 4 знаков).
-        drive_min (int): Время в пути по дорогам в минутах.
-        distance_km (float): Протяженность участка дороги в километрах.
-        geometry_json (str): JSON-массив координат полилинии участка `[[lat, lng], ...]`.
-        updated_at (datetime): Время сохранения сегмента в кэш.
-    """
+    """Кэш рассчитанных дорожных сегментов OSRM (`A -> B`) в SQLite."""
 
     __tablename__ = "route_leg_cache"
 
@@ -313,3 +223,13 @@ class RouteLegCache(Base):
     geometry_json = Column(Text, nullable=False, default="[]")
     updated_at = Column(DateTime, nullable=False, default=utc_now)
 
+
+class ElevationCache(Base):
+    """Кэш высот над уровнем моря (Open-Meteo Elevation API) в SQLite."""
+
+    __tablename__ = "elevation_cache"
+
+    id = Column(Integer, primary_key=True, index=True)
+    coord_key = Column(String, unique=True, index=True, nullable=False)
+    elevation_m = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime, nullable=False, default=utc_now)

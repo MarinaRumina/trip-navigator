@@ -3,8 +3,9 @@
 Обеспечивает:
 - Изолированный файл базы данных `data/trips/{trip_slug}/trip.db` для каждой поездки.
 - Включение режима конкурентного доступа `PRAGMA journal_mode=WAL`.
-- Автоматическую инициализацию схемы таблиц и предзаполнение базовых настроек
-  (`TripSettings`) и категорий расходов (`ExpenseCategory`).
+- Автоматические миграции новых колонок таблицы `places` и `chat_messages`.
+- Предзаполнение базовых настроек (`TripSettings`), категорий расходов (`ExpenseCategory`)
+  и базовых слоев точек (`PlaceLayer`).
 """
 
 import json
@@ -25,19 +26,14 @@ from app.config import (
     sanitize_trip_slug,
 )
 from app.models import AuditLog, Base, ExpenseCategory, Place, TripSettings
-
+from app.services.place_layers import seed_place_layers
 
 # Кэш движков SQLAlchemy по абсолютному пути к файлу trip.db
 _ENGINE_CACHE: dict[str, Engine] = {}
 
 
 def _configure_sqlite_pragma(dbapi_connection, _connection_record) -> None:
-    """Устанавливает PRAGMA journal_mode=WAL и foreign_keys=ON при каждом подключении SQLite.
-
-    Args:
-        dbapi_connection: Низкоуровневое соединение sqlite3.
-        _connection_record: Запись пула соединений SQLAlchemy.
-    """
+    """Устанавливает PRAGMA journal_mode=WAL и foreign_keys=ON при каждом подключении SQLite."""
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL;")
     cursor.execute("PRAGMA synchronous=NORMAL;")
@@ -46,12 +42,28 @@ def _configure_sqlite_pragma(dbapi_connection, _connection_record) -> None:
 
 
 def _ensure_schema_migrations(engine: Engine) -> None:
-    """Гарантирует наличие новых колонок (например, `model_used` в `chat_messages`) в существующих БД."""
+    """Гарантирует наличие новых колонок в таблицах `places` и `chat_messages` в существующих БД."""
     with engine.begin() as conn:
-        rows = conn.execute(text("PRAGMA table_info(chat_messages);")).fetchall()
-        col_names = {str(r[1]) for r in rows}
-        if rows and "model_used" not in col_names:
+        chat_rows = conn.execute(text("PRAGMA table_info(chat_messages);")).fetchall()
+        chat_cols = {str(r[1]) for r in chat_rows}
+        if chat_rows and "model_used" not in chat_cols:
             conn.execute(text("ALTER TABLE chat_messages ADD COLUMN model_used VARCHAR;"))
+
+        place_rows = conn.execute(text("PRAGMA table_info(places);")).fetchall()
+        place_cols = {str(r[1]) for r in place_rows}
+        if place_rows:
+            migrations = [
+                ("is_optional", "ALTER TABLE places ADD COLUMN is_optional BOOLEAN NOT NULL DEFAULT 0;"),
+                ("branch_group", "ALTER TABLE places ADD COLUMN branch_group VARCHAR;"),
+                ("branch_option", "ALTER TABLE places ADD COLUMN branch_option INTEGER;"),
+                ("transport_mode", "ALTER TABLE places ADD COLUMN transport_mode VARCHAR NOT NULL DEFAULT 'driving';"),
+                ("linked_place_id", "ALTER TABLE places ADD COLUMN linked_place_id INTEGER;"),
+                ("reviews_count", "ALTER TABLE places ADD COLUMN reviews_count INTEGER;"),
+                ("price_level", "ALTER TABLE places ADD COLUMN price_level VARCHAR;"),
+            ]
+            for col_name, ddl in migrations:
+                if col_name not in place_cols:
+                    conn.execute(text(ddl))
 
 
 def get_engine_for_trip(trip_slug: str) -> Engine:
@@ -82,9 +94,7 @@ def get_engine_for_trip(trip_slug: str) -> Engine:
 
 
 def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
-    """Предзаполняет базу поездки начальными настройками и категориями расходов.
-
-    Выполняется идемпотентно при первом открытии базы данных поездки.
+    """Предзаполняет базу поездки начальными настройками, слоями точек и категориями расходов.
 
     Args:
         engine (Engine): Движок SQLAlchemy для базы данных поездки.
@@ -108,6 +118,8 @@ def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
                 fx_rates_json=json.dumps(DEFAULT_FX_RATES, ensure_ascii=False),
             )
             session.add(settings)
+
+        seed_place_layers(session)
 
         existing_cats = {c.name for c in session.query(ExpenseCategory).all()}
         for cat_name in PRE_SEEDED_EXPENSE_CATEGORIES:
@@ -139,28 +151,14 @@ def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
 
 
 def create_session_for_trip(trip_slug: str) -> Session:
-    """Создает и возвращает новую сессию SQLAlchemy для заданной поездки.
-
-    Args:
-        trip_slug (str): Идентификатор поездки.
-
-    Returns:
-        Session: Открытая сессия базы данных.
-    """
+    """Создает и возвращает новую сессию SQLAlchemy для заданной поездки."""
     engine = get_engine_for_trip(trip_slug)
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     return session_factory()
 
 
 def get_db(trip_slug: str) -> Generator[Session, None, None]:
-    """FastAPI-зависимость (Dependency), предоставляющая сессию БД для `trip_slug` из URL.
-
-    Args:
-        trip_slug (str): Параметр пути из URL эндпоинта.
-
-    Yields:
-        Session: Сессия SQLAlchemy для работы с `trip.db`.
-    """
+    """FastAPI-зависимость (Dependency), предоставляющая сессию БД для `trip_slug` из URL."""
     db = create_session_for_trip(trip_slug)
     try:
         yield db
@@ -174,17 +172,7 @@ def log_audit(
     action_type: str,
     description: str,
 ) -> AuditLog:
-    """Записывает действие пользователя в таблицу `AuditLog` текущей поездки.
-
-    Args:
-        db (Session): Активная сессия базы данных.
-        user_name (str): Имя участника («Марина», «Дима», «Вика», «Светлана»).
-        action_type (str): Короткий код действия (например, `place_create`, `check_in`).
-        description (str): Подробное описание изменения.
-
-    Returns:
-        AuditLog: Созданная запись журнала аудита.
-    """
+    """Записывает действие пользователя в таблицу `AuditLog` текущей поездки."""
     entry = AuditLog(
         user_name=user_name or "Марина",
         action_type=action_type,

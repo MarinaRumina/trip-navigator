@@ -16,32 +16,36 @@ import {
   TileLayer,
   Tooltip,
 } from "react-leaflet";
-import { BookOpen, Car, MapPin, X } from "lucide-react";
+import { BookOpen, Car, Footprints, MapPin, X } from "lucide-react";
 import { reverseGeocodePoint } from "../api";
 import { TranslationDictionary } from "../i18n/translations";
 import {
   ConsensusLocation,
   LayerCategory,
   Place,
+  PlaceLayer,
   RouteStopETA,
+  TransportMode,
 } from "../types";
 import { calculateDistanceMeters } from "../utils/navigationLinks";
 import { MapPreviewOverlay, PreviewPinState } from "./MapPreviewOverlay";
 import { MapToolbar } from "./MapToolbar";
 import { MapViewportController } from "./MapViewportController";
-
-const CATEGORY_COLORS: Record<LayerCategory, string> = {
-  main: "#2563eb",
-  optional: "#10b981",
-  entertainment: "#f59e0b",
-  food: "#ef4444",
-  hotel: "#8b5cf6",
-  parking: "#06b6d4",
-};
+import {
+  DEFAULT_PLACE_LAYERS,
+  PlaceRatingPriceBadges,
+  getLayerColorHex,
+} from "./PlaceLayerSelector";
 
 export interface MapViewProps {
   tripSlug?: string;
   places: Place[];
+  layers?: PlaceLayer[];
+  onCreateCustomLayer?: (payload: {
+    title_ru: string;
+    default_duration_min: number;
+    default_transport_mode: TransportMode;
+  }) => Promise<PlaceLayer | void>;
   activeDay: number | null;
   nearMeMode: boolean;
   onSelectDay: (day: number | null, nearMe?: boolean) => void;
@@ -60,7 +64,8 @@ export interface MapViewProps {
     lng: number,
     navigateImmediately: boolean,
     targetDay?: number,
-    targetSortOrder?: number
+    targetSortOrder?: number,
+    layerCategory?: LayerCategory
   ) => Promise<void>;
   onOpenPlaceModal: (place: Place) => void;
   previewPlaceId?: number | null;
@@ -77,6 +82,8 @@ export interface MapViewProps {
 export const MapView: React.FC<MapViewProps> = ({
   tripSlug = "slovakia-2026",
   places,
+  layers = DEFAULT_PLACE_LAYERS,
+  onCreateCustomLayer,
   activeDay,
   nearMeMode,
   onSelectDay,
@@ -95,15 +102,19 @@ export const MapView: React.FC<MapViewProps> = ({
   onTryInRoute,
   t,
 }) => {
-  const [enabledLayers, setEnabledLayers] = useState<
-    Record<LayerCategory, boolean>
-  >({
+  const [enabledLayers, setEnabledLayers] = useState<Record<string, boolean>>({
+    attraction: true,
+    viewpoint: true,
+    parking: true,
+    waypoint: true,
+    snack: true,
+    meal: true,
+    hotel: true,
+    entertainment: true,
+    logistics: true,
     main: true,
     optional: true,
-    entertainment: true,
     food: true,
-    hotel: true,
-    parking: true,
   });
   const [dimPrimaryRoute, setDimPrimaryRoute] = useState(false);
   const [fixingGpsMode, setFixingGpsMode] = useState(false);
@@ -128,8 +139,11 @@ export const MapView: React.FC<MapViewProps> = ({
   }, [previewPin]);
 
   const toggleLayer = (cat: LayerCategory) => {
-    if (cat === "main") return;
-    setEnabledLayers((prev) => ({ ...prev, [cat]: !prev[cat] }));
+    if (cat === "main" || cat === "attraction") return;
+    setEnabledLayers((prev) => ({
+      ...prev,
+      [cat]: prev[cat] === false ? true : false,
+    }));
   };
 
   const handleMapClick = async (lat: number, lng: number) => {
@@ -169,6 +183,11 @@ export const MapView: React.FC<MapViewProps> = ({
               name: resolvedTitle,
               placeTypeLabel: resolvedType,
               resolvingName: false,
+              suggestedLayerCategory:
+                geo?.suggested_layer_category || "attraction",
+              rating: geo?.rating ?? null,
+              reviewsCount: geo?.reviews_count ?? null,
+              priceLevel: geo?.price_level ?? null,
             }
           : prev
       );
@@ -205,7 +224,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const filteredPlaces = useMemo(
     () =>
       places.filter((p) => {
-        if (!enabledLayers[p.layer_category]) return false;
+        if (enabledLayers[p.layer_category] === false) return false;
         if (nearMeMode && consensus) {
           return (
             calculateDistanceMeters(
@@ -270,6 +289,7 @@ export const MapView: React.FC<MapViewProps> = ({
           setPreviewPin(null);
           onSelectDay(day, nearMe);
         }}
+        layers={layers}
         enabledLayers={enabledLayers}
         onToggleLayer={toggleLayer}
         dimPrimaryRoute={dimPrimaryRoute}
@@ -289,6 +309,8 @@ export const MapView: React.FC<MapViewProps> = ({
             previewPin={previewPin}
             activeDay={activeDay}
             nearMeMode={nearMeMode}
+            layers={layers}
+            onCreateCustomLayer={onCreateCustomLayer}
             onClosePin={() => setPreviewPin(null)}
             onConfirmAddPlace={onAddUnplannedPlace}
             t={t}
@@ -324,6 +346,7 @@ export const MapView: React.FC<MapViewProps> = ({
           {legsWithCoords.length > 0
             ? legsWithCoords.map((stop) => {
                 const isSelected = selectedLegStopId === stop.place_id;
+                const isWalkingLeg = stop.transport_mode === "walking";
                 return (
                   <Polyline
                     key={`leg-${stop.place_id}`}
@@ -335,17 +358,29 @@ export const MapView: React.FC<MapViewProps> = ({
                       },
                     }}
                     pathOptions={{
-                      color: isSelected ? "#f59e0b" : "#2563eb",
+                      color: isSelected
+                        ? "#f59e0b"
+                        : isWalkingLeg
+                        ? "#10b981"
+                        : "#2563eb",
                       weight: isSelected ? 7 : 4,
                       opacity: isSelected ? 1.0 : dimPrimaryRoute ? 0.4 : 0.85,
+                      dashArray: isWalkingLeg ? "6, 8" : undefined,
                     }}
                   >
                     <Tooltip sticky>
                       <span className="inline-flex items-center gap-1">
-                        <Car className="w-3.5 h-3.5 text-primary shrink-0" />
+                        {isWalkingLeg ? (
+                          <Footprints className="w-3.5 h-3.5 text-green-500 shrink-0" />
+                        ) : (
+                          <Car className="w-3.5 h-3.5 text-primary shrink-0" />
+                        )}
                         <span>
-                          +{stop.drive_from_prev_min} мин (
-                          {stop.distance_from_prev_km} км) — {stop.name}
+                          {isWalkingLeg ? "Пешком " : ""}+
+                          {stop.drive_from_prev_min} мин (
+                          {stop.distance_from_prev_km} км)
+                          {stop.slope_warning ? ` • ${stop.slope_warning}` : ""}{" "}
+                          — {stop.name}
                         </span>
                       </span>
                     </Tooltip>
@@ -443,10 +478,13 @@ export const MapView: React.FC<MapViewProps> = ({
           )}
 
           {filteredPlaces.map((pl) => {
-            const isDimmed = dimPrimaryRoute && pl.layer_category === "main";
+            const isDimmed =
+              dimPrimaryRoute &&
+              (pl.layer_category === "main" ||
+                pl.layer_category === "attraction");
             const isHighlighted =
               focusedPlaceId === pl.id || legEndpointIds.has(pl.id);
-            const baseColor = CATEGORY_COLORS[pl.layer_category] || "#2563eb";
+            const baseColor = getLayerColorHex(pl.layer_category, layers);
             return (
               <CircleMarker
                 key={pl.id}
@@ -470,6 +508,11 @@ export const MapView: React.FC<MapViewProps> = ({
                 <Popup>
                   <div className="space-y-1 text-xs">
                     <div className="font-bold">{pl.name}</div>
+                    <PlaceRatingPriceBadges
+                      rating={pl.rating}
+                      reviewsCount={pl.reviews_count}
+                      priceLevel={pl.price_level}
+                    />
                     <div className="flex gap-1.5 pt-1">
                       <button
                         type="button"

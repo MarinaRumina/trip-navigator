@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 32 модульных и интеграционных теста на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 33 модульных и интеграционных теста на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 12 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -74,6 +74,7 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 19. [`test_calculate_day_route_and_conflicts_and_what_if`](../backend/tests/test_routing.py#L106-L168) — проверяет каскадный расчет `ETA`/`ETD`, детекцию конфликта закрытия/заката, расчет крюка `detour_delta_min` в режиме «Примерить в маршрут» и рекомендацию лучшего дня для переноса.
 20. [`test_smart_geo_insertion_between_nearest_stops_and_across_days`](../backend/tests/test_routing.py#L171-L245) — проверяет умную гео-вставку новой точки между ближайшими пунктами маршрута по минимальному крюку $\Delta d$, выбор лучших дней (`suggest_insertions_across_days`) и SQLite-кэш сегментов OSRM (`RouteLegCache`).
 21. [`test_what_if_inserts_optional_place_in_middle_by_sort_order_not_at_end`](../backend/tests/test_routing.py#L253-L299) — проверяет, что в режиме `What-If` (`preview_place_id`) опциональная точка (`1.7б`) встраивается ровно между соседними точками дня (`1.6` и `1.11`) по своему `sort_order`, а не в самый конец маршрута.
+22. [`test_walking_elevation_and_day8_airport_deadline`](../backend/tests/test_routing.py#L306-L372) — проверяет расчет пешего подъема в гору ($3.5\text{ км/ч}$ + штраф $+2.5\text{ мин}$ за $+10\text{ м}$ набора высоты, предупреждение `↗ Подъем +40 м`) и критический дедлайн возврата машины в аэропорт Братиславы в День 8 (`14:30`, предупреждение при `ETA > 14:15`).
 
 ### 2.5. [`backend/tests/test_geo_tracker.py`](../backend/tests/test_geo_tracker.py) (4 теста)
 21. [`test_multi_device_consensus_and_manual_override`](../backend/tests/test_geo_tracker.py#L22-L46) — проверяет выбор телефона с наилучшей точностью `accuracy_meters` среди участников и приоритет ручной поправки (`is_manual_override=True`).

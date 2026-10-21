@@ -25,11 +25,13 @@ from sqlalchemy.orm import Session
 
 from app.config import get_trip_dir
 from app.database import create_session_for_trip, get_db, log_audit
-from app.models import Place, utc_now
+from app.models import Place, PlaceLayer, utc_now
 from app.schemas import (
     ExternalLinkSchema,
     PlaceCreateRequest,
     PlaceGuideUpdateRequest,
+    PlaceLayerCreateRequest,
+    PlaceLayerResponse,
     PlaceResponse,
     PlaceUpdateRequest,
 )
@@ -45,9 +47,76 @@ from app.services.geo_insert import (
 )
 from app.services.kml_importer import slugify
 from app.services.place_context import build_place_guide_prompt
+from app.services.place_layers import get_layer_by_slug, seed_place_layers
+from app.services.place_metadata import enrich_place_metadata, parse_ai_guide_metadata
 
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/places", tags=["Places"])
+layers_router = APIRouter(prefix="/api/trips/{trip_slug}/layers", tags=["Place Layers"])
+
+
+@layers_router.get("", response_model=list[PlaceLayerResponse])
+def list_place_layers(
+    trip_slug: str,
+    db: Session = Depends(get_db),
+) -> list[PlaceLayerResponse]:
+    """Возвращает все доступные слои/типы точек (`PlaceLayer`) поездки (системные и пользовательские).
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        list[PlaceLayerResponse]: Список слоев маршрута.
+    """
+    _ = trip_slug
+    seed_place_layers(db)
+    layers = db.query(PlaceLayer).order_by(PlaceLayer.is_system.desc(), PlaceLayer.id.asc()).all()
+    return [PlaceLayerResponse.model_validate(layer) for layer in layers]
+
+
+@layers_router.post("", response_model=PlaceLayerResponse)
+def create_place_layer(
+    trip_slug: str,
+    payload: PlaceLayerCreateRequest,
+    db: Session = Depends(get_db),
+) -> PlaceLayerResponse:
+    """Создает новый пользовательский слой/тип точек (`PlaceLayer`) в базе данных поездки.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        payload (PlaceLayerCreateRequest): Название, иконка, цвет и дефолтные параметры слоя.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        PlaceLayerResponse: Созданный слой точек.
+    """
+    _ = trip_slug
+    seed_place_layers(db)
+    raw_slug = payload.slug.strip() if payload.slug else slugify(payload.title_ru)
+    base_slug = raw_slug or "custom_layer"
+    slug = base_slug
+    existing_slugs = {item.slug for item in db.query(PlaceLayer).all()}
+    counter = 2
+    while slug in existing_slugs:
+        slug = f"{base_slug}_{counter}"
+        counter += 1
+
+    new_layer = PlaceLayer(
+        slug=slug,
+        title_ru=payload.title_ru.strip(),
+        title_he=(payload.title_he or payload.title_ru).strip(),
+        icon_name=payload.icon_name.strip() or "map-pin",
+        color_hex=payload.color_hex.strip() or "#0d9488",
+        default_duration_min=max(0, payload.default_duration_min),
+        default_transport_mode=payload.default_transport_mode or "driving",
+        is_system=False,
+    )
+    db.add(new_layer)
+    db.commit()
+    db.refresh(new_layer)
+    log_audit(db, "Марина", "layer_create", f"Создан новый слой точек «{new_layer.title_ru}» ({new_layer.slug})")
+    return PlaceLayerResponse.model_validate(new_layer)
 
 
 def serialize_place(place: Place) -> PlaceResponse:
@@ -79,6 +148,11 @@ def serialize_place(place: Place) -> PlaceResponse:
         day_number=place.day_number,
         sort_order=place.sort_order,
         layer_category=place.layer_category,
+        is_optional=bool(getattr(place, "is_optional", False)),
+        branch_group=getattr(place, "branch_group", None),
+        branch_option=getattr(place, "branch_option", None),
+        transport_mode=getattr(place, "transport_mode", None) or "driving",
+        linked_place_id=getattr(place, "linked_place_id", None),
         status=place.status,
         is_active_in_route=place.is_active_in_route,
         is_unplanned=place.is_unplanned,
@@ -94,6 +168,8 @@ def serialize_place(place: Place) -> PlaceResponse:
         departed_at=place.departed_at,
         actual_duration_min=place.actual_duration_min,
         rating=place.rating,
+        reviews_count=getattr(place, "reviews_count", None),
+        price_level=getattr(place, "price_level", None),
         user_review=place.user_review,
         photos=photos,
         force_keep_despite_conflict=place.force_keep_despite_conflict,
@@ -156,6 +232,19 @@ async def _generate_place_guide_background(trip_slug: str, place_id: int) -> Non
             md_path.write_text(
                 f"# {place.name}\n\n{ai_res.text}\n", encoding="utf-8"
             )
+            parsed_meta = parse_ai_guide_metadata(ai_res.text)
+            changed = False
+            if parsed_meta["rating"] is not None and place.rating is None:
+                place.rating = float(parsed_meta["rating"])
+                changed = True
+            if parsed_meta["reviews_count"] is not None and place.reviews_count is None:
+                place.reviews_count = int(parsed_meta["reviews_count"])
+                changed = True
+            if parsed_meta["price_level"] and not place.price_level:
+                place.price_level = str(parsed_meta["price_level"])
+                changed = True
+            if changed:
+                bg_db.commit()
 
 
 @router.post("", response_model=PlaceResponse)
@@ -223,6 +312,29 @@ async def create_place(
         }
     ]
 
+    layer_obj = get_layer_by_slug(db, payload.layer_category)
+    transport_mode = payload.transport_mode
+    if not transport_mode or (transport_mode == "driving" and layer_obj and layer_obj.default_transport_mode != "driving"):
+        transport_mode = layer_obj.default_transport_mode if layer_obj else "driving"
+    if payload.layer_category == "waypoint" and transport_mode == "driving":
+        transport_mode = "pass_through"
+
+    planned_duration_min = payload.planned_duration_min
+    if payload.layer_category in ("parking", "waypoint", "hotel") and planned_duration_min == 60:
+        planned_duration_min = 0
+    elif layer_obj and planned_duration_min == 60 and layer_obj.default_duration_min != 60:
+        planned_duration_min = layer_obj.default_duration_min
+
+    enriched_meta = enrich_place_metadata(
+        name=payload.name,
+        layer_category=payload.layer_category,
+        lat=payload.lat,
+        lng=payload.lng,
+    )
+    rating_val = payload.rating if payload.rating is not None else enriched_meta["rating"]
+    reviews_val = payload.reviews_count if payload.reviews_count is not None else enriched_meta["reviews_count"]
+    price_val = payload.price_level if payload.price_level is not None else enriched_meta["price_level"]
+
     place = Place(
         slug=slug,
         name=payload.name,
@@ -231,13 +343,21 @@ async def create_place(
         day_number=payload.day_number,
         sort_order=sort_order,
         layer_category=payload.layer_category,
+        is_optional=payload.is_optional,
+        branch_group=payload.branch_group,
+        branch_option=payload.branch_option,
+        transport_mode=transport_mode,
+        linked_place_id=payload.linked_place_id,
         status=payload.status,
         is_active_in_route=payload.is_active_in_route,
         is_unplanned=payload.is_unplanned,
         open_time=payload.open_time,
         close_time=payload.close_time,
         requires_daylight=payload.requires_daylight,
-        planned_duration_min=payload.planned_duration_min,
+        planned_duration_min=planned_duration_min,
+        rating=float(rating_val) if rating_val is not None else None,
+        reviews_count=int(reviews_val) if reviews_val is not None else None,
+        price_level=str(price_val) if price_val else None,
         external_links_json=json.dumps(default_links, ensure_ascii=False),
         created_by=payload.created_by,
         updated_by=payload.created_by,

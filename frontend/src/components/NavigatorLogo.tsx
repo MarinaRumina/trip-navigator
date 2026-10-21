@@ -3,7 +3,9 @@
  * (`Waze`, `Google Maps`, `Mapy.cz`) для адаптивного отображения на мобильных и широких экранах.
  */
 import React from "react";
-import { buildNavigationLinks } from "../utils/navigationLinks";
+import { Footprints } from "lucide-react";
+import { TransportMode } from "../types";
+import { NavCoord, buildNavigationLinks } from "../utils/navigationLinks";
 
 /**
  * Узнаваемый цветной SVG-логотип навигатора Waze.
@@ -92,43 +94,75 @@ export const MapyCzLogoSvg: React.FC<{ className?: string }> = ({
 export interface NavigatorLinksRowProps {
   lat: number;
   lng: number;
+  waypoints?: NavCoord[];
+  transportMode?: TransportMode;
+  origin?: NavCoord | null;
+  parkingCoords?: NavCoord | null;
 }
 
 /**
  * Отображает компактный ряд кнопок навигаторов (`[Waze]`, `[Maps]`, `[Mapy]`) с цветными SVG-логотипами.
- * На узких экранах показывает компактные кнопки с логотипами и тултипами (`title`), на широких — логотип + подпись.
+ * Поддерживает передачу транзитных точек трассы (`waypoints`), пешеходного режима (`transportMode === "walking"`)
+ * и привязанной парковки (`parkingCoords` -> авто до парковки + кнопка `🚶 Пешком от парковки`).
  *
- * @param props Координаты `lat` и `lng`.
+ * @param props Координаты `lat`, `lng` и опции маршрутизации.
  * @returns JSX-элемент группы ссылок навигаторов.
  */
 export const NavigatorLinksRow: React.FC<NavigatorLinksRowProps> = ({
   lat,
   lng,
+  waypoints,
+  transportMode,
+  origin,
+  parkingCoords,
 }) => {
-  const navLinks = buildNavigationLinks(lat, lng);
+  const navLinks = buildNavigationLinks(lat, lng, {
+    waypoints,
+    transportMode,
+    origin,
+    parkingCoords,
+  });
+  const isWalkingOnly = transportMode === "walking" && !parkingCoords;
+
   return (
-    <div className="inline-flex items-center gap-1">
+    <div className="inline-flex flex-wrap items-center gap-1">
+      {!isWalkingOnly && (
+        <a
+          href={navLinks.waze}
+          target="_blank"
+          rel="noreferrer"
+          title={
+            parkingCoords
+              ? "Открыть авто-маршрут до парковки в Waze"
+              : "Открыть маршрут в Waze"
+          }
+          aria-label="Открыть маршрут в Waze"
+          className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
+        >
+          <WazeLogoSvg />
+          <span className="hidden sm:inline">Waze</span>
+        </a>
+      )}
       <a
-        href={navLinks.waze}
+        href={isWalkingOnly ? navLinks.googleWalking : navLinks.googleDriving}
         target="_blank"
         rel="noreferrer"
-        title="Открыть маршрут в Waze"
-        aria-label="Открыть маршрут в Waze"
-        className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
-      >
-        <WazeLogoSvg />
-        <span className="hidden sm:inline">Waze</span>
-      </a>
-      <a
-        href={navLinks.googleDriving}
-        target="_blank"
-        rel="noreferrer"
-        title="Открыть маршрут в Google Maps"
+        title={
+          isWalkingOnly
+            ? "Открыть пеший маршрут в Google Maps"
+            : parkingCoords
+            ? "Открыть авто-маршрут до парковки в Google Maps"
+            : waypoints && waypoints.length > 0
+            ? `Открыть маршрут через ${waypoints.length} трасс(ы) в Google Maps`
+            : "Открыть маршрут в Google Maps"
+        }
         aria-label="Открыть маршрут в Google Maps"
         className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
       >
         <GoogleMapsLogoSvg />
-        <span className="hidden sm:inline">Maps</span>
+        <span className="hidden sm:inline">
+          {isWalkingOnly ? "Пешком" : "Maps"}
+        </span>
       </a>
       <a
         href={navLinks.mapyCz}
@@ -141,6 +175,18 @@ export const NavigatorLinksRow: React.FC<NavigatorLinksRowProps> = ({
         <MapyCzLogoSvg />
         <span className="hidden sm:inline">Mapy</span>
       </a>
+      {navLinks.walkingFromParkingUrl && (
+        <a
+          href={navLinks.walkingFromParkingUrl}
+          target="_blank"
+          rel="noreferrer"
+          title="Пешеходный маршрут от привязанной парковки до объекта в Google Maps"
+          className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-green-500 border border-border rounded px-1.5 py-0.5 text-[11px] font-semibold"
+        >
+          <Footprints className="w-3 h-3 shrink-0" />
+          <span>Пешком от парковки</span>
+        </a>
+      )}
     </div>
   );
 };

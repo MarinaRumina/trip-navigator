@@ -13,16 +13,30 @@ import {
   BookOpen,
   Car,
   Check,
+  Footprints,
   GitFork,
   GripVertical,
+  Mountain,
   Pencil,
   Trash2,
   X,
 } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
-import { Place, RouteStopETA } from "../types";
+import {
+  LayerCategory,
+  Place,
+  PlaceLayer,
+  RouteStopETA,
+  TransportMode,
+} from "../types";
+import { NavCoord } from "../utils/navigationLinks";
 import { ConflictDecisionCard } from "./ConflictDecisionCard";
 import { NavigatorLinksRow } from "./NavigatorLogo";
+import {
+  PlaceLayerSelector,
+  PlaceRatingPriceBadges,
+  TransportModeToggle,
+} from "./PlaceLayerSelector";
 
 export interface DayStopCardProps {
   place: Place;
@@ -32,8 +46,22 @@ export interface DayStopCardProps {
   isHighlighted: boolean;
   isLegSelected: boolean;
   alternativeLabel?: string | null;
+  layers?: PlaceLayer[];
+  precedingWaypoints?: NavCoord[];
+  linkedParkingPlace?: Place | null;
+  originCoord?: NavCoord | null;
   onSwitchAlternative?: (place: Place) => Promise<void>;
   onChangeDuration?: (place: Place, newDurationMin: number) => Promise<void>;
+  onChangeLayer?: (place: Place, newLayerSlug: LayerCategory) => Promise<void>;
+  onCreateCustomLayer?: (payload: {
+    title_ru: string;
+    default_duration_min: number;
+    default_transport_mode: TransportMode;
+  }) => Promise<PlaceLayer | void>;
+  onChangeTransportMode?: (
+    place: Place,
+    nextMode: TransportMode
+  ) => Promise<void>;
   onTogglePlaceActive: (place: Place, active: boolean) => Promise<void>;
   onForceKeepPlace: (place: Place) => Promise<void>;
   onSkipPlace: (place: Place, reason: string) => Promise<void>;
@@ -66,8 +94,15 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   isHighlighted,
   isLegSelected,
   alternativeLabel,
+  layers,
+  precedingWaypoints,
+  linkedParkingPlace,
+  originCoord,
   onSwitchAlternative,
   onChangeDuration,
+  onChangeLayer,
+  onCreateCustomLayer,
+  onChangeTransportMode,
   onTogglePlaceActive,
   onForceKeepPlace,
   onSkipPlace,
@@ -102,6 +137,10 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   const isCurrentlyChecked = Boolean(
     place.is_active_in_route || place.id === previewPlaceId
   );
+  const effectiveTransportMode: TransportMode =
+    etaInfo?.transport_mode ||
+    place.transport_mode ||
+    (place.layer_category === "waypoint" ? "pass_through" : "driving");
 
   const handleStepDuration = (delta: number) => {
     const nextVal = Math.max(0, currentDuration + delta);
@@ -258,7 +297,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         )}
       </div>
 
-      {/* РЯД 2 (Под названием): Кнопка [Гид / Детали] + навигаторы [Waze], [Maps], [Mapy] + бейдж [Альтернатива] */}
+      {/* РЯД 2 (Под названием): Кнопка [Гид / Детали] + селектор Слоя + режим движения + рейтинг/цены + навигаторы */}
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
@@ -273,8 +312,42 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           <span>Гид / Детали</span>
         </button>
 
+        {onChangeLayer && (
+          <PlaceLayerSelector
+            value={place.layer_category}
+            layers={layers}
+            onChangeLayer={(slug) => onChangeLayer(place, slug)}
+            onCreateCustomLayer={onCreateCustomLayer}
+            compact
+          />
+        )}
+
+        {onChangeTransportMode && (
+          <TransportModeToggle
+            mode={effectiveTransportMode}
+            onChangeMode={(nextMode) => onChangeTransportMode(place, nextMode)}
+          />
+        )}
+
+        <PlaceRatingPriceBadges
+          rating={place.rating}
+          reviewsCount={place.reviews_count}
+          priceLevel={place.price_level}
+        />
+
         <div onClick={(e) => e.stopPropagation()}>
-          <NavigatorLinksRow lat={place.lat} lng={place.lng} />
+          <NavigatorLinksRow
+            lat={place.lat}
+            lng={place.lng}
+            waypoints={precedingWaypoints}
+            transportMode={effectiveTransportMode}
+            origin={originCoord}
+            parkingCoords={
+              linkedParkingPlace
+                ? { lat: linkedParkingPlace.lat, lng: linkedParkingPlace.lng }
+                : null
+            }
+          />
         </div>
 
         {alternativeLabel && (
@@ -288,7 +361,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
                 onSwitchAlternative(place);
               }
             }}
-            title="Взаимоисключающий вариант: нажмите, чтобы переключить маршрут на эту альтернативу или отключить её"
+            title="Нажмите, чтобы переключить вариант или включить/отключить точку"
             className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold border transition-colors ${
               isCurrentlyChecked
                 ? "bg-accent text-primary-foreground border-primary"
@@ -307,7 +380,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         )}
       </div>
 
-      {/* РЯД 3 (Тайминг и перегон): Время ETA — ETD + [-15] (X мин осмотр) [+15] + плашка +X мин (Y км) */}
+      {/* РЯД 3 (Тайминг и перегон): Время ETA — ETD + [-15] (X мин осмотр) [+15] + плашка +X мин (Y км) + рельеф */}
       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
         {etaInfo && (
           <span className="font-semibold text-foreground">
@@ -374,21 +447,38 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
             }}
             title={
               etaInfo.prev_place_name
-                ? `Показать переезд от «${etaInfo.prev_place_name}»`
+                ? `Показать переход от «${etaInfo.prev_place_name}»`
                 : "Показать участок маршрута на карте"
             }
             className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold border transition-colors ${
               isLegSelected
                 ? "bg-accent text-primary-foreground border-primary"
+                : effectiveTransportMode === "walking"
+                ? "bg-surface hover:bg-muted text-green-500 border-border"
                 : "bg-surface hover:bg-muted text-primary border-border"
             }`}
           >
-            <Car className="w-3 h-3 shrink-0" />
+            {effectiveTransportMode === "walking" ? (
+              <Footprints className="w-3 h-3 shrink-0" />
+            ) : (
+              <Car className="w-3 h-3 shrink-0" />
+            )}
             <span>
-              +{etaInfo.drive_from_prev_min} мин (
+              {effectiveTransportMode === "walking" ? "Пешком " : ""}+
+              {etaInfo.drive_from_prev_min} мин (
               {etaInfo.distance_from_prev_km} км)
             </span>
           </button>
+        )}
+
+        {etaInfo?.slope_warning && (
+          <span
+            title="Перепад высот на пешем участке (учтено в тайминге)"
+            className="inline-flex items-center gap-1 bg-surface text-amber-500 border border-border rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
+          >
+            <Mountain className="w-3 h-3 shrink-0" />
+            <span>{etaInfo.slope_warning}</span>
+          </span>
         )}
       </div>
 

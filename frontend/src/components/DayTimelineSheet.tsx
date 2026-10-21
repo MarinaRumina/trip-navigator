@@ -6,8 +6,10 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BedDouble,
   BookOpen,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -22,10 +24,16 @@ import { TranslationDictionary } from "../i18n/translations";
 import {
   CalculateRouteResponse,
   HotelLinksResponse,
+  LayerCategory,
   Place,
+  PlaceLayer,
   RouteStopETA,
+  TransportMode,
 } from "../types";
+import { NavCoord } from "../utils/navigationLinks";
+import { BranchPresetBar } from "./BranchPresetBar";
 import { DayStopCard } from "./DayStopCard";
+import { PlaceRatingPriceBadges } from "./PlaceLayerSelector";
 
 const BASE_NUM_REGEX = /^\s*(\d+\.\d+)\s*([a-zA-Zа-яА-ЯёЁ])?(?:\.|\b)/;
 
@@ -40,15 +48,32 @@ type str = string;
 export interface DayTimelineSheetProps {
   activeDay: number;
   places: Place[];
+  layers?: PlaceLayer[];
   routeResult: CalculateRouteResponse | null;
   previewPlaceId: number | null;
   onSetPreviewPlaceId: (id: number | null) => void;
+  onAcceptPreviewPlace?: (placeId: number) => Promise<void>;
   onTogglePlaceActive: (place: Place, active: boolean) => Promise<void>;
   onSwitchAlternative?: (
     place: Place,
     siblingPlaces: Place[]
   ) => Promise<void>;
+  onApplyBranchPreset?: (
+    branchGroup: string,
+    mode: "option1" | "option2" | "both",
+    groupPlaces: Place[]
+  ) => Promise<void>;
   onChangeDuration?: (place: Place, newDurationMin: number) => Promise<void>;
+  onChangeLayer?: (place: Place, newLayerSlug: LayerCategory) => Promise<void>;
+  onCreateCustomLayer?: (payload: {
+    title_ru: string;
+    default_duration_min: number;
+    default_transport_mode: TransportMode;
+  }) => Promise<PlaceLayer | void>;
+  onChangeTransportMode?: (
+    place: Place,
+    nextMode: TransportMode
+  ) => Promise<void>;
   onRenamePlace?: (place: Place, newName: string) => Promise<void>;
   onDeletePlace?: (place: Place) => Promise<void>;
   onReorderPlaces?: (dayNumber: number, orderedIds: number[]) => Promise<void>;
@@ -76,12 +101,18 @@ export interface DayTimelineSheetProps {
 export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   activeDay,
   places,
+  layers,
   routeResult,
   previewPlaceId,
   onSetPreviewPlaceId,
+  onAcceptPreviewPlace,
   onTogglePlaceActive,
   onSwitchAlternative,
+  onApplyBranchPreset,
   onChangeDuration,
+  onChangeLayer,
+  onCreateCustomLayer,
+  onChangeTransportMode,
   onRenamePlace,
   onDeletePlace,
   onReorderPlaces,
@@ -205,11 +236,46 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   const extraCandidates = places.filter(
     (p) =>
       (p.day_number === activeDay || p.day_number === 0) &&
-      p.layer_category !== "main" &&
-      p.layer_category !== "parking" &&
+      (p.is_optional ||
+        !["attraction", "main", "parking", "waypoint", "logistics"].includes(
+          p.layer_category
+        )) &&
       !p.is_active_in_route &&
       p.status !== "skipped"
   );
+
+  // Группировка по branch_group для кнопок пресетов [Вариант 1] | [Вариант 2] | [Включить оба]
+  const branchGroupsMap = useMemo(() => {
+    const map = new Map<string, Place[]>();
+    for (const p of visiblePlaces) {
+      if (p.branch_group) {
+        const list = map.get(p.branch_group) || [];
+        list.push(p);
+        map.set(p.branch_group, list);
+      }
+    }
+    return map;
+  }, [visiblePlaces]);
+
+  const placeByIdMap = useMemo(() => {
+    const map = new Map<number, Place>();
+    for (const p of places) map.set(p.id, p);
+    return map;
+  }, [places]);
+
+  const airportDeadlineWarning = useMemo(() => {
+    if (!routeResult) return null;
+    const fromWarnings = routeResult.warnings?.find((w) =>
+      w.toUpperCase().includes("АЭРОПОРТ")
+    );
+    if (fromWarnings) return fromWarnings;
+    const stopWarn = routeResult.stops.find(
+      (s) => s.conflict_type === "airport_deadline"
+    );
+    return stopWarn?.conflict_reason || null;
+  }, [routeResult]);
+
+  const renderedBranchGroups = new Set<string>();
 
   return (
     <aside className="w-full lg:w-[430px] bg-card border-t lg:border-t-0 lg:border-s border-border flex flex-col max-h-[52vh] lg:max-h-full overflow-y-auto p-3 gap-3">
@@ -242,8 +308,18 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
         </button>
       </div>
 
+      {airportDeadlineWarning && (
+        <div
+          role="alert"
+          className="bg-surface border-2 border-red-500 rounded-xl p-2.5 text-xs flex items-center gap-2 text-red-500 font-bold"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{airportDeadlineWarning}</span>
+        </div>
+      )}
+
       {previewPlaceId && routeResult && (
-        <div className="bg-surface border border-border rounded-xl p-2.5 flex items-center justify-between text-xs">
+        <div className="bg-surface border border-primary rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5">
             <Search className="w-3.5 h-3.5 text-primary shrink-0" />
             <span className="font-bold text-primary">Симуляция What-If:</span>{" "}
@@ -252,13 +328,33 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
               {routeResult.detour_delta_km} км)
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => onSetPreviewPlaceId(null)}
-            className="text-muted-foreground hover:text-foreground underline ms-2"
-          >
-            Сбросить
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (onAcceptPreviewPlace) {
+                  await onAcceptPreviewPlace(previewPlaceId);
+                } else {
+                  const found = places.find((p) => p.id === previewPlaceId);
+                  if (found) {
+                    await onTogglePlaceActive(found, true);
+                  }
+                  onSetPreviewPlaceId(null);
+                }
+              }}
+              className="inline-flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold"
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span>✓ Принять в маршрут</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSetPreviewPlaceId(null)}
+              className="text-muted-foreground hover:text-foreground underline"
+            >
+              Сбросить
+            </button>
+          </div>
         </div>
       )}
 
@@ -295,56 +391,108 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
       )}
 
       <div className="flex flex-col gap-2">
-        {visiblePlaces.map((place) => {
+        {visiblePlaces.map((place, idx) => {
           const altInfo = getAlternativeInfo(place);
-          return (
-            <DayStopCard
-              key={place.id}
-              place={place}
-              activeDay={activeDay}
-              etaInfo={stopEtaMap.get(place.id)}
-              previewPlaceId={previewPlaceId}
-              isHighlighted={
-                focusedPlaceId === place.id || legEndpointIds.has(place.id)
-              }
-              isLegSelected={selectedLegStopId === place.id}
-              isDragOver={
-                dragOverPlaceId === place.id && draggedPlaceId !== place.id
-              }
-              alternativeLabel={altInfo.label}
-              cardRef={(el) => {
-                cardRefs.current[place.id] = el;
-              }}
-              onFocusPlace={(pl) => onFocusPlace?.(pl)}
-              onSelectLeg={(pid) =>
-                onSelectLeg?.(selectedLegStopId === pid ? null : pid)
-              }
-              onTogglePlaceActive={onTogglePlaceActive}
-              onSwitchAlternative={
-                onSwitchAlternative
-                  ? (pl) => onSwitchAlternative(pl, altInfo.siblings)
-                  : undefined
-              }
-              onChangeDuration={onChangeDuration}
-              onRenamePlace={onRenamePlace}
-              onDeletePlace={onDeletePlace}
-              onDragStartCard={(pid) => setDraggedPlaceId(pid)}
-              onDragOverCard={(e, pid) => {
-                e.preventDefault();
-                if (dragOverPlaceId !== pid) setDragOverPlaceId(pid);
-              }}
-              onDropOnCard={handleDropOnCard}
-              onDragEndCard={() => {
-                setDraggedPlaceId(null);
-                setDragOverPlaceId(null);
-              }}
-              onForceKeepPlace={onForceKeepPlace}
+          const bGroup = place.branch_group || null;
+          let showBranchBar = false;
+          if (bGroup && !renderedBranchGroups.has(bGroup)) {
+            renderedBranchGroups.add(bGroup);
+            showBranchBar = true;
+          }
 
-              onSkipPlace={onSkipPlace}
-              onPostponePlace={onPostponePlace}
-              onOpenPlaceModal={onOpenPlaceModal}
-              t={t}
-            />
+          // Собираем транзитные точки слоя waypoint перед целевой точкой для передачи в Google Maps
+          const precedingWaypoints: NavCoord[] = [];
+          for (let j = idx - 1; j >= 0; j--) {
+            const prev = visiblePlaces[j];
+            if (!prev.is_active_in_route && prev.id !== previewPlaceId) continue;
+            if (prev.layer_category === "waypoint") {
+              precedingWaypoints.unshift({ lat: prev.lat, lng: prev.lng });
+            } else {
+              break;
+            }
+          }
+
+          let originCoord: NavCoord | null = null;
+          for (let j = idx - 1; j >= 0; j--) {
+            const prev = visiblePlaces[j];
+            if (prev.is_active_in_route || prev.id === previewPlaceId) {
+              originCoord = { lat: prev.lat, lng: prev.lng };
+              break;
+            }
+          }
+
+          const linkedPartner = place.linked_place_id
+            ? placeByIdMap.get(place.linked_place_id) || null
+            : null;
+          const linkedParkingPlace =
+            linkedPartner && linkedPartner.layer_category === "parking"
+              ? linkedPartner
+              : null;
+
+          return (
+            <React.Fragment key={place.id}>
+              {showBranchBar && bGroup && onApplyBranchPreset && (
+                <BranchPresetBar
+                  branchGroup={bGroup}
+                  groupPlaces={branchGroupsMap.get(bGroup) || []}
+                  onApplyPreset={(bg, mode) =>
+                    onApplyBranchPreset(bg, mode, branchGroupsMap.get(bg) || [])
+                  }
+                />
+              )}
+              <DayStopCard
+                place={place}
+                activeDay={activeDay}
+                etaInfo={stopEtaMap.get(place.id)}
+                previewPlaceId={previewPlaceId}
+                isHighlighted={
+                  focusedPlaceId === place.id || legEndpointIds.has(place.id)
+                }
+                isLegSelected={selectedLegStopId === place.id}
+                isDragOver={
+                  dragOverPlaceId === place.id && draggedPlaceId !== place.id
+                }
+                alternativeLabel={altInfo.label}
+                layers={layers}
+                precedingWaypoints={precedingWaypoints}
+                linkedParkingPlace={linkedParkingPlace}
+                originCoord={originCoord}
+                cardRef={(el) => {
+                  cardRefs.current[place.id] = el;
+                }}
+                onFocusPlace={(pl) => onFocusPlace?.(pl)}
+                onSelectLeg={(pid) =>
+                  onSelectLeg?.(selectedLegStopId === pid ? null : pid)
+                }
+                onTogglePlaceActive={onTogglePlaceActive}
+                onSwitchAlternative={
+                  onSwitchAlternative
+                    ? (pl) => onSwitchAlternative(pl, altInfo.siblings)
+                    : undefined
+                }
+                onChangeDuration={onChangeDuration}
+                onChangeLayer={onChangeLayer}
+                onCreateCustomLayer={onCreateCustomLayer}
+                onChangeTransportMode={onChangeTransportMode}
+                onRenamePlace={onRenamePlace}
+                onDeletePlace={onDeletePlace}
+                onDragStartCard={(pid) => setDraggedPlaceId(pid)}
+                onDragOverCard={(e, pid) => {
+                  e.preventDefault();
+                  if (dragOverPlaceId !== pid) setDragOverPlaceId(pid);
+                }}
+                onDropOnCard={handleDropOnCard}
+                onDragEndCard={() => {
+                  setDraggedPlaceId(null);
+                  setDragOverPlaceId(null);
+                }}
+                onForceKeepPlace={onForceKeepPlace}
+                onSkipPlace={onSkipPlace}
+                onPostponePlace={onPostponePlace}
+                onOpenPlaceModal={onOpenPlaceModal}
+                t={t}
+              />
+            </React.Fragment>
           );
         })}
       </div>
@@ -365,13 +513,20 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                     isPreviewed ? "border-primary ring-1 ring-primary" : "border-border"
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => onFocusPlace?.(cand)}
-                    className="font-medium text-foreground hover:text-primary text-start truncate"
-                  >
-                    {cand.name}
-                  </button>
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => onFocusPlace?.(cand)}
+                      className="font-medium text-foreground hover:text-primary text-start truncate"
+                    >
+                      {cand.name}
+                    </button>
+                    <PlaceRatingPriceBadges
+                      rating={cand.rating}
+                      reviewsCount={cand.reviews_count}
+                      priceLevel={cand.price_level}
+                    />
+                  </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"

@@ -124,54 +124,79 @@ def test_extract_links_and_clean_text():
 
 def test_detect_day_and_category():
     """Проверяет распознавание номера дня и категории слоя по названию папки KML."""
-    assert detect_day_and_category("День 3 - Высокие Татры") == (3, "main")
+    assert detect_day_and_category("День 3 - Высокие Татры") == (3, "attraction")
     assert detect_day_and_category("2 день: Развлечения и термы") == (2, "entertainment")
-    assert detect_day_and_category("Еда и колыбы по пути") == (0, "food")
-    assert detect_day_and_category("Опционально / Запасной план") == (0, "optional")
+    assert detect_day_and_category("Еда и колыбы по пути") == (0, "meal")
+    assert detect_day_and_category("Опционально / Запасной план") == (0, "attraction")
     assert detect_day_and_category("Ночлег и отели") == (0, "hotel")
 
 
 def test_analyze_place_semantics_categories_and_durations():
-    """Проверяет семантический классификатор точек маршрута по ключевым корням RU/SK/EN."""
+    """Проверяет семантический классификатор точек маршрута по ключевым корням RU/SK/EN и <styleUrl>."""
     # Старт / Аэропорт / Машина -> 0 мин
     sem_start = analyze_place_semantics("1.1. [СТАРТ] Аэропорт Братиславы (Letisko BTS)")
     assert sem_start["planned_duration_min"] == 0
     assert sem_start["requires_daylight"] is False
+    assert sem_start["layer_category"] == "logistics"
 
-    # Транзит / трасса -> 5 мин, световой день
-    sem_road = analyze_place_semantics("1.3. [ТРАССА 507] Проезд через Пьештяни")
-    assert sem_road["planned_duration_min"] == 5
+    # Транзит / трасса -> 0 мин (проезд без остановки), световой день, waypoint
+    sem_road = analyze_place_semantics(
+        "1.3. [ТРАССА 507] Проезд через Пьештяни",
+        style_url="#icon-1538-0F9D58",
+    )
+    assert sem_road["planned_duration_min"] == 0
     assert sem_road["requires_daylight"] is True
+    assert sem_road["layer_category"] == "waypoint"
+    assert sem_road["transport_mode"] == "pass_through"
 
     # Парковка -> 0 мин, без требования светового дня
-    sem_park = analyze_place_semantics("Бесплатная парковка Parkovisko")
+    sem_park = analyze_place_semantics(
+        "Бесплатная парковка Parkovisko",
+        style_url="#icon-1644-0288D1",
+    )
     assert sem_park["planned_duration_min"] == 0
     assert sem_park["requires_daylight"] is False
+    assert sem_park["layer_category"] == "parking"
 
     # Фото-стоп / смотровая / виадук -> 20 мин, световой день
-    sem_view = analyze_place_semantics("Смотровая площадка и Чмарошский виадук")
+    sem_view = analyze_place_semantics(
+        "Смотровая площадка и Чмарошский виадук",
+        style_url="#icon-1535-FFEA00",
+    )
     assert sem_view["planned_duration_min"] == 20
     assert sem_view["requires_daylight"] is True
+    assert sem_view["layer_category"] == "viewpoint"
 
-    # Еда / колыба / перекус -> 45 мин, food, не требует светового дня
-    sem_food = analyze_place_semantics("Перекус в Salaš Kľak (сыр korbáčiky)")
-    assert sem_food["planned_duration_min"] == 45
-    assert sem_food["layer_category"] == "food"
+    # Перекус / сыроварня -> 35 мин, snack, не требует светового дня
+    sem_food = analyze_place_semantics(
+        "Перекус в Salaš Kľak (сыр korbáčiky)",
+        style_url="#icon-1567-F57C00",
+    )
+    assert sem_food["planned_duration_min"] == 35
+    assert sem_food["layer_category"] == "snack"
     assert sem_food["requires_daylight"] is False
 
     # Ужин и ночевка -> 60 мин (ужин) и 0 мин (ночевка), не требуют светового дня
-    sem_dinner = analyze_place_semantics("Ужин в Попраде — Minipivovar")
+    sem_dinner = analyze_place_semantics(
+        "Ужин в Попраде — Minipivovar",
+        style_url="#icon-1577-E65100",
+    )
     assert sem_dinner["planned_duration_min"] == 60
+    assert sem_dinner["layer_category"] == "meal"
     assert sem_dinner["requires_daylight"] is False
 
-    sem_sleep = analyze_place_semantics("Ночевка в Кошице (Отель)")
+    sem_sleep = analyze_place_semantics(
+        "Ночевка в Кошице (Отель)",
+        style_url="#icon-1602-795548",
+    )
     assert sem_sleep["planned_duration_min"] == 0
     assert sem_sleep["layer_category"] == "hotel"
     assert sem_sleep["requires_daylight"] is False
 
-    # Опциональная точка -> optional, is_active_in_route=False
+    # Опциональная точка -> is_optional=True, сохраняет истинный слой attraction
     sem_opt = analyze_place_semantics("2.9. [ОПЦ] Деревня Влколинец")
-    assert sem_opt["layer_category"] == "optional"
+    assert sem_opt["layer_category"] == "attraction"
+    assert sem_opt["is_optional"] is True
     assert sem_opt["is_active_in_route"] is False
 
     # Крупная локация (замок) -> 60 мин, световой день
@@ -180,9 +205,57 @@ def test_analyze_place_semantics_categories_and_durations():
     assert sem_castle["requires_daylight"] is True
 
 
-def test_import_kml_deduplicates_subpoints_and_parkings():
-    """Проверяет деактивацию буквенных подпунктов (1.1a, 1.9а парковка) и сохранение главного объекта (1.9б)."""
+def test_import_kml_parking_walk_chain_and_branches():
+    """Проверяет связку Парковка (driving) -> Пешком -> Замок (walking), Аэропорт -> EDENcars (walking) и ветки ОПЦ 1 vs ОПЦ 2."""
     trip_dir = get_trip_dir("slovakia-2026")
+    branch_kml = """<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Словакия 2026</name>
+    <Folder>
+      <name>День 1 - Замки и горы</name>
+      <Placemark>
+        <name>1.1. [СТАРТ] Аэропорт Братиславы (Letisko BTS)</name>
+        <styleUrl>#icon-1504-0288D1</styleUrl>
+        <Point><coordinates>17.2127,48.1702,0</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>1.1a. [МАШИНА] EDENcars</name>
+        <styleUrl>#icon-1741-0288D1</styleUrl>
+        <Point><coordinates>17.2130,48.1705,0</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>1.9а. [ПАРКОВКА] Замок Бойнице</name>
+        <styleUrl>#icon-1644-0288D1</styleUrl>
+        <Point><coordinates>18.5770,48.7795,0</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>1.9б. [ПАРК / ДВОР] Замок Бойнице</name>
+        <styleUrl>#icon-1598-9C27B0</styleUrl>
+        <description><![CDATA[<a href="https://bojnicecastle.sk">Официальный сайт</a><br/>Красивый замок Вход 15 €.]]></description>
+        <Point><coordinates>18.5775,48.7799,0</coordinates></Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>День 2 - Злихов и Долны Кубин</name>
+      <Placemark>
+        <name>2.5а. [ОПЦ 1 / ТРАССА 517] Поворот на Пovažска-Бистрицу</name>
+        <styleUrl>#icon-1538-0F9D58</styleUrl>
+        <Point><coordinates>18.4500,49.1150,0</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>2.5в. [ОПЦ 1 / ПРОГУЛКА] Манинское ущелье</name>
+        <styleUrl>#icon-1596-0F9D58</styleUrl>
+        <Point><coordinates>18.5060,49.1390,0</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>2.6. [ОПЦ 2 / ПРОГУЛКА] Озеро в Раецке-Теплице</name>
+        <styleUrl>#icon-1598-9C27B0</styleUrl>
+        <Point><coordinates>18.6810,49.1270,0</coordinates></Point>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>"""
     with create_session_for_trip("slovakia-2026") as db:
         demo = Place(
             slug="d1_cicmany_village",
@@ -191,47 +264,48 @@ def test_import_kml_deduplicates_subpoints_and_parkings():
             lng=18.5169,
             day_number=1,
             sort_order=2,
-            layer_category="main",
+            layer_category="attraction",
         )
         db.add(demo)
         db.commit()
 
-        stats1 = import_kml_to_trip(db, trip_dir, SAMPLE_KML.encode("utf-8"), "Марина")
+        stats1 = import_kml_to_trip(db, trip_dir, branch_kml.encode("utf-8"), "Марина")
         assert stats1 == {"created": 7, "updated": 0, "total_parsed": 7}
 
-        # Старт (1.1) имеет 0 мин и активен, а его подпункт 1.1a деактивирован
-        start_pt = (
-            db.query(Place)
-            .filter(Place.name.contains("Аэропорт Братиславы"))
-            .first()
-        )
+        # Старт (1.1) и EDENcars (1.1a): оба активны, а к EDENcars идем пешком (walking)
+        start_pt = db.query(Place).filter(Place.name.contains("Аэропорт Братиславы")).first()
         car_subpt = db.query(Place).filter(Place.name.contains("EDENcars")).first()
-        assert start_pt is not None and start_pt.planned_duration_min == 0
-        assert start_pt.is_active_in_route is True
-        assert car_subpt is not None and car_subpt.is_active_in_route is False
+        assert start_pt is not None and start_pt.is_active_in_route is True
+        assert car_subpt is not None and car_subpt.is_active_in_route is True
+        assert car_subpt.transport_mode == "walking"
 
-        # Из пары 1.9а (Парковка) и 1.9б (Замок Бойнице) активен только сам замок 1.9б (60 мин)
-        castle_park = (
-            db.query(Place)
-            .filter(Place.name == "1.9а. [ПАРКОВКА] Замок Бойнице")
-            .first()
-        )
-        castle_main = (
-            db.query(Place)
-            .filter(Place.name == "1.9б. [ПАРК / ДВОР] Замок Бойнице")
-            .first()
-        )
-        assert castle_park is not None and castle_park.is_active_in_route is False
+        # Связка Парковка (1.9а) -> Пешком -> Замок Бойнице (1.9б)
+        castle_park = db.query(Place).filter(Place.name == "1.9а. [ПАРКОВКА] Замок Бойнице").first()
+        castle_main = db.query(Place).filter(Place.name == "1.9б. [ПАРК / ДВОР] Замок Бойнице").first()
+        assert castle_park is not None and castle_park.is_active_in_route is True
+        assert castle_park.transport_mode == "driving"
         assert castle_main is not None and castle_main.is_active_in_route is True
-        assert castle_main.planned_duration_min == 60
+        assert castle_main.transport_mode == "walking"
+        assert castle_main.linked_place_id == castle_park.id
+        assert castle_main.rating is not None and castle_main.rating >= 4.5
+        assert castle_main.price_level is not None
 
-        # Пользователь перенес точку на День 4 и оставил отзыв — повторный импорт не должен затереть это
+        # Ветка альтернатив Дня 2: ОПЦ 1 (2.5а и 2.5в) ВКЛЮЧЕНА по умолчанию, ОПЦ 2 (2.6) ВЫКЛЮЧЕНА по умолчанию
+        opt1_road = db.query(Place).filter(Place.name.contains("2.5а")).first()
+        opt1_gorge = db.query(Place).filter(Place.name.contains("2.5в")).first()
+        opt2_lake = db.query(Place).filter(Place.name.contains("2.6")).first()
+        assert opt1_road is not None and opt1_road.branch_option == 1 and opt1_road.is_active_in_route is True
+        assert opt1_gorge is not None and opt1_gorge.branch_option == 1 and opt1_gorge.is_active_in_route is True
+        assert opt2_lake is not None and opt2_lake.branch_option == 2 and opt2_lake.is_active_in_route is False
+        assert opt1_road.branch_group == opt2_lake.branch_group
+
+        # Повторный импорт не затирает пользовательский отзыв и перенос
         castle_main.status = "postponed"
         castle_main.day_number = 4
         castle_main.user_review = "Потрясающий замок!"
         db.commit()
 
-        stats2 = import_kml_to_trip(db, trip_dir, SAMPLE_KML.encode("utf-8"), "Дима")
+        stats2 = import_kml_to_trip(db, trip_dir, branch_kml.encode("utf-8"), "Дима")
         assert stats2 == {"created": 0, "updated": 7, "total_parsed": 7}
 
         db.refresh(castle_main)

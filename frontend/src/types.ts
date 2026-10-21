@@ -4,12 +4,21 @@
  */
 
 export type LayerCategory =
+  | "attraction"
+  | "viewpoint"
+  | "parking"
+  | "waypoint"
+  | "snack"
+  | "meal"
+  | "hotel"
+  | "entertainment"
+  | "logistics"
   | "main"
   | "optional"
   | "food"
-  | "entertainment"
-  | "hotel"
-  | "parking";
+  | (string & {});
+
+export type TransportMode = "driving" | "walking" | "pass_through";
 
 export type PlaceStatus = "planned" | "visited" | "skipped" | "postponed";
 
@@ -18,6 +27,19 @@ export type CurrencyCode = "EUR" | "USD" | "ILS";
 export type ParticipantName = "Марина" | "Дима" | "Вика" | "Светлана";
 
 export type SupportedLocale = "ru" | "he";
+
+/** Динамический слой / тип точек маршрута (системный или созданный пользователем). */
+export interface PlaceLayer {
+  id: number;
+  slug: string;
+  title_ru: string;
+  title_he: string;
+  icon_name: string;
+  color_hex: string;
+  default_duration_min: number;
+  default_transport_mode: TransportMode;
+  is_system: boolean;
+}
 
 /** Внешняя ссылка на ресурс точки маршрута. */
 export interface ExternalLink {
@@ -46,6 +68,11 @@ export interface Place {
   day_number: number | null;
   sort_order: number;
   layer_category: LayerCategory;
+  is_optional?: boolean;
+  branch_group?: string | null;
+  branch_option?: number | null;
+  transport_mode?: TransportMode;
+  linked_place_id?: number | null;
   status: PlaceStatus;
   is_active_in_route: boolean;
   is_unplanned: boolean;
@@ -61,6 +88,8 @@ export interface Place {
   departed_at: string | null;
   actual_duration_min: number | null;
   rating: number | null;
+  reviews_count?: number | null;
+  price_level?: string | null;
   user_review: string | null;
   photos: string[];
   force_keep_despite_conflict: boolean;
@@ -81,6 +110,9 @@ export interface RouteStopETA {
   effective_duration_min?: number;
   drive_from_prev_min: number;
   distance_from_prev_km: number;
+  transport_mode?: TransportMode;
+  elevation_gain_m?: number;
+  slope_warning?: string | null;
   prev_place_id?: number | null;
   prev_place_name?: string | null;
   leg_coords?: [number, number][];
@@ -88,7 +120,7 @@ export interface RouteStopETA {
   close_time: string | null;
   requires_daylight: boolean;
   has_conflict: boolean;
-  conflict_type: "closing" | "sunset" | null;
+  conflict_type: "closing" | "sunset" | "airport_deadline" | null;
   conflict_reason: string | null;
   recommended_postpone_day: number | null;
   recommended_postpone_detour_km: number | null;
@@ -105,6 +137,7 @@ export interface CalculateRouteResponse {
   detour_delta_km: number;
   geometry_coords: [number, number][];
   stops: RouteStopETA[];
+  warnings?: string[];
 }
 
 /** Обнаруженная фоновая остановка (Stay-Point >= 4 мин). */

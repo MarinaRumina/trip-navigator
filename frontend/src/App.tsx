@@ -11,10 +11,12 @@ import {
   calculateDayRoute,
   createNewTrip,
   createPlace,
+  createPlaceLayer,
   deletePlace,
   discardUnconfirmedStop,
   fetchEveningHotelLinks,
   fetchExpenses,
+  fetchPlaceLayers,
   fetchPlaces,
   fetchTrips,
   importKmlFile,
@@ -30,6 +32,7 @@ import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
 import { HeaderBar } from "./components/HeaderBar";
 import { MapView } from "./components/MapView";
 import { PlaceCardModal } from "./components/PlaceCardModal";
+import { DEFAULT_PLACE_LAYERS } from "./components/PlaceLayerSelector";
 import { StatsExportModal } from "./components/StatsExportModal";
 import { UnplannedStopsBar } from "./components/UnplannedStopsBar";
 import { formatAiProgressStage, useAiTasks } from "./hooks/useAiTasks";
@@ -39,8 +42,11 @@ import {
   ActionToastItem,
   CalculateRouteResponse,
   HotelLinksResponse,
+  LayerCategory,
   ParticipantName,
   Place,
+  PlaceLayer,
+  TransportMode,
   TripSettings,
   UnconfirmedStop,
 } from "./types";
@@ -70,6 +76,8 @@ export const App: React.FC = () => {
   const [activeUser, setActiveUser] = useState<ParticipantName>("Марина");
 
   const [places, setPlaces] = useState<Place[]>([]);
+  const [placeLayers, setPlaceLayers] =
+    useState<PlaceLayer[]>(DEFAULT_PLACE_LAYERS);
   const [activeDay, setActiveDay] = useState<number | null>(1);
   const [nearMeMode, setNearMeMode] = useState(false);
   const [previewPlaceId, setPreviewPlaceId] = useState<number | null>(null);
@@ -109,14 +117,18 @@ export const App: React.FC = () => {
 
   const refreshTripData = useCallback(async () => {
     try {
-      const [tripsData, placesData, expData] = await Promise.all([
+      const [tripsData, placesData, expData, layersData] = await Promise.all([
         fetchTrips(),
         fetchPlaces(activeTripSlug),
         fetchExpenses(activeTripSlug),
+        fetchPlaceLayers(activeTripSlug).catch(() => DEFAULT_PLACE_LAYERS),
       ]);
       if (tripsData.length > 0) setTrips(tripsData);
       setPlaces(placesData);
       setTotalSpentEur(expData.total_base_eur || 0);
+      if (layersData && layersData.length > 0) {
+        setPlaceLayers(layersData);
+      }
     } catch {
       /* offline or initial test render */
     }
@@ -189,7 +201,8 @@ export const App: React.FC = () => {
     lng: number,
     navigateImmediately: boolean,
     targetDay?: number,
-    targetSortOrder?: number
+    targetSortOrder?: number,
+    layerCategory: LayerCategory = "attraction"
   ) => {
     const dayToUse = targetDay ?? activeDay ?? 1;
     const created = await createPlace(activeTripSlug, {
@@ -198,7 +211,7 @@ export const App: React.FC = () => {
       lng,
       day_number: dayToUse,
       sort_order: targetSortOrder,
-      layer_category: "main",
+      layer_category: layerCategory,
       is_active_in_route: true,
       is_unplanned: true,
       created_by: activeUser,
@@ -350,6 +363,101 @@ export const App: React.FC = () => {
       updated_by: activeUser,
     });
     setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  };
+
+  const handleChangePlaceLayer = async (
+    place: Place,
+    newLayerSlug: LayerCategory
+  ) => {
+    const layerMeta = placeLayers.find((l) => l.slug === newLayerSlug);
+    const patchPayload: Record<string, unknown> = {
+      layer_category: newLayerSlug,
+      updated_by: activeUser,
+    };
+    if (newLayerSlug === "waypoint") {
+      patchPayload.transport_mode = "pass_through";
+      patchPayload.planned_duration_min = 0;
+    } else if (newLayerSlug === "parking" || newLayerSlug === "hotel") {
+      patchPayload.planned_duration_min = 0;
+    } else if (layerMeta) {
+      patchPayload.transport_mode = layerMeta.default_transport_mode;
+    }
+    const updated = await updatePlace(activeTripSlug, place.id, patchPayload);
+    setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    pushActionToast(`Слой точки «${place.name}» изменен`);
+  };
+
+  const handleCreateCustomLayer = async (payload: {
+    title_ru: string;
+    default_duration_min: number;
+    default_transport_mode: TransportMode;
+  }): Promise<PlaceLayer> => {
+    const createdLayer = await createPlaceLayer(activeTripSlug, payload);
+    setPlaceLayers((prev) => [...prev, createdLayer]);
+    pushActionToast(`Создан новый слой «${createdLayer.title_ru}»`);
+    return createdLayer;
+  };
+
+  const handleChangeTransportMode = async (
+    place: Place,
+    nextMode: TransportMode
+  ) => {
+    const patchPayload: Record<string, unknown> = {
+      transport_mode: nextMode,
+      updated_by: activeUser,
+    };
+    if (nextMode === "pass_through") {
+      patchPayload.planned_duration_min = 0;
+    }
+    const updated = await updatePlace(activeTripSlug, place.id, patchPayload);
+    setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    const modeLabel =
+      nextMode === "walking"
+        ? "Пешком"
+        : nextMode === "pass_through"
+        ? "Проезд по трассе (0 мин)"
+        : "На авто";
+    pushActionToast(`Режим для «${place.name}»: ${modeLabel}`);
+  };
+
+  const handleAcceptPreviewPlace = async (placeId: number) => {
+    const updated = await updatePlace(activeTripSlug, placeId, {
+      is_active_in_route: true,
+      updated_by: activeUser,
+    });
+    setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    setPreviewPlaceId(null);
+    setFocusedPlaceId(updated.id);
+    pushActionToast("Изменения приняты в основной маршрут");
+  };
+
+  const handleApplyBranchPreset = async (
+    _branchGroup: string,
+    mode: "option1" | "option2" | "both",
+    groupPlaces: Place[]
+  ) => {
+    const updates = groupPlaces.map((pl) => {
+      const shouldBeActive =
+        mode === "both"
+          ? true
+          : mode === "option1"
+          ? pl.branch_option === 1
+          : pl.branch_option === 2;
+      return updatePlace(activeTripSlug, pl.id, {
+        is_active_in_route: shouldBeActive,
+        updated_by: activeUser,
+      });
+    });
+    const updatedList = await Promise.all(updates);
+    const updMap = new Map(updatedList.map((u) => [u.id, u]));
+    setPlaces((prev) => prev.map((p) => updMap.get(p.id) || p));
+    const label =
+      mode === "both"
+        ? "Включены обе ветки"
+        : mode === "option1"
+        ? "Выбран Вариант 1"
+        : "Выбран Вариант 2";
+    pushActionToast(`${label} (${groupPlaces.length} точек обновлено)`);
   };
 
   const handleForceKeepPlace = async (place: Place) => {
@@ -504,6 +612,8 @@ export const App: React.FC = () => {
         <MapView
           tripSlug={activeTripSlug}
           places={places}
+          layers={placeLayers}
+          onCreateCustomLayer={handleCreateCustomLayer}
           activeDay={activeDay}
           nearMeMode={nearMeMode}
           onSelectDay={(day, nearMe) => {
@@ -541,12 +651,18 @@ export const App: React.FC = () => {
           <DayTimelineSheet
             activeDay={activeDay}
             places={places}
+            layers={placeLayers}
             routeResult={routeResult}
             previewPlaceId={previewPlaceId}
             onSetPreviewPlaceId={setPreviewPlaceId}
+            onAcceptPreviewPlace={handleAcceptPreviewPlace}
             onTogglePlaceActive={handleTogglePlaceActive}
             onSwitchAlternative={handleSwitchAlternative}
+            onApplyBranchPreset={handleApplyBranchPreset}
             onChangeDuration={handleChangePlaceDuration}
+            onChangeLayer={handleChangePlaceLayer}
+            onCreateCustomLayer={handleCreateCustomLayer}
+            onChangeTransportMode={handleChangeTransportMode}
             onForceKeepPlace={handleForceKeepPlace}
             onSkipPlace={handleSkipPlace}
             onPostponePlace={handlePostponePlace}
@@ -575,6 +691,8 @@ export const App: React.FC = () => {
       <PlaceCardModal
         tripSlug={activeTripSlug}
         place={selectedPlace}
+        layers={placeLayers}
+        onCreateCustomLayer={handleCreateCustomLayer}
         activeUser={activeUser}
         onClose={() => setSelectedPlace(null)}
         onPlaceUpdated={(upd) => {

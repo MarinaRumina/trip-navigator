@@ -30,6 +30,7 @@ from app.services.place_context import (
     build_place_guide_prompt,
     extract_kml_notes_section,
 )
+from app.services.place_metadata import parse_ai_guide_metadata
 
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["AI Co-Pilot"])
 
@@ -101,6 +102,16 @@ async def generate_or_enrich_place_guide(
             final_md = f"# {place.name}\n\n{ai_res.text}\n"
 
     md_path.write_text(final_md, encoding="utf-8")
+
+    parsed_meta = parse_ai_guide_metadata(ai_res.text)
+    if parsed_meta["rating"] is not None:
+        place.rating = float(parsed_meta["rating"])
+    if parsed_meta["reviews_count"] is not None:
+        place.reviews_count = int(parsed_meta["reviews_count"])
+    if parsed_meta["price_level"]:
+        place.price_level = str(parsed_meta["price_level"])
+    db.commit()
+
     log_audit(
         db,
         user_name,

@@ -19,10 +19,17 @@ import { useSpeechGuide } from "../hooks/useSpeechGuide";
  * Тест 1: Проверяет корректность формирования Deep Links для Waze, Google Maps (авто и пешком) и Mapy.cz.
  */
 export function testBuildNavigationLinksScenario(): void {
-  const links = buildNavigationLinks(48.7799, 18.5775);
-  expect(links.waze).toContain("waze.com/ul?ll=48.7799,18.5775");
-  expect(links.googleDriving).toContain("destination=48.7799,18.5775");
-  expect(links.mapyCz).toContain("x=18.5775&y=48.7799");
+  const links = buildNavigationLinks(48.7799, 18.5775, {
+    waypoints: [{ lat: 48.5918, lng: 17.8272 }],
+    parkingCoords: { lat: 48.7795, lng: 18.577 },
+    transportMode: "walking",
+  });
+  expect(links.waze).toContain("waze.com/ul?ll=48.7795,18.577");
+  expect(links.googleDriving).toContain("destination=48.7795,18.577");
+  expect(links.googleDriving).toContain("waypoints=48.5918,17.8272");
+  expect(links.walkingFromParkingUrl).toContain("origin=48.7795,18.577");
+  expect(links.walkingFromParkingUrl).toContain("travelmode=walking");
+  expect(links.mapyCz).toContain("turisticka?x=18.5775&y=48.7799");
 }
 
 /**
