@@ -636,6 +636,90 @@
                 </ul>
 
             </li>
+            <li>
+                    <a class="class" href="#SuggestInsertionsRequest">SuggestInsertionsRequest</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#SuggestInsertionsRequest.lat">lat</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SuggestInsertionsRequest.lng">lng</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SuggestInsertionsRequest.top_k">top_k</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#InsertionCandidateSchema">InsertionCandidateSchema</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#InsertionCandidateSchema.day_number">day_number</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#InsertionCandidateSchema.sort_order">sort_order</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#InsertionCandidateSchema.detour_km">detour_km</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#InsertionCandidateSchema.position_type">position_type</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#InsertionCandidateSchema.prev_place_name">prev_place_name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#InsertionCandidateSchema.next_place_name">next_place_name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#InsertionCandidateSchema.label">label</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#SuggestInsertionsResponse">SuggestInsertionsResponse</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#SuggestInsertionsResponse.candidates">candidates</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#ReorderDayPlacesRequest">ReorderDayPlacesRequest</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#ReorderDayPlacesRequest.place_ids">place_ids</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ReorderDayPlacesRequest.updated_by">updated_by</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#ReverseGeocodeResponse">ReverseGeocodeResponse</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#ReverseGeocodeResponse.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ReverseGeocodeResponse.lat">lat</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ReverseGeocodeResponse.lng">lng</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ReverseGeocodeResponse.category">category</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ReverseGeocodeResponse.type">type</a>
+                        </li>
+                </ul>
+
+            </li>
     </ul>
 
 
@@ -935,6 +1019,49 @@ GPS-трекинга, мультивалютных расходов и чата 
 </span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a>    <span class="n">reply</span><span class="p">:</span> <span class="nb">str</span>
 </span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a>    <span class="n">model_used</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="L-273"><a href="#L-273"><span class="linenos">273</span></a>    <span class="n">message</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+</span><span id="L-274"><a href="#L-274"><span class="linenos">274</span></a>
+</span><span id="L-275"><a href="#L-275"><span class="linenos">275</span></a>
+</span><span id="L-276"><a href="#L-276"><span class="linenos">276</span></a><span class="k">class</span><span class="w"> </span><span class="nc">SuggestInsertionsRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-277"><a href="#L-277"><span class="linenos">277</span></a><span class="w">    </span><span class="sd">"""Запрос на поиск оптимальных мест гео-вставки новой точки по всем дням маршрута."""</span>
+</span><span id="L-278"><a href="#L-278"><span class="linenos">278</span></a>
+</span><span id="L-279"><a href="#L-279"><span class="linenos">279</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-280"><a href="#L-280"><span class="linenos">280</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-281"><a href="#L-281"><span class="linenos">281</span></a>    <span class="n">top_k</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+</span><span id="L-282"><a href="#L-282"><span class="linenos">282</span></a>
+</span><span id="L-283"><a href="#L-283"><span class="linenos">283</span></a>
+</span><span id="L-284"><a href="#L-284"><span class="linenos">284</span></a><span class="k">class</span><span class="w"> </span><span class="nc">InsertionCandidateSchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-285"><a href="#L-285"><span class="linenos">285</span></a><span class="w">    </span><span class="sd">"""Вариант географически оптимальной вставки новой точки в маршрут конкретного дня."""</span>
+</span><span id="L-286"><a href="#L-286"><span class="linenos">286</span></a>
+</span><span id="L-287"><a href="#L-287"><span class="linenos">287</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-288"><a href="#L-288"><span class="linenos">288</span></a>    <span class="n">sort_order</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-289"><a href="#L-289"><span class="linenos">289</span></a>    <span class="n">detour_km</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-290"><a href="#L-290"><span class="linenos">290</span></a>    <span class="n">position_type</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-291"><a href="#L-291"><span class="linenos">291</span></a>    <span class="n">prev_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-292"><a href="#L-292"><span class="linenos">292</span></a>    <span class="n">next_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-293"><a href="#L-293"><span class="linenos">293</span></a>    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-294"><a href="#L-294"><span class="linenos">294</span></a>
+</span><span id="L-295"><a href="#L-295"><span class="linenos">295</span></a>
+</span><span id="L-296"><a href="#L-296"><span class="linenos">296</span></a><span class="k">class</span><span class="w"> </span><span class="nc">SuggestInsertionsResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-297"><a href="#L-297"><span class="linenos">297</span></a><span class="w">    </span><span class="sd">"""Список лучших кандидатов для встраивания новой точки по дням маршрута."""</span>
+</span><span id="L-298"><a href="#L-298"><span class="linenos">298</span></a>
+</span><span id="L-299"><a href="#L-299"><span class="linenos">299</span></a>    <span class="n">candidates</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">InsertionCandidateSchema</span><span class="p">]</span>
+</span><span id="L-300"><a href="#L-300"><span class="linenos">300</span></a>
+</span><span id="L-301"><a href="#L-301"><span class="linenos">301</span></a>
+</span><span id="L-302"><a href="#L-302"><span class="linenos">302</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ReorderDayPlacesRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-303"><a href="#L-303"><span class="linenos">303</span></a><span class="w">    </span><span class="sd">"""Запрос на изменение порядка точек внутри дня (Drag-and-Drop)."""</span>
+</span><span id="L-304"><a href="#L-304"><span class="linenos">304</span></a>
+</span><span id="L-305"><a href="#L-305"><span class="linenos">305</span></a>    <span class="n">place_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Новый порядок ID точек дня"</span><span class="p">)</span>
+</span><span id="L-306"><a href="#L-306"><span class="linenos">306</span></a>    <span class="n">updated_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span><span id="L-307"><a href="#L-307"><span class="linenos">307</span></a>
+</span><span id="L-308"><a href="#L-308"><span class="linenos">308</span></a>
+</span><span id="L-309"><a href="#L-309"><span class="linenos">309</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ReverseGeocodeResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-310"><a href="#L-310"><span class="linenos">310</span></a><span class="w">    </span><span class="sd">"""Ответ быстрого обратного геокодирования координат клика на карте через Nominatim."""</span>
+</span><span id="L-311"><a href="#L-311"><span class="linenos">311</span></a>
+</span><span id="L-312"><a href="#L-312"><span class="linenos">312</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-313"><a href="#L-313"><span class="linenos">313</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-314"><a href="#L-314"><span class="linenos">314</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="L-315"><a href="#L-315"><span class="linenos">315</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-316"><a href="#L-316"><span class="linenos">316</span></a>    <span class="nb">type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
 </span></pre></div>
 
 
@@ -3519,6 +3646,352 @@ GPS-трекинга, мультивалютных расходов и чата 
         
     </div>
     <a class="headerlink" href="#AiChatResponse.message"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="SuggestInsertionsRequest">
+                            <input id="SuggestInsertionsRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">SuggestInsertionsRequest</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="SuggestInsertionsRequest-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#SuggestInsertionsRequest"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="SuggestInsertionsRequest-277"><a href="#SuggestInsertionsRequest-277"><span class="linenos">277</span></a><span class="k">class</span><span class="w"> </span><span class="nc">SuggestInsertionsRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="SuggestInsertionsRequest-278"><a href="#SuggestInsertionsRequest-278"><span class="linenos">278</span></a><span class="w">    </span><span class="sd">"""Запрос на поиск оптимальных мест гео-вставки новой точки по всем дням маршрута."""</span>
+</span><span id="SuggestInsertionsRequest-279"><a href="#SuggestInsertionsRequest-279"><span class="linenos">279</span></a>
+</span><span id="SuggestInsertionsRequest-280"><a href="#SuggestInsertionsRequest-280"><span class="linenos">280</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="SuggestInsertionsRequest-281"><a href="#SuggestInsertionsRequest-281"><span class="linenos">281</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="SuggestInsertionsRequest-282"><a href="#SuggestInsertionsRequest-282"><span class="linenos">282</span></a>    <span class="n">top_k</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Запрос на поиск оптимальных мест гео-вставки новой точки по всем дням маршрута.</p>
+</div>
+
+
+                            <div id="SuggestInsertionsRequest.lat" class="classattr">
+                                <div class="attr variable">
+            <span class="name">lat</span><span class="annotation">: float</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SuggestInsertionsRequest.lat"></a>
+    
+    
+
+                            </div>
+                            <div id="SuggestInsertionsRequest.lng" class="classattr">
+                                <div class="attr variable">
+            <span class="name">lng</span><span class="annotation">: float</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SuggestInsertionsRequest.lng"></a>
+    
+    
+
+                            </div>
+                            <div id="SuggestInsertionsRequest.top_k" class="classattr">
+                                <div class="attr variable">
+            <span class="name">top_k</span><span class="annotation">: int</span>        =
+<span class="default_value">3</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SuggestInsertionsRequest.top_k"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="InsertionCandidateSchema">
+                            <input id="InsertionCandidateSchema-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">InsertionCandidateSchema</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="InsertionCandidateSchema-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="InsertionCandidateSchema-285"><a href="#InsertionCandidateSchema-285"><span class="linenos">285</span></a><span class="k">class</span><span class="w"> </span><span class="nc">InsertionCandidateSchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="InsertionCandidateSchema-286"><a href="#InsertionCandidateSchema-286"><span class="linenos">286</span></a><span class="w">    </span><span class="sd">"""Вариант географически оптимальной вставки новой точки в маршрут конкретного дня."""</span>
+</span><span id="InsertionCandidateSchema-287"><a href="#InsertionCandidateSchema-287"><span class="linenos">287</span></a>
+</span><span id="InsertionCandidateSchema-288"><a href="#InsertionCandidateSchema-288"><span class="linenos">288</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="InsertionCandidateSchema-289"><a href="#InsertionCandidateSchema-289"><span class="linenos">289</span></a>    <span class="n">sort_order</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="InsertionCandidateSchema-290"><a href="#InsertionCandidateSchema-290"><span class="linenos">290</span></a>    <span class="n">detour_km</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="InsertionCandidateSchema-291"><a href="#InsertionCandidateSchema-291"><span class="linenos">291</span></a>    <span class="n">position_type</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="InsertionCandidateSchema-292"><a href="#InsertionCandidateSchema-292"><span class="linenos">292</span></a>    <span class="n">prev_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="InsertionCandidateSchema-293"><a href="#InsertionCandidateSchema-293"><span class="linenos">293</span></a>    <span class="n">next_place_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="InsertionCandidateSchema-294"><a href="#InsertionCandidateSchema-294"><span class="linenos">294</span></a>    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Вариант географически оптимальной вставки новой точки в маршрут конкретного дня.</p>
+</div>
+
+
+                            <div id="InsertionCandidateSchema.day_number" class="classattr">
+                                <div class="attr variable">
+            <span class="name">day_number</span><span class="annotation">: int</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema.day_number"></a>
+    
+    
+
+                            </div>
+                            <div id="InsertionCandidateSchema.sort_order" class="classattr">
+                                <div class="attr variable">
+            <span class="name">sort_order</span><span class="annotation">: int</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema.sort_order"></a>
+    
+    
+
+                            </div>
+                            <div id="InsertionCandidateSchema.detour_km" class="classattr">
+                                <div class="attr variable">
+            <span class="name">detour_km</span><span class="annotation">: float</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema.detour_km"></a>
+    
+    
+
+                            </div>
+                            <div id="InsertionCandidateSchema.position_type" class="classattr">
+                                <div class="attr variable">
+            <span class="name">position_type</span><span class="annotation">: str</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema.position_type"></a>
+    
+    
+
+                            </div>
+                            <div id="InsertionCandidateSchema.prev_place_name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">prev_place_name</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema.prev_place_name"></a>
+    
+    
+
+                            </div>
+                            <div id="InsertionCandidateSchema.next_place_name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">next_place_name</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema.next_place_name"></a>
+    
+    
+
+                            </div>
+                            <div id="InsertionCandidateSchema.label" class="classattr">
+                                <div class="attr variable">
+            <span class="name">label</span><span class="annotation">: str</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#InsertionCandidateSchema.label"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="SuggestInsertionsResponse">
+                            <input id="SuggestInsertionsResponse-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">SuggestInsertionsResponse</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="SuggestInsertionsResponse-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#SuggestInsertionsResponse"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="SuggestInsertionsResponse-297"><a href="#SuggestInsertionsResponse-297"><span class="linenos">297</span></a><span class="k">class</span><span class="w"> </span><span class="nc">SuggestInsertionsResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="SuggestInsertionsResponse-298"><a href="#SuggestInsertionsResponse-298"><span class="linenos">298</span></a><span class="w">    </span><span class="sd">"""Список лучших кандидатов для встраивания новой точки по дням маршрута."""</span>
+</span><span id="SuggestInsertionsResponse-299"><a href="#SuggestInsertionsResponse-299"><span class="linenos">299</span></a>
+</span><span id="SuggestInsertionsResponse-300"><a href="#SuggestInsertionsResponse-300"><span class="linenos">300</span></a>    <span class="n">candidates</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">InsertionCandidateSchema</span><span class="p">]</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Список лучших кандидатов для встраивания новой точки по дням маршрута.</p>
+</div>
+
+
+                            <div id="SuggestInsertionsResponse.candidates" class="classattr">
+                                <div class="attr variable">
+            <span class="name">candidates</span><span class="annotation">: list[<a href="#InsertionCandidateSchema">InsertionCandidateSchema</a>]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SuggestInsertionsResponse.candidates"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="ReorderDayPlacesRequest">
+                            <input id="ReorderDayPlacesRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ReorderDayPlacesRequest</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="ReorderDayPlacesRequest-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#ReorderDayPlacesRequest"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ReorderDayPlacesRequest-303"><a href="#ReorderDayPlacesRequest-303"><span class="linenos">303</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ReorderDayPlacesRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="ReorderDayPlacesRequest-304"><a href="#ReorderDayPlacesRequest-304"><span class="linenos">304</span></a><span class="w">    </span><span class="sd">"""Запрос на изменение порядка точек внутри дня (Drag-and-Drop)."""</span>
+</span><span id="ReorderDayPlacesRequest-305"><a href="#ReorderDayPlacesRequest-305"><span class="linenos">305</span></a>
+</span><span id="ReorderDayPlacesRequest-306"><a href="#ReorderDayPlacesRequest-306"><span class="linenos">306</span></a>    <span class="n">place_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Новый порядок ID точек дня"</span><span class="p">)</span>
+</span><span id="ReorderDayPlacesRequest-307"><a href="#ReorderDayPlacesRequest-307"><span class="linenos">307</span></a>    <span class="n">updated_by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Запрос на изменение порядка точек внутри дня (Drag-and-Drop).</p>
+</div>
+
+
+                            <div id="ReorderDayPlacesRequest.place_ids" class="classattr">
+                                <div class="attr variable">
+            <span class="name">place_ids</span><span class="annotation">: list[int]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReorderDayPlacesRequest.place_ids"></a>
+    
+            <div class="docstring"><p>Новый порядок ID точек дня</p>
+</div>
+
+
+                            </div>
+                            <div id="ReorderDayPlacesRequest.updated_by" class="classattr">
+                                <div class="attr variable">
+            <span class="name">updated_by</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;Марина&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReorderDayPlacesRequest.updated_by"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="ReverseGeocodeResponse">
+                            <input id="ReverseGeocodeResponse-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ReverseGeocodeResponse</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="ReverseGeocodeResponse-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#ReverseGeocodeResponse"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ReverseGeocodeResponse-310"><a href="#ReverseGeocodeResponse-310"><span class="linenos">310</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ReverseGeocodeResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="ReverseGeocodeResponse-311"><a href="#ReverseGeocodeResponse-311"><span class="linenos">311</span></a><span class="w">    </span><span class="sd">"""Ответ быстрого обратного геокодирования координат клика на карте через Nominatim."""</span>
+</span><span id="ReverseGeocodeResponse-312"><a href="#ReverseGeocodeResponse-312"><span class="linenos">312</span></a>
+</span><span id="ReverseGeocodeResponse-313"><a href="#ReverseGeocodeResponse-313"><span class="linenos">313</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="ReverseGeocodeResponse-314"><a href="#ReverseGeocodeResponse-314"><span class="linenos">314</span></a>    <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="ReverseGeocodeResponse-315"><a href="#ReverseGeocodeResponse-315"><span class="linenos">315</span></a>    <span class="n">lng</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="ReverseGeocodeResponse-316"><a href="#ReverseGeocodeResponse-316"><span class="linenos">316</span></a>    <span class="n">category</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="ReverseGeocodeResponse-317"><a href="#ReverseGeocodeResponse-317"><span class="linenos">317</span></a>    <span class="nb">type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Ответ быстрого обратного геокодирования координат клика на карте через Nominatim.</p>
+</div>
+
+
+                            <div id="ReverseGeocodeResponse.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReverseGeocodeResponse.name"></a>
+    
+    
+
+                            </div>
+                            <div id="ReverseGeocodeResponse.lat" class="classattr">
+                                <div class="attr variable">
+            <span class="name">lat</span><span class="annotation">: float</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReverseGeocodeResponse.lat"></a>
+    
+    
+
+                            </div>
+                            <div id="ReverseGeocodeResponse.lng" class="classattr">
+                                <div class="attr variable">
+            <span class="name">lng</span><span class="annotation">: float</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReverseGeocodeResponse.lng"></a>
+    
+    
+
+                            </div>
+                            <div id="ReverseGeocodeResponse.category" class="classattr">
+                                <div class="attr variable">
+            <span class="name">category</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReverseGeocodeResponse.category"></a>
+    
+    
+
+                            </div>
+                            <div id="ReverseGeocodeResponse.type" class="classattr">
+                                <div class="attr variable">
+            <span class="name">type</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReverseGeocodeResponse.type"></a>
     
     
 

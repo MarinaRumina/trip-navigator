@@ -271,3 +271,47 @@ class AiChatResponse(BaseModel):
     reply: str
     model_used: Optional[str] = None
     message: dict[str, Any]
+
+
+class SuggestInsertionsRequest(BaseModel):
+    """Запрос на поиск оптимальных мест гео-вставки новой точки по всем дням маршрута."""
+
+    lat: float
+    lng: float
+    top_k: int = Field(3, ge=1, le=8)
+
+
+class InsertionCandidateSchema(BaseModel):
+    """Вариант географически оптимальной вставки новой точки в маршрут конкретного дня."""
+
+    day_number: int
+    sort_order: int
+    detour_km: float
+    position_type: str
+    prev_place_name: Optional[str] = None
+    next_place_name: Optional[str] = None
+    label: str
+
+
+class SuggestInsertionsResponse(BaseModel):
+    """Список лучших кандидатов для встраивания новой точки по дням маршрута."""
+
+    candidates: list[InsertionCandidateSchema]
+
+
+class ReorderDayPlacesRequest(BaseModel):
+    """Запрос на изменение порядка точек внутри дня (Drag-and-Drop)."""
+
+    place_ids: list[int] = Field(..., description="Новый порядок ID точек дня")
+    updated_by: str = "Марина"
+
+
+class ReverseGeocodeResponse(BaseModel):
+    """Ответ быстрого обратного геокодирования координат клика на карте через Nominatim."""
+
+    name: str
+    lat: float
+    lng: float
+    category: str = ""
+    type: str = ""
+

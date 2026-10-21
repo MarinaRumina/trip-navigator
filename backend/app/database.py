@@ -24,7 +24,8 @@ from app.config import (
     get_trip_dir,
     sanitize_trip_slug,
 )
-from app.models import AuditLog, Base, ExpenseCategory, TripSettings
+from app.models import AuditLog, Base, ExpenseCategory, Place, TripSettings
+
 
 # Кэш движков SQLAlchemy по абсолютному пути к файлу trip.db
 _ENGINE_CACHE: dict[str, Engine] = {}
@@ -112,6 +113,26 @@ def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
         for cat_name in PRE_SEEDED_EXPENSE_CATEGORIES:
             if cat_name not in existing_cats:
                 session.add(ExpenseCategory(name=cat_name))
+
+        if safe_slug == DEFAULT_TRIP_SLUG:
+            garbage_names = {
+                "Точка на карте (48.575, 17.888)",
+                "Точка на карте (48.584, 17.878)",
+                "Точка на карте (48.394, 17.759)",
+                "macafe",
+            }
+            garbage_places = (
+                session.query(Place)
+                .filter(Place.is_unplanned.is_(True), Place.name.in_(garbage_names))
+                .all()
+            )
+            if garbage_places:
+                places_dir = get_trip_dir(safe_slug, create_if_missing=False) / "places"
+                for gp in garbage_places:
+                    md_file = places_dir / f"{gp.slug}.md"
+                    if md_file.exists():
+                        md_file.unlink(missing_ok=True)
+                    session.delete(gp)
 
         session.commit()
 

@@ -203,3 +203,22 @@ export interface TripStatsReport {
   }>;
   markdown_report: string;
 }
+
+/** Кандидат для географически оптимальной вставки новой точки в маршрут дня. */
+export interface InsertionCandidate {
+  day_number: number;
+  sort_order: number;
+  detour_km: number;
+  position_type: "between" | "before_first" | "after_last";
+  prev_place_name: string | null;
+  next_place_name: string | null;
+  label: string;
+}
+
+/** Элемент всплывающего Toast-уведомления о действии пользователя (живет 3.5 сек). */
+export interface ActionToastItem {
+  id: string;
+  message: string;
+  createdAtMs: number;
+}
+

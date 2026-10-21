@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 29 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 11 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 30 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 12 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -67,22 +67,23 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 17. [`test_summarize_gemini_skip_reason`](../backend/tests/test_gemini_agent.py#L244-L250) — проверяет извлечение точного HTTP-кода и причины отказа Google API (`ACCESS_TOKEN_TYPE_UNSUPPORTED`) для диагностического бейджа `model_used`.
 18. [`test_last_working_gemini_model_cache_and_thinking_budget_zero`](../backend/tests/test_gemini_agent.py#L254-L280) — проверяет кэширование рабочей модели Gemini в `_LAST_WORKING_GEMINI_MODEL` и установку `thinking_budget=0` / `max_output_tokens=1200`.
 
-### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (4 теста)
+### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (5 тестов)
 16. [`test_time_parsing_helpers`](../backend/tests/test_routing.py#L27-L31) — проверяет перевод времени `HH:MM` в минуты от полуночи и обратно.
 17. [`test_calculate_sunset_winter_time_switch`](../backend/tests/test_routing.py#L34-L40) — проверяет астрономический расчет заката через `astral` до и после перехода Европы на зимнее время (24.10.2026 vs 25.10.2026).
 18. [`test_always_adds_planned_duration_and_day_start_origin`](../backend/tests/test_routing.py#L44-L102) — проверяет, что каждая активная точка с `planned_duration_min > 0` прибавляет свое время к `ETA` (`ETD = ETA + planned_duration_min`), далекий GPS ($> 150$ км) игнорируется, а `Day 2` стартует от финальной точки `Day 1`.
 19. [`test_calculate_day_route_and_conflicts_and_what_if`](../backend/tests/test_routing.py#L106-L168) — проверяет каскадный расчет `ETA`/`ETD`, детекцию конфликта закрытия/заката, расчет крюка `detour_delta_min` в режиме «Примерить в маршрут» и рекомендацию лучшего дня для переноса.
+20. [`test_smart_geo_insertion_between_nearest_stops_and_across_days`](../backend/tests/test_routing.py#L171-L245) — проверяет умную гео-вставку новой точки между ближайшими пунктами маршрута по минимальному крюку $\Delta d$, выбор лучших дней (`suggest_insertions_across_days`) и SQLite-кэш сегментов OSRM (`RouteLegCache`).
 
 ### 2.5. [`backend/tests/test_geo_tracker.py`](../backend/tests/test_geo_tracker.py) (3 теста)
-20. [`test_multi_device_consensus_and_manual_override`](../backend/tests/test_geo_tracker.py#L22-L46) — проверяет выбор телефона с наилучшей точностью `accuracy_meters` среди участников и приоритет ручной поправки (`is_manual_override=True`).
-21. [`test_stay_cluster_auto_checkin_and_checkout`](../backend/tests/test_geo_tracker.py#L50-L85) — проверяет автоматический Check-in при нахождении в радиусе 250 м $\ge 4$ минут и автоматический Check-out с расчетом `actual_duration_min` при отъезде $> 400$ м.
-22. [`test_stay_cluster_unplanned_stop_deduplication_and_fuel_filter`](../backend/tests/test_geo_tracker.py#L89-L161) — проверяет строгую дедупликацию в радиусе 350 м по всем статусам `UnconfirmedStop` (`pending`, `discarded`, `promoted_to_place`) и разным устройствам, а также фильтрацию АЗС (`amenity=fuel`).
+21. [`test_multi_device_consensus_and_manual_override`](../backend/tests/test_geo_tracker.py#L22-L46) — проверяет выбор телефона с наилучшей точностью `accuracy_meters` среди участников и приоритет ручной поправки (`is_manual_override=True`).
+22. [`test_stay_cluster_auto_checkin_and_checkout`](../backend/tests/test_geo_tracker.py#L50-L85) — проверяет автоматический Check-in при нахождении в радиусе 250 м $\ge 4$ минут и автоматический Check-out с расчетом `actual_duration_min` при отъезде $> 400$ м.
+23. [`test_stay_cluster_unplanned_stop_deduplication_and_fuel_filter`](../backend/tests/test_geo_tracker.py#L89-L161) — проверяет строгую дедупликацию в радиусе 350 м по всем статусам `UnconfirmedStop` (`pending`, `discarded`, `promoted_to_place`) и разным устройствам, а также фильтрацию АЗС (`amenity=fuel`).
 
 ### 2.6. [`backend/tests/test_api_routers.py`](../backend/tests/test_api_routers.py) (4 интеграционных теста)
-23. [`test_convert_to_base_currency_math_and_edge_cases`](../backend/tests/test_api_routers.py#L35-L46) — проверяет математику конвертации `EUR`, `USD`, `ILS`, защиту от нулевого курса и отклонение нулевых сумм.
-24. [`test_trips_and_kml_import_and_stats_export`](../backend/tests/test_api_routers.py#L49-L82) — проверяет HTTP-эндпоинты списка и создания поездок, загрузки KML-файла и экспорта сводного отчета.
-25. [`test_places_guide_routing_and_hotels`](../backend/tests/test_api_routers.py#L85-L138) — проверяет создание Unplanned точки с ИИ-гидом, чтение `.md` гида, перенос точки на другой день, расчет маршрута и генерацию ссылок на отели Booking.com / Google Hotels.
-26. [`test_expenses_parking_gps_and_ai_chat`](../backend/tests/test_api_routers.py#L141-L194) — проверяет создание мультивалютного расхода с кастомной категорией, сохранение парковки и отправку сообщения в чат с ИИ-штурманом.
+24. [`test_convert_to_base_currency_math_and_edge_cases`](../backend/tests/test_api_routers.py#L35-L46) — проверяет математику конвертации `EUR`, `USD`, `ILS`, защиту от нулевого курса и отклонение нулевых сумм.
+25. [`test_trips_and_kml_import_and_stats_export`](../backend/tests/test_api_routers.py#L49-L82) — проверяет HTTP-эндпоинты списка и создания поездок, загрузки KML-файла и экспорта сводного отчета.
+26. [`test_places_guide_routing_and_hotels`](../backend/tests/test_api_routers.py#L85-L185) — проверяет создание точки с умной гео-вставкой между соседними пунктами, `POST /suggest-insertions`, `PUT /days/{day}/reorder`, `DELETE /places/{id}`, `GET /reverse-geocode`, чтение `.md` гида, перенос точки на другой день, расчет маршрута и генерацию ссылок на отели.
+27. [`test_expenses_parking_gps_and_ai_chat`](../backend/tests/test_api_routers.py#L188-L240) — проверяет создание мультивалютного расхода с кастомной категорией, сохранение парковки и отправку сообщения в чат с ИИ-штурманом.
 
 ---
 
@@ -96,9 +97,10 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 5. [`testUseThemeAndDirectionScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L56-L71) — проверяет переключение темы Light/Dark и установку `dir="rtl"` на `document.documentElement`.
 6. [`testUseSpeechGuideScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L76-L91) — проверяет запуск и остановку голосового плеера `useSpeechGuide`.
 
-### 3.2. [`frontend/src/__tests__/components.test.tsx`](../frontend/src/__tests__/components.test.tsx) (5 тестов)
-7. [`testHeaderBarAndParkingScenario`](../frontend/src/__tests__/components.test.tsx#L139-L185) — проверяет рендеринг `HeaderBar`, бюджет, кнопку парковки, ссылку «Пешком к машине» и переключение языка `RU` $\to$ `he`.
-8. [`testUnplannedStopsBarScenario`](../frontend/src/__tests__/components.test.tsx#L190-L217) — проверяет баннер обнаруженных 4+ минутных остановок и кнопку сохранения в маршрут.
-9. [`testDayTimelineConflictResolutionScenario`](../frontend/src/__tests__/components.test.tsx#L222-L286) — проверяет отображение конфликта заката/закрытия, индикатора крюка What-If (`+25 мин крюк`) и вызов 3 кнопок решения («Всё равно едем», «Пропускаем», «Переносим»).
-10. [`testPlaceCardModalTabsScenario`](../frontend/src/__tests__/components.test.tsx#L291-L312) — проверяет открытие модального окна локации, загрузку `.md` гида и переключение вкладок «Впечатления» и «Расходы».
-11. [`testChatAndStatsModalsScenario`](../frontend/src/__tests__/components.test.tsx#L317-L355) — проверяет отправку сообщения в шторку `GeminiChatDrawer` и отображение отчета в `StatsExportModal`.
+### 3.2. [`frontend/src/__tests__/components.test.tsx`](../frontend/src/__tests__/components.test.tsx) (6 тестов)
+7. [`testHeaderBarAndParkingScenario`](../frontend/src/__tests__/components.test.tsx#L156-L209) — проверяет рендеринг `HeaderBar`, бюджет, кнопку парковки, ссылку «Пешком к машине» и переключение языка `RU` $\to$ `he`.
+8. [`testUnplannedStopsBarScenario`](../frontend/src/__tests__/components.test.tsx#L214-L254) — проверяет плавающий Zero-CLS баннер обнаруженных 4+ минутных остановок и кнопку сохранения в маршрут.
+9. [`testDayTimelineConflictResolutionScenario`](../frontend/src/__tests__/components.test.tsx#L259-L421) — проверяет 3-строчную карточку `DayStopCard`, инлайн-переименование по `✏️`, удаление по `🗑️`, отображение конфликта заката/закрытия, индикатора крюка What-If (`+25 мин крюк`) и вызов 3 кнопок решения.
+10. [`testPlaceCardModalTabsScenario`](../frontend/src/__tests__/components.test.tsx#L426-L455) — проверяет открытие модального окна локации, загрузку `.md` гида и переключение вкладок «Впечатления» и «Расходы».
+11. [`testChatAndStatsModalsScenario`](../frontend/src/__tests__/components.test.tsx#L460-L531) — проверяет отправку сообщения в шторку `GeminiChatDrawer`, сохранение ответа из архива в заметки места и отображение отчета в `StatsExportModal`.
+12. [`testMapPreviewOverlayAndMarkdownRendererScenario`](../frontend/src/__tests__/components.test.tsx#L536-L607) — проверяет чистый рендеринг `MarkdownRenderer`, диалог подтверждения названия с кнопкой очистки `✕` (`end-2`), выбор дня гео-вставки и меню навигаторов `Поехать сюда` в `MapPreviewOverlay`.

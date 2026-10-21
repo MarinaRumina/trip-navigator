@@ -10,10 +10,12 @@ import {
   ExpenseItem,
   ExpensesSummary,
   HotelLinksResponse,
+  InsertionCandidate,
   Place,
   TripSettings,
   TripStatsReport,
 } from "./types";
+
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
@@ -374,3 +376,53 @@ export async function fetchTripStatsReport(
 ): Promise<TripStatsReport> {
   return requestJson<TripStatsReport>(`/api/trips/${tripSlug}/stats-export`);
 }
+
+/** Удаляет точку маршрута из поездки и пересчитывает порядковые номера дня. */
+export async function deletePlace(
+  tripSlug: string,
+  placeId: number,
+  deletedBy: string = "Марина"
+): Promise<{ status: string; id: number; name: string }> {
+  const params = new URLSearchParams({ deleted_by: deletedBy });
+  return requestJson(`/api/trips/${tripSlug}/places/${placeId}?${params}`, {
+    method: "DELETE",
+  });
+}
+
+/** Обновляет порядок точек дня после перетаскивания (Drag-and-Drop). */
+export async function reorderDayPlaces(
+  tripSlug: string,
+  dayNumber: number,
+  placeIds: number[],
+  updatedBy: string = "Марина"
+): Promise<Place[]> {
+  return requestJson<Place[]>(`/api/trips/${tripSlug}/days/${dayNumber}/reorder`, {
+    method: "PUT",
+    body: JSON.stringify({ place_ids: placeIds, updated_by: updatedBy }),
+  });
+}
+
+/** Запрашивает топ-3 лучших места для гео-вставки новой точки по всем дням маршрута. */
+export async function suggestPlaceInsertions(
+  tripSlug: string,
+  lat: number,
+  lng: number,
+  topK: number = 3
+): Promise<{ candidates: InsertionCandidate[] }> {
+  return requestJson(`/api/trips/${tripSlug}/suggest-insertions`, {
+    method: "POST",
+    body: JSON.stringify({ lat, lng, top_k: topK }),
+  });
+}
+
+/** Выполняет быстрое обратное геокодирование координат клика на карте через Nominatim. */
+export async function reverseGeocodePoint(
+  tripSlug: string,
+  lat: number,
+  lng: number
+): Promise<{ name: string; lat: number; lng: number }> {
+  return requestJson(
+    `/api/trips/${tripSlug}/reverse-geocode?lat=${lat}&lng=${lng}`
+  );
+}
+

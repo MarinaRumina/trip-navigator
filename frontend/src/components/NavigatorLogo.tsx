@@ -1,0 +1,146 @@
+/**
+ * Атомарный модуль узнаваемых цветных SVG-логотипов и кнопок навигаторов
+ * (`Waze`, `Google Maps`, `Mapy.cz`) для адаптивного отображения на мобильных и широких экранах.
+ */
+import React from "react";
+import { buildNavigationLinks } from "../utils/navigationLinks";
+
+/**
+ * Узнаваемый цветной SVG-логотип навигатора Waze.
+ *
+ * @param props Стандартные SVG-атрибуты.
+ * @returns JSX-элемент SVG-иконки Waze.
+ */
+export const WazeLogoSvg: React.FC<{ className?: string }> = ({
+  className = "w-3.5 h-3.5",
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    className={`shrink-0 ${className}`}
+  >
+    <circle cx="12" cy="12" r="10" fill="#33CCFF" />
+    <path
+      d="M7.5 14.5C8.5 16 10.2 16.8 12 16.8C13.8 16.8 15.5 16 16.5 14.5"
+      stroke="#0F172A"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+    <circle cx="9.2" cy="10.2" r="1.4" fill="#0F172A" />
+    <circle cx="14.8" cy="10.2" r="1.4" fill="#0F172A" />
+  </svg>
+);
+
+/**
+ * Узнаваемый цветной SVG-логотип навигатора Google Maps.
+ *
+ * @param props Стандартные SVG-атрибуты.
+ * @returns JSX-элемент SVG-иконки Google Maps.
+ */
+export const GoogleMapsLogoSvg: React.FC<{ className?: string }> = ({
+  className = "w-3.5 h-3.5",
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    className={`shrink-0 ${className}`}
+  >
+    <path
+      d="M12 2C7.58 2 4 5.58 4 10C4 15.25 12 22 12 22C12 22 20 15.25 20 10C20 5.58 16.42 2 12 2Z"
+      fill="#EA4335"
+    />
+    <path
+      d="M12 2C7.58 2 4 5.58 4 10C4 12.1 4.9 14.3 6.3 16.3L15.8 6.8C14.8 4.1 13.5 2 12 2Z"
+      fill="#4285F4"
+    />
+    <path
+      d="M6.3 16.3C8.5 19.3 12 22 12 22C12 22 15.6 19.1 17.8 16L9.8 12.8L6.3 16.3Z"
+      fill="#34A853"
+    />
+    <circle cx="12" cy="10" r="3.2" fill="#FBBC04" />
+  </svg>
+);
+
+/**
+ * Узнаваемый цветной SVG-логотип туристического навигатора Mapy.cz.
+ *
+ * @param props Стандартные SVG-атрибуты.
+ * @returns JSX-элемент SVG-иконки Mapy.cz.
+ */
+export const MapyCzLogoSvg: React.FC<{ className?: string }> = ({
+  className = "w-3.5 h-3.5",
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    className={`shrink-0 ${className}`}
+  >
+    <rect x="2" y="2" width="20" height="20" rx="5" fill="#16A34A" />
+    <path
+      d="M6 16.5V7.5L12 13L18 7.5V16.5"
+      stroke="#FFFFFF"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export interface NavigatorLinksRowProps {
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Отображает компактный ряд кнопок навигаторов (`[Waze]`, `[Maps]`, `[Mapy]`) с цветными SVG-логотипами.
+ * На узких экранах показывает компактные кнопки с логотипами и тултипами (`title`), на широких — логотип + подпись.
+ *
+ * @param props Координаты `lat` и `lng`.
+ * @returns JSX-элемент группы ссылок навигаторов.
+ */
+export const NavigatorLinksRow: React.FC<NavigatorLinksRowProps> = ({
+  lat,
+  lng,
+}) => {
+  const navLinks = buildNavigationLinks(lat, lng);
+  return (
+    <div className="inline-flex items-center gap-1">
+      <a
+        href={navLinks.waze}
+        target="_blank"
+        rel="noreferrer"
+        title="Открыть маршрут в Waze"
+        aria-label="Открыть маршрут в Waze"
+        className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
+      >
+        <WazeLogoSvg />
+        <span className="hidden sm:inline">Waze</span>
+      </a>
+      <a
+        href={navLinks.googleDriving}
+        target="_blank"
+        rel="noreferrer"
+        title="Открыть маршрут в Google Maps"
+        aria-label="Открыть маршрут в Google Maps"
+        className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
+      >
+        <GoogleMapsLogoSvg />
+        <span className="hidden sm:inline">Maps</span>
+      </a>
+      <a
+        href={navLinks.mapyCz}
+        target="_blank"
+        rel="noreferrer"
+        title="Открыть тропы в Mapy.cz"
+        aria-label="Открыть тропы в Mapy.cz"
+        className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
+      >
+        <MapyCzLogoSvg />
+        <span className="hidden sm:inline">Mapy</span>
+      </a>
+    </div>
+  );
+};

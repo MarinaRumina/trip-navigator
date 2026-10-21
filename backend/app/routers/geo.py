@@ -17,9 +17,19 @@ from app.config import get_trip_dir
 from app.database import get_db, log_audit
 from app.models import DeviceLocation, Place, UnconfirmedStop, utc_now
 from app.routers.places import serialize_place
-from app.schemas import GpsPingRequest, PlaceResponse, UnconfirmedStopResponse
-from app.services.geo_tracker import get_consensus_location, process_gps_ping
+from app.schemas import (
+    GpsPingRequest,
+    PlaceResponse,
+    ReverseGeocodeResponse,
+    UnconfirmedStopResponse,
+)
+from app.services.geo_tracker import (
+    get_consensus_location,
+    process_gps_ping,
+    reverse_geocode_nominatim,
+)
 from app.services.kml_importer import slugify
+
 
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["Geo & Tracking"])
 
@@ -278,3 +288,34 @@ def save_parking_pin(
     db.refresh(parking)
     log_audit(db, user_name, "save_parking", f"Сохранена парковка ({lat:.5f}, {lng:.5f})")
     return serialize_place(parking)
+
+
+@router.get("/reverse-geocode", response_model=ReverseGeocodeResponse)
+async def reverse_geocode_point_endpoint(
+    trip_slug: str,
+    lat: float,
+    lng: float,
+) -> ReverseGeocodeResponse:
+    """Выполняет быстрое обратное геокодирование координат клика на карте через Nominatim (`/reverse`).
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        lat (float): Широта выбранной точки.
+        lng (float): Долгота выбранной точки.
+
+    Returns:
+        ReverseGeocodeResponse: Найденное название объекта/улицы/деревни или строка с координатами.
+    """
+    _ = trip_slug
+    info = await reverse_geocode_nominatim(lat, lng)
+    raw_name = str(info.get("name") or "").strip()
+    if not raw_name or raw_name.startswith("Живописная остановка ("):
+        raw_name = f"Точка на карте ({lat:.3f}, {lng:.3f})"
+    return ReverseGeocodeResponse(
+        name=raw_name,
+        lat=lat,
+        lng=lng,
+        category=str(info.get("category") or ""),
+        type=str(info.get("type") or ""),
+    )
+

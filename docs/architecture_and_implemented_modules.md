@@ -34,6 +34,7 @@
 | [`GpsPing`](../backend/app/models.py#L215-L234) | `gps_pings` | Временной ряд GPS-пингов для работы скользящего окна Stay-Point кластеризации. |
 | [`AuditLog`](../backend/app/models.py#L237-L254) | `audit_logs` | Журнал всех действий участников (`user_name`, `action_type`, `description`, `timestamp`). |
 | [`ChatMessage`](../backend/app/models.py#L270-L289) | `chat_messages` | История сообщений чата с ИИ-штурманом Gemini (`role`: `user` / `assistant`, `model_used`, `timestamp`). |
+| [`RouteLegCache`](../backend/app/models.py#L292-L320) | `route_leg_cache` | Постоянный SQLite-кэш сегментов маршрута OSRM между парами координат (`from_lat_r`, `from_lng_r`, `to_lat_r`, `to_lng_r` с точностью $10^{-4}$ градуса): `drive_min`, `distance_km`, `coords_json`. |
 
 ---
 
@@ -56,14 +57,15 @@
   - **Крупные локации** (`замок`, `град`, `hrad`, `zámok`, `усадьба`, `парк`, `пещера`, `терм`, `деревня`, `музей`): `60 мин`, `requires_daylight = True` (кроме вечерних терм).
 - [`_deduplicate_folder_items`](../backend/app/services/kml_importer.py#L273-L343) и [`import_kml_to_trip`](../backend/app/services/kml_importer.py#L346-L501) — удаляют стартовые демо-сиды (`DEMO_SEED_SLUGS`), деактивируют буквенные подпункты (`1.5a`, `1.4а..в`), оставляют активной только одну точку из пары «Парковка + Объект» в радиусе **800 метров** (предпочитая сам объект с `duration > 0`, например `1.9б. Замок Бойнице`, и переводя парковку `1.9а` в `is_active_in_route = False`), чтобы роутер OSRM не строил петли в пешеходную зону и парковку одновременно.
 
-### 3.2. Маршрутизатор OSRM, каскадные ETA/ETD, старт дня и закат ([`routing.py`](../backend/app/services/routing.py))
+### 3.2. Маршрутизатор OSRM, SQLite-кэш сегментов, умная гео-вставка, каскадные ETA/ETD и закат ([`routing.py`](../backend/app/services/routing.py), [`geo_insert.py`](../backend/app/services/geo_insert.py))
 - [`calculate_sunset_hhmm`](../backend/app/services/routing.py#L51-L58) — вычисляет астрономический закат по широте, долготе и дате через `astral` в часовом поясе `Europe/Bratislava` (учитывает переход Европы на зимнее время 25 октября 2026 г.).
-- [`fetch_osrm_legs_and_geometry`](../backend/app/services/routing.py#L61-L137) — получает полилинию всего маршрута и геометрию каждого отдельного сегмента (`leg_coords` для переезда `A -> B`) из OSRM API с оффлайн-фолбэком по гаверсинусу (`1.35x`, `55 км/ч`).
-- [`resolve_day_origin`](../backend/app/services/routing.py#L166-L212) — определяет точку старта дня:
+- [`fetch_osrm_legs_and_geometry`](../backend/app/services/routing.py#L61-L155) — получает полилинию всего маршрута и геометрию каждого отдельного сегмента (`leg_coords` для переезда `A -> B`) из таблицы `RouteLegCache` в SQLite (мгновенно без сетевого запроса, если все сегменты уже закэшированы) либо из OSRM API с автосохранением каждого сегмента в SQLite и оффлайн-фолбэком по гаверсинусу (`1.35x`, `55 км/ч`).
+- [`find_optimal_insertion_for_day`](../backend/app/services/geo_insert.py#L84-L185) и [`suggest_insertions_across_days`](../backend/app/services/geo_insert.py#L188-L216) — вычисляют оптимальную географическую позицию вставки новой точки между соседними пунктами маршрута по формуле минимального дополнительного крюка $\Delta d = (\text{dist}(A, \text{New}) + \text{dist}(\text{New}, B) - \text{dist}(A, B)) \times 1.35$, автоматически сдвигая `sort_order` последующих точек через [`shift_day_sort_orders_for_insertion`](../backend/app/services/geo_insert.py#L219-L234).
+- [`resolve_day_origin`](../backend/app/services/routing.py#L185-L231) — определяет точку старта дня:
   - Использует текущий GPS (`start_lat`, `start_lng`) только если сегодняшняя дата совпадает с датой дня И расстояние до маршрута $< 150$ км.
   - **День 1** стартует от первой активной точки Дня 1 в `09:00`.
   - **День N ($N > 1$)** стартует от **финальной активной точки предыдущего дня (`Day N-1`)** (места ночевки/ужина) в `09:00` и считает утренний переезд до первой точки `Day N`.
-- [`calculate_day_route`](../backend/app/services/routing.py#L215-L348) — для каждой активной точки маршрута всегда прибавляет `planned_duration_min` к `ETA` (`ETD = ETA + planned_duration_min`) без обнуления времени между соседними объектами (например, замком и перекусом в центре города), считает крюк `detour_delta_min` и конфликты с закрытием/закатом.
+- [`calculate_day_route`](../backend/app/services/routing.py#L234-L367) — для каждой активной точки маршрута всегда прибавляет `planned_duration_min` к `ETA` (`ETD = ETA + planned_duration_min`) без обнуления времени между соседними объектами (например, замком и перекусом в центре города), считает крюк `detour_delta_min` и конфликты с закрытием/закатом.
 
 ### 3.3. Мульти-девайс GPS-консенсус, Stay-Point детектор и дедупликация 350 м ([`geo_tracker.py`](../backend/app/services/geo_tracker.py))
 - [`get_consensus_location`](../backend/app/services/geo_tracker.py#L77-L107) — определяет активную позицию группы: приоритет отдается ручной поправке (`is_manual_override`), иначе выбирается самый точный (`accuracy_meters`) свежий пинг среди телефонов участников.
@@ -86,9 +88,9 @@
 ## 4. Модульные роутеры FastAPI (`backend/app/routers/`)
 
 1. [`trips.py`](../backend/app/routers/trips.py) — список и создание поездок, редактирование `context.md`, импорт `.kml` и генерация сводного отчета `GET /api/trips/{trip_slug}/stats-export`.
-2. [`places.py`](../backend/app/routers/places.py) — CRUD точек маршрута, чтение/запись `places/{slug}.md` (с защитой от записи ошибок ИИ в `.md` файл) и загрузка фотографий в `uploads/`.
-3. [`routing.py`](../backend/app/routers/routing.py) — расчет маршрута `POST /calculate-route` и генератор ссылок на отели `GET /hotel-links` (Booking.com и Google Hotels на 4 взрослых вокруг финальной точки дня).
-4. [`geo.py`](../backend/app/routers/geo.py) — прием `POST /gps-ping`, состояние `GET /gps-state`, подтверждение/отклонение незапланированных остановок и 1-клик сохранение парковки `POST /parking` («Пешком к машине»).
+2. [`places.py`](../backend/app/routers/places.py) — CRUD точек маршрута (включая умную гео-вставку при `POST /places` и удаление `DELETE /places/{place_id}` с перенумерацией `sort_order`), чтение/запись `places/{slug}.md` и загрузка фотографий в `uploads/`.
+3. [`routing.py`](../backend/app/routers/routing.py) — расчет маршрута `POST /calculate-route`, подбор лучших кандидатов гео-вставки по всем дням `POST /suggest-insertions`, Drag-and-Drop переупорядочивание точек дня `PUT /days/{day_number}/reorder` и генератор ссылок на отели `GET /hotel-links`.
+4. [`geo.py`](../backend/app/routers/geo.py) — прием `POST /gps-ping`, состояние `GET /gps-state`, обратный геокодинг клика по карте `GET /reverse-geocode`, подтверждение/отклонение незапланированных остановок и 1-клик сохранение парковки `POST /parking` («Пешком к машине»).
 5. [`expenses.py`](../backend/app/routers/expenses.py) — мультивалютные расходы и категории.
 6. [`ai.py`](../backend/app/routers/ai.py) — генерация и дополнение `.md` гидов (возвращает `HTTP 502` при сбое ИИ без порчи `.md` файла и передает `model_used`) и контекстный чат штурмана.
 
@@ -105,10 +107,12 @@
   - [`useAiTasks.ts`](../frontend/src/hooks/useAiTasks.ts) (глобальный фоновый менеджер ИИ-задач с пошаговым секундомером `formatAiProgressStage` и очередью Toast-уведомлений)
 - **Модульные компоненты (`components/`):**
   - [`HeaderBar.tsx`](../frontend/src/components/HeaderBar.tsx) (включает глобальный индикатор фоновой генерации ИИ `⏳ ИИ готовит ответ...`)
-  - [`AiToastBanner.tsx`](../frontend/src/components/AiToastBanner.tsx) (всплывающие уведомления с `popover="manual"` и кнопкой `[Открыть и прочитать]`)
-  - [`MapView.tsx`](../frontend/src/components/MapView.tsx) + [`MapToolbar.tsx`](../frontend/src/components/MapToolbar.tsx) + [`MapViewportController.tsx`](../frontend/src/components/MapViewportController.tsx) (авто-зум `fitBounds` по точкам дня, `flyTo` при выборе карточки, кликабельные сегменты `legs` `A -> B` и видимый маркер `previewPin`)
-  - [`DayTimelineSheet.tsx`](../frontend/src/components/DayTimelineSheet.tsx) + [`DayStopCard.tsx`](../frontend/src/components/DayStopCard.tsx) + [`ConflictDecisionCard.tsx`](../frontend/src/components/ConflictDecisionCard.tsx) (двусторонняя синхронизация «Список ↔ Карта», `scrollIntoView`, кнопка `📖 Гид / Детали` и выбор участка переезда `🚗 +X мин`)
+  - [`AiToastBanner.tsx`](../frontend/src/components/AiToastBanner.tsx) (всплывающие уведомления с `popover="manual"` для готовых ответов ИИ и 3.5-секундных Toast-уведомлений о действиях в маршруте)
+  - [`NavigatorLogo.tsx`](../frontend/src/components/NavigatorLogo.tsx) (цветные SVG-логотипы и адаптивные кнопки навигаторов **Waze**, **Google Maps**, **Mapy.cz**)
+  - [`MarkdownRenderer.tsx`](../frontend/src/components/MarkdownRenderer.tsx) (чистый рендерер заголовков, списков, жирного текста и инлайн-кода без сырых символов `**` и `###`)
+  - [`MapView.tsx`](../frontend/src/components/MapView.tsx) + [`MapPreviewOverlay.tsx`](../frontend/src/components/MapPreviewOverlay.tsx) + [`MapToolbar.tsx`](../frontend/src/components/MapToolbar.tsx) + [`MapViewportController.tsx`](../frontend/src/components/MapViewportController.tsx) (плавающий Zero-CLS оверлей выбранной точки, обратный геокодинг клика без залипания поисковой строки, диалог подтверждения названия с кнопкой очистки `✕` (`end-2`), окно выбора дня гео-вставки и поповер выбора навигатора `Поехать сюда`)
+  - [`DayTimelineSheet.tsx`](../frontend/src/components/DayTimelineSheet.tsx) + [`DayStopCard.tsx`](../frontend/src/components/DayStopCard.tsx) + [`ConflictDecisionCard.tsx`](../frontend/src/components/ConflictDecisionCard.tsx) (строго 3-строчная верстка карточки остановки, инлайн-переименование `✏️`, удаление `🗑️`, Drag-and-Drop перетаскивание `⠿` с автопересчетом маршрута и двусторонняя синхронизация «Список ↔ Карта»)
   - [`PlaceCardModal.tsx`](../frontend/src/components/PlaceCardModal.tsx) + [`PlaceGuideTab.tsx`](../frontend/src/components/PlaceGuideTab.tsx) + [`PlaceReviewsTab.tsx`](../frontend/src/components/PlaceReviewsTab.tsx) + [`PlaceExpensesTab.tsx`](../frontend/src/components/PlaceExpensesTab.tsx)
-  - [`UnplannedStopsBar.tsx`](../frontend/src/components/UnplannedStopsBar.tsx) (с клиентской дедупликацией в радиусе 350 м)
-  - [`GeminiChatDrawer.tsx`](../frontend/src/components/GeminiChatDrawer.tsx) + [`ChatArchivePanel.tsx`](../frontend/src/components/ChatArchivePanel.tsx) (переключатель `🌐 Искать в интернете`, поиск по архиву бесед и кнопка `📌 Сохранить ответ в заметки места`)
+  - [`UnplannedStopsBar.tsx`](../frontend/src/components/UnplannedStopsBar.tsx) (плавающий Zero-CLS оверлей с клиентской дедупликацией в радиусе 350 м)
+  - [`GeminiChatDrawer.tsx`](../frontend/src/components/GeminiChatDrawer.tsx) + [`ChatArchivePanel.tsx`](../frontend/src/components/ChatArchivePanel.tsx) (переключатель `Искать в интернете`, поиск по архиву бесед и кнопка `Сохранить ответ в заметки места`)
   - [`StatsExportModal.tsx`](../frontend/src/components/StatsExportModal.tsx)

@@ -190,6 +190,78 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
         assert hotel_resp.status_code == 200
         assert "booking.com" in hotel_resp.json()["booking_url"]
 
+        # Проверяем умную гео-вставку (между двумя точками), Drag-and-Drop reorder и удаление точки
+        p_a = await client.post(
+            "/api/trips/slovakia-2026/places",
+            json={
+                "name": "Братислава Старт",
+                "lat": 48.1486,
+                "lng": 17.1077,
+                "day_number": 2,
+                "sort_order": 1,
+                "is_active_in_route": True,
+            },
+        )
+        p_b = await client.post(
+            "/api/trips/slovakia-2026/places",
+            json={
+                "name": "Тренчин Финиш",
+                "lat": 48.8945,
+                "lng": 18.0450,
+                "day_number": 2,
+                "sort_order": 2,
+                "is_active_in_route": True,
+            },
+        )
+        # Пьештяни между Братиславой и Тренчином (без указания sort_order!)
+        p_mid = await client.post(
+            "/api/trips/slovakia-2026/places",
+            json={
+                "name": "Пьештяни Набережная",
+                "lat": 48.5918,
+                "lng": 17.8272,
+                "day_number": 2,
+                "is_active_in_route": True,
+            },
+        )
+        assert p_mid.status_code == 200
+        assert p_mid.json()["sort_order"] == 2
+
+        # Запрос кандидатов гео-вставки по всем дням
+        sugg_resp = await client.post(
+            "/api/trips/slovakia-2026/suggest-insertions",
+            json={"lat": 48.5918, "lng": 17.8272, "top_k": 3},
+        )
+        assert sugg_resp.status_code == 200
+        assert len(sugg_resp.json()["candidates"]) >= 1
+
+        # Drag-and-Drop изменение порядка точек Дня 2
+        id_a = p_a.json()["id"]
+        id_mid = p_mid.json()["id"]
+        id_b = p_b.json()["id"]
+        reorder_resp = await client.put(
+            "/api/trips/slovakia-2026/days/2/reorder",
+            json={"place_ids": [id_b, id_mid, id_a], "updated_by": "Марина"},
+        )
+        assert reorder_resp.status_code == 200
+        reordered_ids = [item["id"] for item in reorder_resp.json()]
+        assert reordered_ids == [id_b, id_mid, id_a]
+
+        # Удаление точки из маршрута
+        del_place_resp = await client.delete(
+            f"/api/trips/slovakia-2026/places/{id_mid}"
+        )
+        assert del_place_resp.status_code == 200
+        assert del_place_resp.json()["status"] == "deleted"
+
+        # Обратное геокодирование координат клика на карте
+        rev_resp = await client.get(
+            "/api/trips/slovakia-2026/reverse-geocode?lat=48.5918&lng=17.8272"
+        )
+        assert rev_resp.status_code == 200
+        assert "name" in rev_resp.json()
+
+
 
 @pytest.mark.asyncio
 async def test_expenses_parking_gps_and_ai_chat(monkeypatch: pytest.MonkeyPatch):

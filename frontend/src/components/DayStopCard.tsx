@@ -1,19 +1,15 @@
 /**
  * Карточка отдельной остановки в расписании дня (`DayStopCard`).
- * Поддерживает:
- * - Фокус на карте (`flyTo`) при клике по карточке или названию места.
- * - Бейджик `🔀 Альтернатива` для взаимоисключающих вариантов (`Опция 1/2`, `1.9а/1.9б`, `3.14а/3.14б`)
- *   с переключением активного варианта в 1 клик.
- * - Инлайн-редактирование времени осмотра кнопками `-15` / `+15` мин или вводом числа прямо в строке.
- * - Отдельную кнопку «📖 Гид / Детали» для открытия модального окна `PlaceCardModal`.
- * - Интерактивную плашку переезда `🚗 +X мин (Y км)`, подсвечивающую сегмент дороги `A -> B` и обе точки.
+ * Сверстана строго в 3 этажа (Ряд 1: ручка `⠿` + чекбокс + название в 1 строку + `✏️` + `🗑️`;
+ * Ряд 2: кнопка `[Гид / Детали]` + навигаторы `[Waze]`, `[Maps]`, `[Mapy]` с SVG-логотипами + `[🔀 Альтернатива]`;
+ * Ряд 3: тайминг `ETA — ETD` + `[-15] (X мин осмотр) [+15]` + плашка `🚗 +X мин (Y км)`).
  */
 import React, { useState } from "react";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Check, Pencil, Trash2, X } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
 import { Place, RouteStopETA } from "../types";
-import { buildNavigationLinks } from "../utils/navigationLinks";
 import { ConflictDecisionCard } from "./ConflictDecisionCard";
+import { NavigatorLinksRow } from "./NavigatorLogo";
 
 export interface DayStopCardProps {
   place: Place;
@@ -22,6 +18,7 @@ export interface DayStopCardProps {
   previewPlaceId: number | null;
   isHighlighted: boolean;
   isLegSelected: boolean;
+  isDragOver?: boolean;
   alternativeLabel?: string | null;
   cardRef?: (el: HTMLDivElement | null) => void;
   onFocusPlace: (place: Place) => void;
@@ -29,6 +26,12 @@ export interface DayStopCardProps {
   onTogglePlaceActive: (place: Place, active: boolean) => Promise<void>;
   onSwitchAlternative?: (place: Place) => Promise<void>;
   onChangeDuration?: (place: Place, newDurationMin: number) => Promise<void>;
+  onRenamePlace?: (place: Place, newName: string) => Promise<void>;
+  onDeletePlace?: (place: Place) => Promise<void>;
+  onDragStartCard?: (placeId: number) => void;
+  onDragOverCard?: (e: React.DragEvent, placeId: number) => void;
+  onDropOnCard?: (targetPlaceId: number) => void;
+  onDragEndCard?: () => void;
   onForceKeepPlace: (place: Place) => Promise<void>;
   onSkipPlace: (place: Place, reason: string) => Promise<void>;
   onPostponePlace: (place: Place, targetDay: number) => Promise<void>;
@@ -37,7 +40,8 @@ export interface DayStopCardProps {
 }
 
 /**
- * Отображает карточку точки маршрута внутри `DayTimelineSheet` с быстрым изменением времени и альтернатив.
+ * Отображает 3-строчную карточку точки маршрута внутри `DayTimelineSheet` с поддержкой Drag-and-Drop,
+ * инлайн-переименования и удаления.
  *
  * @param props Свойства `DayStopCardProps`.
  * @returns JSX-элемент карточки места.
@@ -49,6 +53,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   previewPlaceId,
   isHighlighted,
   isLegSelected,
+  isDragOver = false,
   alternativeLabel = null,
   cardRef,
   onFocusPlace,
@@ -56,6 +61,12 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   onTogglePlaceActive,
   onSwitchAlternative,
   onChangeDuration,
+  onRenamePlace,
+  onDeletePlace,
+  onDragStartCard,
+  onDragOverCard,
+  onDropOnCard,
+  onDragEndCard,
   onForceKeepPlace,
   onSkipPlace,
   onPostponePlace,
@@ -66,10 +77,11 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   const [durationDraft, setDurationDraft] = useState(
     String(place.planned_duration_min ?? 60)
   );
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(place.name);
 
   const isPostponedAway =
     place.postponed_from_day === activeDay && place.day_number !== activeDay;
-  const navLinks = buildNavigationLinks(place.lat, place.lng);
   const currentDuration = place.planned_duration_min ?? 60;
 
   const handleStepDuration = (delta: number) => {
@@ -87,13 +99,33 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
     }
   };
 
+  const handleCommitRename = async () => {
+    const trimmed = nameDraft.trim();
+    setIsRenaming(false);
+    if (trimmed && trimmed !== place.name) {
+      await onRenamePlace?.(place, trimmed);
+    } else {
+      setNameDraft(place.name);
+    }
+  };
+
   return (
     <div
       ref={cardRef}
       data-place-id={place.id}
+      draggable={!isRenaming && !editingDuration}
+      onDragStart={() => onDragStartCard?.(place.id)}
+      onDragOver={(e) => onDragOverCard?.(e, place.id)}
+      onDrop={(e) => {
+        e.preventDefault();
+        onDropOnCard?.(place.id);
+      }}
+      onDragEnd={() => onDragEndCard?.()}
       onClick={() => onFocusPlace(place)}
-      className={`rounded-xl border p-2.5 transition-all cursor-pointer ${
-        isHighlighted
+      className={`rounded-xl border p-2.5 transition-all cursor-pointer flex flex-col gap-1.5 ${
+        isDragOver
+          ? "border-primary border-dashed ring-2 ring-primary bg-surface"
+          : isHighlighted
           ? "border-primary ring-2 ring-primary bg-surface"
           : "border-border"
       } ${
@@ -104,177 +136,236 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           : "bg-card"
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2">
-          {!isPostponedAway && place.status !== "skipped" && (
-            <input
-              type="checkbox"
-              aria-label={`Включить ${place.name} в маршрут`}
-              checked={place.is_active_in_route || place.id === previewPlaceId}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => onTogglePlaceActive(place, e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-border"
-            />
-          )}
-          <div className="text-start">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onFocusPlace(place);
-                }}
-                className="font-semibold text-sm text-foreground hover:text-primary text-start"
-              >
-                {place.name}
-              </button>
-
-              {alternativeLabel && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (onSwitchAlternative) {
-                      onSwitchAlternative(place);
-                    } else {
-                      onTogglePlaceActive(place, !place.is_active_in_route);
-                    }
-                  }}
-                  title="Взаимоисключающий вариант: нажмите, чтобы переключить маршрут на эту альтернативу"
-                  className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold border transition-colors ${
-                    place.is_active_in_route
-                      ? "bg-accent text-primary-foreground border-primary"
-                      : "bg-surface hover:bg-muted text-primary border-border"
-                  }`}
-                >
-                  <span>🔀 {alternativeLabel}</span>
-                </button>
-              )}
-
-              {isPostponedAway && (
-                <span className="inline-block bg-muted text-muted-foreground text-[11px] px-2 py-0.5 rounded-full">
-                  Перенесено на День {place.day_number}
-                </span>
-              )}
-            </div>
-
-            <div
-              className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-2"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {etaInfo && (
-                <span className="font-semibold text-foreground">
-                  {etaInfo.eta} — {etaInfo.etd}
-                </span>
-              )}
-
-              <div className="inline-flex items-center gap-1 bg-surface border border-border rounded-md px-1.5 py-0.5">
-                <button
-                  type="button"
-                  aria-label={`Уменьшить время осмотра ${place.name} на 15 минут`}
-                  onClick={() => handleStepDuration(-15)}
-                  className="text-muted-foreground hover:text-foreground font-bold px-1"
-                >
-                  −15
-                </button>
-                {editingDuration ? (
-                  <input
-                    type="number"
-                    min={0}
-                    max={600}
-                    step={5}
-                    value={durationDraft}
-                    onChange={(e) => setDurationDraft(e.target.value)}
-                    onBlur={handleCommitDraft}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleCommitDraft();
-                    }}
-                    className="w-12 bg-card text-foreground text-center border border-border rounded px-1 py-0 text-xs font-semibold"
-                    autoFocus
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDurationDraft(String(currentDuration));
-                      setEditingDuration(true);
-                    }}
-                    title="Нажмите, чтобы ввести точное время осмотра в минутах"
-                    className="font-medium text-foreground hover:text-primary px-0.5"
-                  >
-                    ({currentDuration} мин осмотр)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-label={`Увеличить время осмотра ${place.name} на 15 минут`}
-                  onClick={() => handleStepDuration(15)}
-                  className="text-muted-foreground hover:text-foreground font-bold px-1"
-                >
-                  +15
-                </button>
-              </div>
-
-              {etaInfo && etaInfo.drive_from_prev_min > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onSelectLeg(place.id)}
-                  title={
-                    etaInfo.prev_place_name
-                      ? `Показать переезд от «${etaInfo.prev_place_name}»`
-                      : "Показать участок маршрута на карте"
-                  }
-                  className={`rounded-md px-1.5 py-0.5 font-semibold border transition-colors ${
-                    isLegSelected
-                      ? "bg-accent text-primary-foreground border-primary"
-                      : "bg-surface hover:bg-muted text-primary border-border"
-                  }`}
-                >
-                  🚗 +{etaInfo.drive_from_prev_min} мин (
-                  {etaInfo.distance_from_prev_km} км)
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="flex flex-wrap items-center justify-end gap-1 shrink-0"
-          onClick={(e) => e.stopPropagation()}
+      {/* РЯД 1 (На всю ширину): Ручка перетаскивания ⠿ + Чекбокс [x] + Название точки в 1 строку + ✏️ + 🗑️ */}
+      <div className="flex items-center gap-1.5 w-full min-w-0">
+        <span
+          aria-label={`Перетащить ${place.name}`}
+          title="Перетащите карточку для изменения порядка"
+          className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground select-none font-bold px-0.5 shrink-0"
         >
+          ⠿
+        </span>
+
+        {!isPostponedAway && place.status !== "skipped" && (
+          <input
+            type="checkbox"
+            aria-label={`Включить ${place.name} в маршрут`}
+            checked={place.is_active_in_route || place.id === previewPlaceId}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => onTogglePlaceActive(place, e.target.checked)}
+            className="h-4 w-4 rounded border-border shrink-0"
+          />
+        )}
+
+        {isRenaming ? (
+          <div
+            className="flex items-center gap-1 flex-1 min-w-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              type="text"
+              aria-label="Новое название точки"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  handleCommitRename();
+                } else if (e.key === "Escape") {
+                  setIsRenaming(false);
+                  setNameDraft(place.name);
+                }
+              }}
+              className="flex-1 min-w-0 bg-surface text-foreground border border-primary rounded px-2 py-0.5 text-xs font-semibold"
+              autoFocus
+            />
+            <button
+              type="button"
+              aria-label="Сохранить новое название"
+              onClick={handleCommitRename}
+              className="p-1 rounded bg-accent text-primary-foreground shrink-0"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Отменить переименование"
+              onClick={() => {
+                setIsRenaming(false);
+                setNameDraft(place.name);
+              }}
+              className="p-1 rounded bg-surface text-muted-foreground border border-border shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
-            onClick={() => onOpenPlaceModal(place)}
-            className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded px-1.5 py-0.5 text-[11px] font-semibold"
+            title={place.name}
+            onClick={(e) => {
+              e.stopPropagation();
+              onFocusPlace(place);
+            }}
+            className="flex-1 min-w-0 truncate font-semibold text-sm text-foreground hover:text-primary text-start"
           >
-            <BookOpen className="w-3 h-3" />
-            <span>📖 Гид / Детали</span>
+            {place.name}
           </button>
-          <a
-            href={navLinks.waze}
-            target="_blank"
-            rel="noreferrer"
-            className="bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
+        )}
+
+        {!isRenaming && (
+          <div
+            className="flex items-center gap-0.5 shrink-0"
+            onClick={(e) => e.stopPropagation()}
           >
-            Waze
-          </a>
-          <a
-            href={navLinks.googleDriving}
-            target="_blank"
-            rel="noreferrer"
-            className="bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
+            <button
+              type="button"
+              aria-label={`Переименовать ${place.name}`}
+              title="Быстрое переименование точки"
+              onClick={() => {
+                setNameDraft(place.name);
+                setIsRenaming(true);
+              }}
+              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-primary"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Удалить ${place.name}`}
+              title="Удалить точку из маршрута"
+              onClick={() => onDeletePlace?.(place)}
+              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-red-500"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* РЯД 2 (Под названием): Кнопка [Гид / Детали] + навигаторы [Waze], [Maps], [Mapy] + бейдж [🔀 Альтернатива] */}
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => onOpenPlaceModal(place)}
+          title="Гид и детали точки"
+          className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded px-2 py-0.5 text-[11px] font-semibold"
+        >
+          <BookOpen className="w-3 h-3 shrink-0" />
+          <span>Гид / Детали</span>
+        </button>
+
+        <NavigatorLinksRow lat={place.lat} lng={place.lng} />
+
+        {alternativeLabel && (
+          <button
+            type="button"
+            onClick={() => {
+              if (onSwitchAlternative) {
+                onSwitchAlternative(place);
+              } else {
+                onTogglePlaceActive(place, !place.is_active_in_route);
+              }
+            }}
+            title="Взаимоисключающий вариант: нажмите, чтобы переключить маршрут на эту альтернативу"
+            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold border transition-colors ${
+              place.is_active_in_route
+                ? "bg-accent text-primary-foreground border-primary"
+                : "bg-surface hover:bg-muted text-primary border-border"
+            }`}
           >
-            Maps
-          </a>
-          <a
-            href={navLinks.mapyCz}
-            target="_blank"
-            rel="noreferrer"
-            className="bg-surface hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 text-[11px] font-medium"
+            <span>🔀 {alternativeLabel}</span>
+          </button>
+        )}
+
+        {isPostponedAway && (
+          <span className="inline-block bg-muted text-muted-foreground text-[11px] px-2 py-0.5 rounded-full">
+            Перенесено на День {place.day_number}
+          </span>
+        )}
+      </div>
+
+      {/* РЯД 3 (Тайминг и перегон): Время ETA — ETD + [-15] (X мин осмотр) [+15] + плашка 🚗 +X мин (Y км) */}
+      <div
+        className="text-xs text-muted-foreground flex flex-wrap items-center gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {etaInfo && (
+          <span className="font-semibold text-foreground">
+            {etaInfo.eta} — {etaInfo.etd}
+          </span>
+        )}
+
+        <div className="inline-flex items-center gap-1 bg-surface border border-border rounded-md px-1.5 py-0.5">
+          <button
+            type="button"
+            aria-label={`Уменьшить время осмотра ${place.name} на 15 минут`}
+            onClick={() => handleStepDuration(-15)}
+            className="text-muted-foreground hover:text-foreground font-bold px-1"
           >
-            Mapy
-          </a>
+            −15
+          </button>
+          {editingDuration ? (
+            <input
+              type="number"
+              min={0}
+              max={600}
+              step={5}
+              value={durationDraft}
+              onChange={(e) => setDurationDraft(e.target.value)}
+              onBlur={handleCommitDraft}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCommitDraft();
+              }}
+              className="w-12 bg-card text-foreground text-center border border-border rounded px-1 py-0 text-xs font-semibold"
+              autoFocus
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setDurationDraft(String(currentDuration));
+                setEditingDuration(true);
+              }}
+              title="Нажмите, чтобы ввести точное время осмотра в минутах"
+              className="font-medium text-foreground hover:text-primary px-0.5"
+            >
+              ({currentDuration} мин осмотр)
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={`Увеличить время осмотра ${place.name} на 15 минут`}
+            onClick={() => handleStepDuration(15)}
+            className="text-muted-foreground hover:text-foreground font-bold px-1"
+          >
+            +15
+          </button>
         </div>
+
+        {etaInfo && etaInfo.drive_from_prev_min > 0 && (
+          <button
+            type="button"
+            onClick={() => onSelectLeg(place.id)}
+            title={
+              etaInfo.prev_place_name
+                ? `Показать переезд от «${etaInfo.prev_place_name}»`
+                : "Показать участок маршрута на карте"
+            }
+            className={`rounded-md px-1.5 py-0.5 font-semibold border transition-colors ${
+              isLegSelected
+                ? "bg-accent text-primary-foreground border-primary"
+                : "bg-surface hover:bg-muted text-primary border-border"
+            }`}
+          >
+            🚗 +{etaInfo.drive_from_prev_min} мин (
+            {etaInfo.distance_from_prev_km} км)
+          </button>
+        )}
       </div>
 
       {etaInfo?.has_conflict && (

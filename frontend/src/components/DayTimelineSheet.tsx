@@ -46,7 +46,11 @@ export interface DayTimelineSheetProps {
     siblingPlaces: Place[]
   ) => Promise<void>;
   onChangeDuration?: (place: Place, newDurationMin: number) => Promise<void>;
+  onRenamePlace?: (place: Place, newName: string) => Promise<void>;
+  onDeletePlace?: (place: Place) => Promise<void>;
+  onReorderPlaces?: (dayNumber: number, orderedIds: number[]) => Promise<void>;
   onForceKeepPlace: (place: Place) => Promise<void>;
+
   onSkipPlace: (place: Place, reason: string) => Promise<void>;
   onPostponePlace: (place: Place, targetDay: number) => Promise<void>;
   onRestoreSkippedPlace: (place: Place) => Promise<void>;
@@ -75,6 +79,9 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   onTogglePlaceActive,
   onSwitchAlternative,
   onChangeDuration,
+  onRenamePlace,
+  onDeletePlace,
+  onReorderPlaces,
   onForceKeepPlace,
   onSkipPlace,
   onPostponePlace,
@@ -89,7 +96,10 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   t,
 }) => {
   const [showSkipped, setShowSkipped] = useState(false);
+  const [draggedPlaceId, setDraggedPlaceId] = useState<number | null>(null);
+  const [dragOverPlaceId, setDragOverPlaceId] = useState<number | null>(null);
   const cardRefs = useRef<Record<number, HTMLDivElement | null>>({});
+
 
   const stopEtaMap = new Map<number, RouteStopETA>();
   routeResult?.stops.forEach((s) => stopEtaMap.set(s.place_id, s));
@@ -165,6 +175,29 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
     (p) => p.status !== "skipped" || showSkipped
   );
   const skippedPlaces = dayPlaces.filter((p) => p.status === "skipped");
+
+  const handleDropOnCard = async (targetPlaceId: number) => {
+    setDragOverPlaceId(null);
+    if (
+      draggedPlaceId === null ||
+      draggedPlaceId === targetPlaceId ||
+      !onReorderPlaces
+    ) {
+      setDraggedPlaceId(null);
+      return;
+    }
+    const ids = visiblePlaces.map((p) => p.id);
+    const fromIdx = ids.indexOf(draggedPlaceId);
+    const toIdx = ids.indexOf(targetPlaceId);
+    setDraggedPlaceId(null);
+    if (fromIdx === -1 || toIdx === -1) return;
+
+    const nextIds = [...ids];
+    const [moved] = nextIds.splice(fromIdx, 1);
+    nextIds.splice(toIdx, 0, moved);
+    await onReorderPlaces(activeDay, nextIds);
+  };
+
 
   const extraCandidates = places.filter(
     (p) =>
@@ -268,6 +301,9 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                 focusedPlaceId === place.id || legEndpointIds.has(place.id)
               }
               isLegSelected={selectedLegStopId === place.id}
+              isDragOver={
+                dragOverPlaceId === place.id && draggedPlaceId !== place.id
+              }
               alternativeLabel={altInfo.label}
               cardRef={(el) => {
                 cardRefs.current[place.id] = el;
@@ -283,7 +319,20 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                   : undefined
               }
               onChangeDuration={onChangeDuration}
+              onRenamePlace={onRenamePlace}
+              onDeletePlace={onDeletePlace}
+              onDragStartCard={(pid) => setDraggedPlaceId(pid)}
+              onDragOverCard={(e, pid) => {
+                e.preventDefault();
+                if (dragOverPlaceId !== pid) setDragOverPlaceId(pid);
+              }}
+              onDropOnCard={handleDropOnCard}
+              onDragEndCard={() => {
+                setDraggedPlaceId(null);
+                setDragOverPlaceId(null);
+              }}
               onForceKeepPlace={onForceKeepPlace}
+
               onSkipPlace={onSkipPlace}
               onPostponePlace={onPostponePlace}
               onOpenPlaceModal={onOpenPlaceModal}

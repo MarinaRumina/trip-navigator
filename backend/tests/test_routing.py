@@ -5,14 +5,18 @@ from pathlib import Path
 import pytest
 
 from app.database import _ENGINE_CACHE, create_session_for_trip
-from app.models import Place
+from app.models import Place, RouteLegCache
 from app.services.routing import (
     calculate_day_route,
     calculate_sunset_hhmm,
+    find_optimal_insertion_for_day,
+    get_cached_leg,
     minutes_to_hhmm,
     parse_hhmm_to_minutes,
     recommend_best_postpone_day,
+    suggest_insertions_across_days,
 )
+
 
 
 @pytest.fixture(autouse=True)
@@ -176,3 +180,71 @@ async def test_calculate_day_route_and_conflicts_and_what_if():
         rec_day, rec_km = recommend_best_postpone_day(db, p2, current_day=2)
         assert rec_day == 3
         assert rec_km >= 0.0
+
+        # Проверяем, что сегменты сохранены в кэше SQLite (RouteLegCache)
+        assert db.query(RouteLegCache).count() >= 1
+        cached = get_cached_leg(db, p1.lat, p1.lng, p2.lat, p2.lng)
+        assert cached is not None
+        assert cached[0] > 0
+
+
+def test_smart_geo_insertion_between_nearest_stops_and_across_days():
+    """Проверяет умную гео-вставку новой точки МЕЖДУ двумя соседними точками маршрута (минимальный крюк)."""
+    with create_session_for_trip("slovakia-2026") as db:
+        s1 = Place(
+            slug="s1_bratislava",
+            name="Братислава",
+            lat=48.1486,
+            lng=17.1077,
+            day_number=1,
+            sort_order=1,
+            layer_category="main",
+            is_active_in_route=True,
+        )
+        s2 = Place(
+            slug="s2_trencin",
+            name="Тренчин",
+            lat=48.8945,
+            lng=18.0450,
+            day_number=1,
+            sort_order=2,
+            layer_category="main",
+            is_active_in_route=True,
+        )
+        s3 = Place(
+            slug="s3_bojnice",
+            name="Бойнице",
+            lat=48.7799,
+            lng=18.5775,
+            day_number=1,
+            sort_order=3,
+            layer_category="main",
+            is_active_in_route=True,
+        )
+        s_day5 = Place(
+            slug="s_day5_kosice",
+            name="Кошице",
+            lat=48.7164,
+            lng=21.2611,
+            day_number=5,
+            sort_order=1,
+            layer_category="main",
+            is_active_in_route=True,
+        )
+        db.add_all([s1, s2, s3, s_day5])
+        db.commit()
+
+        # Точка Пьештяни (48.5918, 17.8272) лежит строго между Братиславой (1) и Тренчином (2)
+        cand = find_optimal_insertion_for_day(db, day_number=1, lat=48.5918, lng=17.8272)
+        assert cand.position_type == "between"
+        assert cand.prev_place_name == "Братислава"
+        assert cand.next_place_name == "Тренчин"
+        assert cand.sort_order == 2
+        assert "между «Братислава» и «Тренчин»" in cand.label
+
+        # Поиск кандидатов по всем дням возвращает День 1 на первом месте
+        top_cands = suggest_insertions_across_days(db, lat=48.5918, lng=17.8272, top_k=3)
+        assert len(top_cands) >= 2
+        assert top_cands[0].day_number == 1
+        assert top_cands[0].sort_order == 2
+

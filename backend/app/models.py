@@ -287,3 +287,29 @@ class ChatMessage(Base):
     content = Column(Text, nullable=False)
     model_used = Column(String, nullable=True)
     timestamp = Column(DateTime, nullable=False, default=utc_now)
+
+
+class RouteLegCache(Base):
+    """Кэш рассчитанных дорожных сегментов OSRM (`A -> B`) в SQLite.
+
+    Обеспечивает мгновенный пересчет маршрута и таймингов при перетаскивании
+    карточек (Drag-and-Drop) и переключении чекбоксов без повторных сетевых запросов.
+
+    Attributes:
+        id (int): Первичный ключ записи кэша.
+        leg_key (str): Уникальный ключ сегмента `"lat1,lng1->lat2,lng2"` (округление до 4 знаков).
+        drive_min (int): Время в пути по дорогам в минутах.
+        distance_km (float): Протяженность участка дороги в километрах.
+        geometry_json (str): JSON-массив координат полилинии участка `[[lat, lng], ...]`.
+        updated_at (datetime): Время сохранения сегмента в кэш.
+    """
+
+    __tablename__ = "route_leg_cache"
+
+    id = Column(Integer, primary_key=True, index=True)
+    leg_key = Column(String, unique=True, index=True, nullable=False)
+    drive_min = Column(Integer, nullable=False, default=0)
+    distance_km = Column(Float, nullable=False, default=0.0)
+    geometry_json = Column(Text, nullable=False, default="[]")
+    updated_at = Column(DateTime, nullable=False, default=utc_now)
+

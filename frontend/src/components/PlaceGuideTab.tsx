@@ -8,6 +8,8 @@ import { Edit3, Pause, Play, Sparkles, Square, Volume2 } from "lucide-react";
 import { SpeechGuideControls } from "../hooks/useSpeechGuide";
 import { TranslationDictionary } from "../i18n/translations";
 import { isLocalDev } from "../utils/env";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+
 
 export interface PlaceGuideTabProps {
   placeName: string;
@@ -164,11 +166,15 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
           </button>
         </div>
       ) : (
-        <div className="bg-surface border border-border rounded-xl p-3 whitespace-pre-wrap text-xs leading-relaxed">
-          {markdown ||
-            "Гид пока пуст. Нажмите «Сгенерировать живой гид через Gemini»!"}
+        <div className="bg-surface border border-border rounded-xl p-3 text-xs leading-relaxed">
+          {markdown && markdown.trim() ? (
+            <MarkdownRenderer content={markdown} />
+          ) : (
+            "Гид пока пуст. Нажмите «Сгенерировать живой гид через Gemini»!"
+          )}
         </div>
       )}
+
     </div>
   );
 };

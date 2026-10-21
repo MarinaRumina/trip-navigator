@@ -10,6 +10,8 @@ import { BookmarkPlus, Search, Trash2 } from "lucide-react";
 import { savePlaceGuide } from "../api";
 import { ChatMessageItem, ParticipantName, Place } from "../types";
 import { isLocalDev } from "../utils/env";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+
 
 export interface ChatArchivePanelProps {
   tripSlug: string;
@@ -138,8 +140,8 @@ export const ChatArchivePanel: React.FC<ChatArchivePanelProps> = ({
                 </button>
               </div>
 
-              <div className="whitespace-pre-wrap leading-relaxed">
-                {m.content}
+              <div className="leading-relaxed">
+                <MarkdownRenderer content={m.content} />
               </div>
 
               {m.role === "assistant" && isLocalDev() && m.model_used && (
@@ -173,8 +175,9 @@ export const ChatArchivePanel: React.FC<ChatArchivePanelProps> = ({
                     className="flex items-center gap-1 bg-accent text-primary-foreground px-2.5 py-1 rounded text-[11px] font-semibold"
                   >
                     <BookmarkPlus className="w-3 h-3" />
-                    <span>📌 Сохранить ответ в заметки места</span>
+                    <span>Сохранить ответ в заметки места</span>
                   </button>
+
                   {savedNoticeByMsg[m.id] && (
                     <span className="text-[11px] text-green-500 font-semibold">
                       {savedNoticeByMsg[m.id]}

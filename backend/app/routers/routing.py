@@ -12,10 +12,23 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.config import DEFAULT_START_DATE
-from app.database import get_db
-from app.models import Place, TripSettings
-from app.schemas import CalculateRouteRequest, CalculateRouteResponse
-from app.services.routing import calculate_day_route, get_trip_day_date
+from app.database import get_db, log_audit
+from app.models import Place, TripSettings, utc_now
+from app.routers.places import serialize_place
+from app.schemas import (
+    CalculateRouteRequest,
+    CalculateRouteResponse,
+    PlaceResponse,
+    ReorderDayPlacesRequest,
+    SuggestInsertionsRequest,
+    SuggestInsertionsResponse,
+)
+from app.services.routing import (
+    calculate_day_route,
+    get_trip_day_date,
+    suggest_insertions_across_days,
+)
+
 
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["Routing"])
 
@@ -117,3 +130,90 @@ def get_last_minute_hotel_links(
         "booking_url": booking_url,
         "google_hotels_url": google_hotels_url,
     }
+
+
+@router.post("/suggest-insertions", response_model=SuggestInsertionsResponse)
+def suggest_place_insertions_endpoint(
+    trip_slug: str,
+    payload: SuggestInsertionsRequest,
+    db: Session = Depends(get_db),
+) -> SuggestInsertionsResponse:
+    """Находит топ-3 лучших места для гео-вставки новой точки по всем дням маршрута.
+
+    Минимизирует дополнительный крюк `dist(A, New) + dist(New, B) - dist(A, B)` для каждого дня.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        payload (SuggestInsertionsRequest): Координаты `lat`, `lng` и `top_k`.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        SuggestInsertionsResponse: Список лучших кандидатов вставки по дням.
+    """
+    candidates = suggest_insertions_across_days(
+        db=db,
+        lat=payload.lat,
+        lng=payload.lng,
+        top_k=payload.top_k,
+    )
+    return SuggestInsertionsResponse(candidates=candidates)
+
+
+@router.put("/days/{day_number}/reorder", response_model=list[PlaceResponse])
+def reorder_day_places_endpoint(
+    trip_slug: str,
+    day_number: int,
+    payload: ReorderDayPlacesRequest,
+    db: Session = Depends(get_db),
+) -> list[PlaceResponse]:
+    """Обновляет порядок (`sort_order`) точек заданного дня после перетаскивания (Drag-and-Drop).
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        day_number (int): Номер дня маршрута.
+        payload (ReorderDayPlacesRequest): Упорядоченный список `place_ids` и `updated_by`.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        list[PlaceResponse]: Обновленный отсортированный список точек дня.
+    """
+    day_places = (
+        db.query(Place)
+        .filter(Place.day_number == day_number)
+        .order_by(Place.sort_order.asc(), Place.id.asc())
+        .all()
+    )
+    place_map = {p.id: p for p in day_places}
+
+    next_order = 1
+    seen_ids: set[int] = set()
+    for pid in payload.place_ids:
+        if pid in place_map and pid not in seen_ids:
+            pl = place_map[pid]
+            pl.sort_order = next_order
+            pl.updated_by = payload.updated_by
+            pl.updated_at = utc_now()
+            seen_ids.add(pid)
+            next_order += 1
+
+    for pl in day_places:
+        if pl.id not in seen_ids:
+            pl.sort_order = next_order
+            next_order += 1
+
+    db.commit()
+    log_audit(
+        db,
+        payload.updated_by,
+        "place_reorder",
+        f"Изменен порядок точек маршрута (День {day_number})",
+    )
+
+    ordered = (
+        db.query(Place)
+        .filter(Place.day_number == day_number)
+        .order_by(Place.sort_order.asc(), Place.id.asc())
+        .all()
+    )
+    return [serialize_place(p) for p in ordered]
+

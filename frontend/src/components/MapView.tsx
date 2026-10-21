@@ -4,11 +4,10 @@
  * - Авто-зум (`fitBounds`) при переключении дня (`День 1`..`День 8`) через `MapViewportController`.
  * - Двустороннюю подсветку пинов и карточек списка (`focusedPlaceId`) и плавный наезд (`flyTo`).
  * - Отрисовку и интерактивный выбор отдельных сегментов маршрута (`A -> B`) с подсветкой обеих точек.
- * - Заметный маркер с попапом на карте при клике в произвольную точку (`previewPin`) и закрытие
- *   по кнопке `[✕]`, повторному клику по пину, клавише `Escape` или смене таба дня.
+ * - Обратный геокодинг координат клика через Nominatim (`/reverse`) без залипания текста поиска.
+ * - Плавающий Zero-CLS оверлей (`MapPreviewOverlay`) и бейдж на карте с кнопкой `✕`.
  */
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CircleMarker,
   MapContainer,
@@ -17,7 +16,8 @@ import {
   TileLayer,
   Tooltip,
 } from "react-leaflet";
-import { Plus } from "lucide-react";
+import { BookOpen } from "lucide-react";
+import { reverseGeocodePoint } from "../api";
 import { TranslationDictionary } from "../i18n/translations";
 import {
   ConsensusLocation,
@@ -25,10 +25,8 @@ import {
   Place,
   RouteStopETA,
 } from "../types";
-import {
-  buildNavigationLinks,
-  calculateDistanceMeters,
-} from "../utils/navigationLinks";
+import { calculateDistanceMeters } from "../utils/navigationLinks";
+import { MapPreviewOverlay, PreviewPinState } from "./MapPreviewOverlay";
 import { MapToolbar } from "./MapToolbar";
 import { MapViewportController } from "./MapViewportController";
 
@@ -42,6 +40,7 @@ const CATEGORY_COLORS: Record<LayerCategory, string> = {
 };
 
 export interface MapViewProps {
+  tripSlug?: string;
   places: Place[];
   activeDay: number | null;
   nearMeMode: boolean;
@@ -58,7 +57,9 @@ export interface MapViewProps {
     name: string,
     lat: number,
     lng: number,
-    navigateImmediately: boolean
+    navigateImmediately: boolean,
+    targetDay?: number,
+    targetSortOrder?: number
   ) => Promise<void>;
   onOpenPlaceModal: (place: Place) => void;
   onTryInRoute: (placeId: number) => void;
@@ -72,6 +73,7 @@ export interface MapViewProps {
  * @returns JSX-элемент блока карты.
  */
 export const MapView: React.FC<MapViewProps> = ({
+  tripSlug = "slovakia-2026",
   places,
   activeDay,
   nearMeMode,
@@ -102,19 +104,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const [dimPrimaryRoute, setDimPrimaryRoute] = useState(false);
   const [fixingGpsMode, setFixingGpsMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [previewPin, setPreviewPin] = useState<{
-    lat: number;
-    lng: number;
-    name: string;
-  } | null>(null);
-  const previewBannerRef = useRef<HTMLDivElement | null>(null);
-
-  // Защита от проваливания кликов сквозь плашку previewPin на карту Leaflet
-  useEffect(() => {
-    if (previewBannerRef.current && L?.DomEvent?.disableClickPropagation) {
-      L.DomEvent.disableClickPropagation(previewBannerRef.current);
-    }
-  }, [previewPin]);
+  const [previewPin, setPreviewPin] = useState<PreviewPinState | null>(null);
 
   // Автоматическая очистка previewPin при переключении табов дней
   useEffect(() => {
@@ -144,13 +134,36 @@ export const MapView: React.FC<MapViewProps> = ({
       setFixingGpsMode(false);
       return;
     }
+    const roundedLat = Number(lat.toFixed(5));
+    const roundedLng = Number(lng.toFixed(5));
+    const fallbackName = `Точка на карте (${lat.toFixed(3)}, ${lng.toFixed(
+      3
+    )})`;
+
+    // Никогда не берем старый текст из строки поиска при клике по карте!
     setPreviewPin({
-      lat: Number(lat.toFixed(5)),
-      lng: Number(lng.toFixed(5)),
-      name:
-        searchQuery.trim() ||
-        `Точка на карте (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
+      lat: roundedLat,
+      lng: roundedLng,
+      name: fallbackName,
+      resolvingName: true,
     });
+
+    try {
+      const geo = await reverseGeocodePoint(tripSlug, roundedLat, roundedLng);
+      if (geo && geo.name) {
+        setPreviewPin((prev) =>
+          prev && prev.lat === roundedLat && prev.lng === roundedLng
+            ? { ...prev, name: geo.name, resolvingName: false }
+            : prev
+        );
+      }
+    } catch {
+      setPreviewPin((prev) =>
+        prev && prev.lat === roundedLat && prev.lng === roundedLng
+          ? { ...prev, resolvingName: false }
+          : prev
+      );
+    }
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -251,83 +264,19 @@ export const MapView: React.FC<MapViewProps> = ({
         t={t}
       />
 
-      {previewPin && (
-        <div
-          ref={previewBannerRef}
-          onClick={(e) => e.stopPropagation()}
-          role="region"
-          aria-label="Новая точка на карте"
-          className="bg-card border-b border-border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-30 relative"
-        >
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={previewPin.name}
-              onChange={(e) =>
-                setPreviewPin({ ...previewPin, name: e.target.value })
-              }
-              className="bg-surface text-foreground border border-border rounded px-2 py-1 font-semibold"
-            />
-            <span className="text-muted-foreground">
-              ({previewPin.lat}, {previewPin.lng})
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={async (e) => {
-                e.stopPropagation();
-                await onAddUnplannedPlace(
-                  previewPin.name,
-                  previewPin.lat,
-                  previewPin.lng,
-                  false
-                );
-                setPreviewPin(null);
-              }}
-              className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded-lg px-2.5 py-1 font-semibold"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{t.addUnplannedStop}</span>
-            </button>
-            <button
-              type="button"
-              onClick={async (e) => {
-                e.stopPropagation();
-                const links = buildNavigationLinks(
-                  previewPin.lat,
-                  previewPin.lng
-                );
-                window.open(links.waze, "_blank", "noopener,noreferrer");
-                await onAddUnplannedPlace(
-                  previewPin.name,
-                  previewPin.lat,
-                  previewPin.lng,
-                  true
-                );
-                setPreviewPin(null);
-              }}
-              className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold"
-            >
-              <span>{t.driveHereNow}</span>
-            </button>
-            <button
-              type="button"
-              aria-label="Закрыть точку на карте"
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setPreviewPin(null);
-              }}
-              className="bg-surface hover:bg-muted text-foreground border border-border rounded px-2 py-1 font-bold"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="flex-1 min-h-[340px] relative">
+        {previewPin && (
+          <MapPreviewOverlay
+            tripSlug={tripSlug}
+            previewPin={previewPin}
+            activeDay={activeDay}
+            nearMeMode={nearMeMode}
+            onClosePin={() => setPreviewPin(null)}
+            onConfirmAddPlace={onAddUnplannedPlace}
+            t={t}
+          />
+        )}
+
         <MapContainer
           center={[48.95, 19.55]}
           zoom={8}
@@ -399,8 +348,22 @@ export const MapView: React.FC<MapViewProps> = ({
                 weight: 3,
               }}
             >
-              <Tooltip direction="top" permanent>
-                📍 {previewPin.name} (клик — убрать)
+              <Tooltip direction="top" permanent interactive>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                  <span>📍 {previewPin.name}</span>
+                  <button
+                    type="button"
+                    aria-label="Убрать выбранную точку с карты"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setPreviewPin(null);
+                    }}
+                    className="ms-1 inline-flex items-center justify-center rounded px-1 hover:bg-muted text-muted-foreground hover:text-red-500 font-bold"
+                  >
+                    ✕
+                  </button>
+                </span>
               </Tooltip>
               <Popup>
                 <div className="space-y-1.5 text-xs">
@@ -468,9 +431,10 @@ export const MapView: React.FC<MapViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenPlaceModal(pl)}
-                        className="underline text-primary font-semibold"
+                        className="inline-flex items-center gap-1 underline text-primary font-semibold"
                       >
-                        📖 Гид / Детали
+                        <BookOpen className="w-3 h-3" />
+                        <span>Гид / Детали</span>
                       </button>
                       {!pl.is_active_in_route && activeDay !== null && (
                         <button

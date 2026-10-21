@@ -10,6 +10,8 @@ import { AiToastBanner } from "../components/AiToastBanner";
 import { DayTimelineSheet } from "../components/DayTimelineSheet";
 import { GeminiChatDrawer } from "../components/GeminiChatDrawer";
 import { HeaderBar } from "../components/HeaderBar";
+import { MapPreviewOverlay } from "../components/MapPreviewOverlay";
+import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import { PlaceCardModal } from "../components/PlaceCardModal";
 import { StatsExportModal } from "../components/StatsExportModal";
 import { UnplannedStopsBar } from "../components/UnplannedStopsBar";
@@ -69,6 +71,28 @@ vi.mock("../api", () => ({
   updatePlace: vi.fn().mockImplementation((_slug, _id, data) =>
     Promise.resolve({ ...MOCK_PLACE, ...data })
   ),
+  suggestPlaceInsertions: vi.fn().mockResolvedValue({
+    candidates: [
+      {
+        day_number: 1,
+        sort_order: 2,
+        detour_km: 3.4,
+        position_type: "between",
+        prev_place_name: "Тренчин",
+        next_place_name: "Чичманы",
+        label: "День 1 — между «Тренчин» и «Чичманы»",
+      },
+      {
+        day_number: 2,
+        sort_order: 1,
+        detour_km: 12.1,
+        position_type: "before_first",
+        prev_place_name: null,
+        next_place_name: "Оравский Град",
+        label: "День 2 — перед «Оравский Град»",
+      },
+    ],
+  }),
   fetchChatHistory: vi.fn().mockResolvedValue([]),
   deleteChatMessage: vi.fn().mockResolvedValue({ status: "deleted", id: 99 }),
   clearChatHistory: vi.fn().mockResolvedValue({ status: "cleared", deleted_count: 1 }),
@@ -258,6 +282,9 @@ export function testDayTimelineConflictResolutionScenario(): void {
   const onForceKeep = vi.fn().mockResolvedValue(undefined);
   const onSkip = vi.fn().mockResolvedValue(undefined);
   const onPostpone = vi.fn().mockResolvedValue(undefined);
+  const onRenamePlace = vi.fn().mockResolvedValue(undefined);
+  const onDeletePlace = vi.fn().mockResolvedValue(undefined);
+  const onReorderPlaces = vi.fn().mockResolvedValue(undefined);
   const onFocusPlace = vi.fn();
   const onSelectLeg = vi.fn();
   const onOpenPlaceModal = vi.fn();
@@ -323,6 +350,9 @@ export function testDayTimelineConflictResolutionScenario(): void {
       onSkipPlace={onSkip}
       onPostponePlace={onPostpone}
       onRestoreSkippedPlace={vi.fn()}
+      onRenamePlace={onRenamePlace}
+      onDeletePlace={onDeletePlace}
+      onReorderPlaces={onReorderPlaces}
       onOpenPlaceModal={onOpenPlaceModal}
       onFocusPlace={onFocusPlace}
       onSelectLeg={onSelectLeg}
@@ -349,12 +379,32 @@ export function testDayTimelineConflictResolutionScenario(): void {
   );
   expect(onChangeDuration).toHaveBeenCalledWith(altPlaceB, 135);
 
-  // Клик по карточке/названию фокусирует карту, а кнопка "📖 Гид / Детали" открывает модалку
+  // Клик по карточке/названию фокусирует карту, а кнопка "Гид / Детали" открывает модалку
   fireEvent.click(screen.getByText("1.9б. [ПАРК / ДВОР] Замок Бойнице"));
   expect(onFocusPlace).toHaveBeenCalledWith(altPlaceB);
 
   fireEvent.click(screen.getAllByText(/Гид \/ Детали/)[1]);
   expect(onOpenPlaceModal).toHaveBeenCalledWith(altPlaceB);
+
+  // Проверяем инлайн-переименование по карандашику
+  fireEvent.click(
+    screen.getByLabelText("Переименовать 1.9б. [ПАРК / ДВОР] Замок Бойнице")
+  );
+  const renameInput = screen.getByLabelText("Новое название точки");
+  fireEvent.change(renameInput, {
+    target: { value: "Обновленный Замок Бойнице" },
+  });
+  fireEvent.click(screen.getByLabelText("Сохранить новое название"));
+  expect(onRenamePlace).toHaveBeenCalledWith(
+    altPlaceB,
+    "Обновленный Замок Бойнице"
+  );
+
+  // Проверяем кнопку удаления точки
+  fireEvent.click(
+    screen.getByLabelText("Удалить 1.9б. [ПАРК / ДВОР] Замок Бойнице")
+  );
+  expect(onDeletePlace).toHaveBeenCalledWith(altPlaceB);
 
   // Клик по плашке переезда выбирает сегмент дороги A -> B
   fireEvent.click(screen.getByText(/🚗 \+45 мин/));
@@ -471,12 +521,78 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
   });
 
   // Переключаемся во вкладку Архив бесед и сохраняем ответ в заметки места
-  fireEvent.click(screen.getByText(/🗂️ Архив бесед/));
-  fireEvent.click(screen.getByText(/📌 Сохранить ответ в заметки места/));
+  fireEvent.click(screen.getByText(/Архив бесед \(/));
+  fireEvent.click(screen.getByText(/Сохранить ответ в заметки места/));
   await waitFor(() => {
     expect(
       screen.getByText(/✅ Добавлено в «Бойницкий замок»/)
     ).toBeInTheDocument();
+  });
+}
+
+/**
+ * Тест 6: Проверяет `MarkdownRenderer` и плавающий оверлей `MapPreviewOverlay` (диалог подтверждения названия с кнопкой очистки ✕, выбор гео-вставки и меню навигаторов).
+ */
+export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promise<void> {
+  const onConfirmAddPlace = vi.fn().mockResolvedValue(undefined);
+  const onClosePin = vi.fn();
+
+  render(
+    <>
+      <MarkdownRenderer content={"### Главная легенда\n- **Колодец любви** в замке"} />
+      <MapPreviewOverlay
+        tripSlug="slovakia-2026"
+        previewPin={{
+          lat: 48.95,
+          lng: 19.1,
+          name: "Улица Горная, Липтов",
+        }}
+        activeDay={null}
+        nearMeMode={false}
+        onClosePin={onClosePin}
+        onConfirmAddPlace={onConfirmAddPlace}
+        t={TRANSLATIONS.ru}
+      />
+    </>
+  );
+
+  // MarkdownRenderer рендерит заголовок и жирный текст без сырых звездочек и решеток
+  expect(screen.getByText("Главная легенда")).toBeInTheDocument();
+  expect(screen.getByText("Колодец любви")).toBeInTheDocument();
+
+  // Открываем поповер выбора навигатора по кнопке «Поехать сюда»
+  fireEvent.click(screen.getByText("Поехать сюда"));
+  expect(screen.getByLabelText("Выбор навигатора")).toBeInTheDocument();
+
+  // Открываем диалог подтверждения названия по кнопке «Добавить в маршрут»
+  fireEvent.click(screen.getByText("Добавить в маршрут"));
+  const nameInput = screen.getByLabelText("Название точки в маршруте:") as HTMLInputElement;
+  expect(nameInput.value).toBe("Улица Горная, Липтов");
+
+  // Кнопка ✕ внутри поля ввода очищает старое имя в 1 клик
+  fireEvent.click(screen.getByLabelText("Очистить поле названия"));
+  expect(nameInput.value).toBe("");
+
+  fireEvent.change(nameInput, { target: { value: "Кофейня у перевала" } });
+
+  // В режиме «Все дни» отображаются варианты гео-вставки с минимальным крюком
+  await waitFor(() => {
+    expect(
+      screen.getByText(/День 1 — между «Тренчин» и «Чичманы»/)
+    ).toBeInTheDocument();
+  });
+  const chooseButtons = screen.getAllByText("Выбрать");
+  fireEvent.click(chooseButtons[0]);
+
+  await waitFor(() => {
+    expect(onConfirmAddPlace).toHaveBeenCalledWith(
+      "Кофейня у перевала",
+      48.95,
+      19.1,
+      false,
+      1,
+      2
+    );
   });
 }
 
@@ -498,7 +614,7 @@ describe("DayTimelineSheet — симуляция маршрута и разре
   );
 });
 
-describe("PlaceCardModal, GeminiChatDrawer и StatsExportModal", () => {
+describe("PlaceCardModal, GeminiChatDrawer, StatsExportModal и MapPreviewOverlay", () => {
   it(
     "открывает PlaceCardModal, загружает .md гид и переключает вкладки Впечатления и Расходы",
     testPlaceCardModalTabsScenario
@@ -506,5 +622,9 @@ describe("PlaceCardModal, GeminiChatDrawer и StatsExportModal", () => {
   it(
     "отправляет вопрос в GeminiChatDrawer и рендерит StatsExportModal",
     testChatAndStatsModalsScenario
+  );
+  it(
+    "рендерит MarkdownRenderer и проверяет диалог ввода имени, гео-вставку и выбор навигатора в MapPreviewOverlay",
+    testMapPreviewOverlayAndMarkdownRendererScenario
   );
 });

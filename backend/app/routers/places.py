@@ -30,8 +30,14 @@ from app.services.gemini_agent import (
     ask_ai_navigator_with_meta,
     load_trip_context,
 )
+from app.services.geo_insert import (
+    find_optimal_insertion_for_day,
+    normalize_day_sort_orders,
+    shift_day_sort_orders_for_insertion,
+)
 from app.services.kml_importer import slugify
 from app.services.place_context import build_place_guide_prompt
+
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/places", tags=["Places"])
 
@@ -146,16 +152,26 @@ async def create_place(
         slug = f"{base_slug}_{counter}"
         counter += 1
 
+    target_day = payload.day_number if payload.day_number is not None else 0
     if payload.sort_order is None:
-        max_order_place = (
-            db.query(Place)
-            .filter(Place.day_number == payload.day_number)
-            .order_by(Place.sort_order.desc())
-            .first()
-        )
-        sort_order = (max_order_place.sort_order + 1) if max_order_place else 1
+        if target_day > 0:
+            optimal = find_optimal_insertion_for_day(
+                db, target_day, payload.lat, payload.lng
+            )
+            sort_order = optimal.sort_order
+            shift_day_sort_orders_for_insertion(db, target_day, sort_order)
+        else:
+            max_order_place = (
+                db.query(Place)
+                .filter(Place.day_number == target_day)
+                .order_by(Place.sort_order.desc())
+                .first()
+            )
+            sort_order = (max_order_place.sort_order + 1) if max_order_place else 1
     else:
         sort_order = payload.sort_order
+        if target_day > 0:
+            shift_day_sort_orders_for_insertion(db, target_day, sort_order)
 
     default_links = [
         {
@@ -184,8 +200,12 @@ async def create_place(
         updated_by=payload.created_by,
     )
     db.add(place)
+    db.flush()
+    if target_day > 0:
+        normalize_day_sort_orders(db, target_day)
     db.commit()
     db.refresh(place)
+
 
     md_path = places_dir / f"{slug}.md"
     model_used: str | None = None
@@ -280,6 +300,50 @@ def update_place(
         f"Обновлена точка «{place.name}» (status={place.status}, active={place.is_active_in_route})",
     )
     return serialize_place(place)
+
+
+@router.delete("/{place_id}")
+def delete_place(
+    trip_slug: str,
+    place_id: int,
+    deleted_by: str = "Марина",
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Удаляет точку маршрута из базы данных и пересчитывает `sort_order` оставшихся точек дня.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        place_id (int): ID удаляемой точки.
+        deleted_by (str): Имя участника, удалившего точку.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        dict[str, Any]: Подтверждение удаления с `id` и `name`.
+    """
+    place = db.query(Place).filter(Place.id == place_id).first()
+    if not place:
+        raise HTTPException(status_code=404, detail="Точка маршрута не найдена")
+
+    removed_name = place.name
+    removed_day = place.day_number
+    md_path = get_trip_dir(trip_slug, create_if_missing=False) / "places" / f"{place.slug}.md"
+    if md_path.exists() and place.is_unplanned:
+        md_path.unlink(missing_ok=True)
+
+    db.delete(place)
+    db.flush()
+    if removed_day and removed_day > 0:
+        normalize_day_sort_orders(db, removed_day)
+    db.commit()
+
+    log_audit(
+        db,
+        deleted_by,
+        "place_delete",
+        f"Удалена точка «{removed_name}» (День {removed_day or 0})",
+    )
+    return {"status": "deleted", "id": place_id, "name": removed_name}
+
 
 
 @router.get("/{place_id}/guide")

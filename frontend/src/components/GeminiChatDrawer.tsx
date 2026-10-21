@@ -23,6 +23,8 @@ import {
 } from "../types";
 import { isLocalDev } from "../utils/env";
 import { ChatArchivePanel } from "./ChatArchivePanel";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+
 
 export interface GeminiChatDrawerProps {
   isOpen: boolean;
@@ -205,7 +207,7 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
           }`}
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          <span>💬 Текущий чат</span>
+          <span>Текущий чат</span>
         </button>
         <button
           type="button"
@@ -217,9 +219,10 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
           }`}
         >
           <Archive className="w-3.5 h-3.5" />
-          <span>🗂️ Архив бесед ({messages.length})</span>
+          <span>Архив бесед ({messages.length})</span>
         </button>
       </div>
+
 
       {activeTab === "archive" ? (
         <ChatArchivePanel
@@ -279,8 +282,8 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="whitespace-pre-wrap leading-relaxed">
-                  {m.content}
+                <div className="leading-relaxed">
+                  <MarkdownRenderer content={m.content} />
                 </div>
                 {m.role === "assistant" && isLocalDev() && m.model_used && (
                   <div className="mt-1.5 pt-1 border-t border-border text-[10px] text-muted-foreground font-medium">
@@ -315,9 +318,10 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
               />
               <Globe className="w-3.5 h-3.5 text-primary" />
               <span>
-                🌐 Искать в интернете (включите для поиска новых кафе/часов работы)
+                Искать в интернете (включите для поиска новых кафе/часов работы)
               </span>
             </label>
+
             <div className="flex items-center gap-2">
               <input
                 type="text"

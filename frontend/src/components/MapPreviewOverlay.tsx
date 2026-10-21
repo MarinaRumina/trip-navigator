@@ -1,0 +1,376 @@
+/**
+ * Плавающий Zero-CLS оверлей выбранной точки на карте (`MapPreviewOverlay`).
+ * Включает:
+ * - Плавающую панель поверх карты (`absolute top-3 inset-x-0 mx-auto z-[1000] backdrop-blur-md shadow-lg`),
+ *   не сдвигающую верстку шапки, карты или списка точек (CLS = 0).
+ * - Диалог подтверждения и ввода названия точки при нажатии «+ Добавить в маршрут»
+ *   с кнопкой `✕` (`end-2`) для очистки поля в 1 клик с установкой фокуса.
+ * - Окно выбора лучшего дня и места вставки («Куда лучше встроить точку?») при вкладке «Все дни».
+ * - Поповер выбора навигатора («Waze», «Google Maps», «Mapy.cz») по кнопке «Поехать сюда».
+ */
+import React, { useEffect, useRef, useState } from "react";
+import L from "leaflet";
+import { Check, Navigation, Plus, X } from "lucide-react";
+import { suggestPlaceInsertions } from "../api";
+import { TranslationDictionary } from "../i18n/translations";
+import { InsertionCandidate } from "../types";
+import { buildNavigationLinks } from "../utils/navigationLinks";
+import {
+  GoogleMapsLogoSvg,
+  MapyCzLogoSvg,
+  WazeLogoSvg,
+} from "./NavigatorLogo";
+
+export interface PreviewPinState {
+  lat: number;
+  lng: number;
+  name: string;
+  resolvingName?: boolean;
+}
+
+export interface MapPreviewOverlayProps {
+  tripSlug: string;
+  previewPin: PreviewPinState;
+  activeDay: number | null;
+  nearMeMode: boolean;
+  onClosePin: () => void;
+  onConfirmAddPlace: (
+    name: string,
+    lat: number,
+    lng: number,
+    navigateImmediately: boolean,
+    targetDay?: number,
+    targetSortOrder?: number
+  ) => Promise<void>;
+  t: TranslationDictionary;
+}
+
+/**
+ * Отображает плавающий оверлей выбранной точки на карте, диалог имени и выбор навигатора.
+ *
+ * @param props Свойства `MapPreviewOverlayProps`.
+ * @returns JSX-элемент плавающего оверлея.
+ */
+export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
+  tripSlug,
+  previewPin,
+  activeDay,
+  nearMeMode,
+  onClosePin,
+  onConfirmAddPlace,
+  t,
+}) => {
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [draftName, setDraftName] = useState(previewPin.name);
+  const [isDriveMenuOpen, setIsDriveMenuOpen] = useState(false);
+  const [candidates, setCandidates] = useState<InsertionCandidate[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+
+  // Защита от проваливания кликов сквозь плавающий оверлей на карту Leaflet
+  useEffect(() => {
+    if (overlayRef.current && L?.DomEvent?.disableClickPropagation) {
+      L.DomEvent.disableClickPropagation(overlayRef.current);
+    }
+  }, [isAddDialogOpen, isDriveMenuOpen]);
+
+  useEffect(() => {
+    setDraftName(previewPin.name);
+  }, [previewPin.name]);
+
+  useEffect(() => {
+    setIsAddDialogOpen(false);
+    setIsDriveMenuOpen(false);
+  }, [previewPin.lat, previewPin.lng]);
+
+  const fallbackCoordName = `Точка на карте (${previewPin.lat.toFixed(
+    3
+  )}, ${previewPin.lng.toFixed(3)})`;
+
+  const handleOpenAddDialog = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsDriveMenuOpen(false);
+    setDraftName(previewPin.name || fallbackCoordName);
+    setIsAddDialogOpen(true);
+
+    if (activeDay === null || nearMeMode) {
+      setLoadingCandidates(true);
+      try {
+        const res = await suggestPlaceInsertions(
+          tripSlug,
+          previewPin.lat,
+          previewPin.lng,
+          3
+        );
+        setCandidates(res.candidates || []);
+      } catch {
+        setCandidates([
+          {
+            day_number: 1,
+            sort_order: 1,
+            detour_km: 0,
+            position_type: "after_last",
+            prev_place_name: null,
+            next_place_name: null,
+            label: "День 1 — в маршрут дня",
+          },
+        ]);
+      } finally {
+        setLoadingCandidates(false);
+      }
+    }
+  };
+
+  const handleClearDraftName = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDraftName("");
+    nameInputRef.current?.focus();
+  };
+
+  const handleSubmitSingleDay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
+    await onConfirmAddPlace(
+      finalName,
+      previewPin.lat,
+      previewPin.lng,
+      false,
+      activeDay ?? 1
+    );
+    onClosePin();
+  };
+
+  const handleSelectCandidate = async (
+    e: React.MouseEvent,
+    cand: InsertionCandidate
+  ) => {
+    e.stopPropagation();
+    const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
+    await onConfirmAddPlace(
+      finalName,
+      previewPin.lat,
+      previewPin.lng,
+      false,
+      cand.day_number,
+      cand.sort_order
+    );
+    onClosePin();
+  };
+
+  const handleDriveWithNavigator = async (
+    e: React.MouseEvent,
+    navUrl: string
+  ) => {
+    e.stopPropagation();
+    window.open(navUrl, "_blank", "noopener,noreferrer");
+    const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
+    await onConfirmAddPlace(
+      finalName,
+      previewPin.lat,
+      previewPin.lng,
+      true,
+      activeDay ?? 1
+    );
+    onClosePin();
+  };
+
+  const navLinks = buildNavigationLinks(previewPin.lat, previewPin.lng);
+  const isAllDaysMode = activeDay === null || nearMeMode;
+
+  return (
+    <div
+      ref={overlayRef}
+      onClick={(e) => e.stopPropagation()}
+      role="region"
+      aria-label="Новая точка на карте"
+      className="absolute top-3 inset-x-0 mx-auto z-[1000] max-w-xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-border rounded-2xl shadow-lg px-3.5 py-2.5 text-xs flex flex-col gap-2"
+    >
+      {/* Основная строка плавающего оверлея выбранной точки */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-bold text-foreground truncate">
+            📍 {previewPin.name}
+          </span>
+          <span className="text-muted-foreground shrink-0">
+            ({previewPin.lat}, {previewPin.lng})
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 relative">
+          <button
+            type="button"
+            onClick={handleOpenAddDialog}
+            className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded-lg px-2.5 py-1 font-semibold"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{t.addUnplannedStop}</span>
+          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsAddDialogOpen(false);
+                setIsDriveMenuOpen((v) => !v);
+              }}
+              className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span>{t.driveHereNow}</span>
+            </button>
+
+            {isDriveMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Выбор навигатора"
+                className="absolute top-full mt-1.5 end-0 z-[1050] w-44 bg-card border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={(e) => handleDriveWithNavigator(e, navLinks.waze)}
+                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+                >
+                  <WazeLogoSvg className="w-4 h-4" />
+                  <span>Waze</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={(e) =>
+                    handleDriveWithNavigator(e, navLinks.googleDriving)
+                  }
+                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+                >
+                  <GoogleMapsLogoSvg className="w-4 h-4" />
+                  <span>Google Maps</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={(e) => handleDriveWithNavigator(e, navLinks.mapyCz)}
+                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+                >
+                  <MapyCzLogoSvg className="w-4 h-4" />
+                  <span>Mapy.cz</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Закрыть точку на карте"
+            onClick={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onClosePin();
+            }}
+            className="bg-surface hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1 font-bold"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      {/* Диалог подтверждения названия точки и выбора позиции гео-вставки */}
+      {isAddDialogOpen && (
+        <form
+          onSubmit={handleSubmitSingleDay}
+          className="border-t border-border pt-2 flex flex-col gap-2"
+        >
+          <label
+            htmlFor="add-place-name-input"
+            className="font-semibold text-foreground"
+          >
+            Название точки в маршруте:
+          </label>
+          <div className="relative flex items-center">
+            <input
+              ref={nameInputRef}
+              id="add-place-name-input"
+              type="text"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  (e.nativeEvent.isComposing || e.keyCode === 229)
+                ) {
+                  e.preventDefault();
+                }
+              }}
+              placeholder={fallbackCoordName}
+              className="w-full bg-surface text-foreground border border-border rounded-lg ps-2.5 pe-8 py-1.5 font-semibold"
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={handleClearDraftName}
+              aria-label="Очистить поле названия"
+              title="Очистить поле в 1 клик"
+              className="absolute end-2 text-muted-foreground hover:text-foreground font-bold px-1"
+            >
+              ✕
+            </button>
+          </div>
+
+          {!isAllDaysMode ? (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsAddDialogOpen(false)}
+                className="bg-surface hover:bg-muted text-muted-foreground border border-border rounded-lg px-2.5 py-1 font-medium"
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-3 py-1 font-semibold"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Подтвердить и встроить в День {activeDay}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="font-semibold text-primary">
+                Куда лучше встроить точку «{draftName.trim() || previewPin.name}»?
+              </div>
+              {loadingCandidates ? (
+                <div className="text-muted-foreground py-1">
+                  Вычисляем оптимальные точки гео-вставки...
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {candidates.map((cand, idx) => (
+                    <div
+                      key={`${cand.day_number}-${cand.sort_order}-${idx}`}
+                      className="flex items-center justify-between gap-2 bg-surface border border-border rounded-lg px-2.5 py-1.5"
+                    >
+                      <span className="font-medium text-foreground">
+                        <strong>{cand.label}</strong> (+{cand.detour_km} км)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => handleSelectCandidate(e, cand)}
+                        className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold shrink-0"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Выбрать</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </form>
+      )}
+    </div>
+  );
+};

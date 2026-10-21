@@ -375,6 +375,33 @@
                 </ul>
 
             </li>
+            <li>
+                    <a class="class" href="#RouteLegCache">RouteLegCache</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RouteLegCache.__init__">RouteLegCache</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteLegCache.id">id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteLegCache.leg_key">leg_key</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteLegCache.drive_min">drive_min</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteLegCache.distance_km">distance_km</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteLegCache.geometry_json">geometry_json</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteLegCache.updated_at">updated_at</a>
+                        </li>
+                </ul>
+
+            </li>
     </ul>
 
 
@@ -692,6 +719,31 @@
 </span><span id="L-287"><a href="#L-287"><span class="linenos">287</span></a>    <span class="n">content</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span><span id="L-288"><a href="#L-288"><span class="linenos">288</span></a>    <span class="n">model_used</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span id="L-289"><a href="#L-289"><span class="linenos">289</span></a>    <span class="n">timestamp</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span><span id="L-290"><a href="#L-290"><span class="linenos">290</span></a>
+</span><span id="L-291"><a href="#L-291"><span class="linenos">291</span></a>
+</span><span id="L-292"><a href="#L-292"><span class="linenos">292</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegCache</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+</span><span id="L-293"><a href="#L-293"><span class="linenos">293</span></a><span class="w">    </span><span class="sd">"""Кэш рассчитанных дорожных сегментов OSRM (`A -&gt; B`) в SQLite.</span>
+</span><span id="L-294"><a href="#L-294"><span class="linenos">294</span></a>
+</span><span id="L-295"><a href="#L-295"><span class="linenos">295</span></a><span class="sd">    Обеспечивает мгновенный пересчет маршрута и таймингов при перетаскивании</span>
+</span><span id="L-296"><a href="#L-296"><span class="linenos">296</span></a><span class="sd">    карточек (Drag-and-Drop) и переключении чекбоксов без повторных сетевых запросов.</span>
+</span><span id="L-297"><a href="#L-297"><span class="linenos">297</span></a>
+</span><span id="L-298"><a href="#L-298"><span class="linenos">298</span></a><span class="sd">    Attributes:</span>
+</span><span id="L-299"><a href="#L-299"><span class="linenos">299</span></a><span class="sd">        id (int): Первичный ключ записи кэша.</span>
+</span><span id="L-300"><a href="#L-300"><span class="linenos">300</span></a><span class="sd">        leg_key (str): Уникальный ключ сегмента `"lat1,lng1-&gt;lat2,lng2"` (округление до 4 знаков).</span>
+</span><span id="L-301"><a href="#L-301"><span class="linenos">301</span></a><span class="sd">        drive_min (int): Время в пути по дорогам в минутах.</span>
+</span><span id="L-302"><a href="#L-302"><span class="linenos">302</span></a><span class="sd">        distance_km (float): Протяженность участка дороги в километрах.</span>
+</span><span id="L-303"><a href="#L-303"><span class="linenos">303</span></a><span class="sd">        geometry_json (str): JSON-массив координат полилинии участка `[[lat, lng], ...]`.</span>
+</span><span id="L-304"><a href="#L-304"><span class="linenos">304</span></a><span class="sd">        updated_at (datetime): Время сохранения сегмента в кэш.</span>
+</span><span id="L-305"><a href="#L-305"><span class="linenos">305</span></a><span class="sd">    """</span>
+</span><span id="L-306"><a href="#L-306"><span class="linenos">306</span></a>
+</span><span id="L-307"><a href="#L-307"><span class="linenos">307</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"route_leg_cache"</span>
+</span><span id="L-308"><a href="#L-308"><span class="linenos">308</span></a>
+</span><span id="L-309"><a href="#L-309"><span class="linenos">309</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-310"><a href="#L-310"><span class="linenos">310</span></a>    <span class="n">leg_key</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="L-311"><a href="#L-311"><span class="linenos">311</span></a>    <span class="n">drive_min</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="L-312"><a href="#L-312"><span class="linenos">312</span></a>    <span class="n">distance_km</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Float</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span id="L-313"><a href="#L-313"><span class="linenos">313</span></a>    <span class="n">geometry_json</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"[]"</span><span class="p">)</span>
+</span><span id="L-314"><a href="#L-314"><span class="linenos">314</span></a>    <span class="n">updated_at</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -2496,6 +2548,156 @@ for example, any mapped columns or relationships.</p>
         
     </div>
     <a class="headerlink" href="#ChatMessage.timestamp"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="RouteLegCache">
+                            <input id="RouteLegCache-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">RouteLegCache</span><wbr>(<span class="base">sqlalchemy.orm.decl_api._DynamicAttributesType</span>, <span class="base">sqlalchemy.inspection.Inspectable[sqlalchemy.orm.mapper.Mapper[typing.Any]]</span>):
+
+                <label class="view-source-button" for="RouteLegCache-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#RouteLegCache"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteLegCache-293"><a href="#RouteLegCache-293"><span class="linenos">293</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegCache</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+</span><span id="RouteLegCache-294"><a href="#RouteLegCache-294"><span class="linenos">294</span></a><span class="w">    </span><span class="sd">"""Кэш рассчитанных дорожных сегментов OSRM (`A -&gt; B`) в SQLite.</span>
+</span><span id="RouteLegCache-295"><a href="#RouteLegCache-295"><span class="linenos">295</span></a>
+</span><span id="RouteLegCache-296"><a href="#RouteLegCache-296"><span class="linenos">296</span></a><span class="sd">    Обеспечивает мгновенный пересчет маршрута и таймингов при перетаскивании</span>
+</span><span id="RouteLegCache-297"><a href="#RouteLegCache-297"><span class="linenos">297</span></a><span class="sd">    карточек (Drag-and-Drop) и переключении чекбоксов без повторных сетевых запросов.</span>
+</span><span id="RouteLegCache-298"><a href="#RouteLegCache-298"><span class="linenos">298</span></a>
+</span><span id="RouteLegCache-299"><a href="#RouteLegCache-299"><span class="linenos">299</span></a><span class="sd">    Attributes:</span>
+</span><span id="RouteLegCache-300"><a href="#RouteLegCache-300"><span class="linenos">300</span></a><span class="sd">        id (int): Первичный ключ записи кэша.</span>
+</span><span id="RouteLegCache-301"><a href="#RouteLegCache-301"><span class="linenos">301</span></a><span class="sd">        leg_key (str): Уникальный ключ сегмента `"lat1,lng1-&gt;lat2,lng2"` (округление до 4 знаков).</span>
+</span><span id="RouteLegCache-302"><a href="#RouteLegCache-302"><span class="linenos">302</span></a><span class="sd">        drive_min (int): Время в пути по дорогам в минутах.</span>
+</span><span id="RouteLegCache-303"><a href="#RouteLegCache-303"><span class="linenos">303</span></a><span class="sd">        distance_km (float): Протяженность участка дороги в километрах.</span>
+</span><span id="RouteLegCache-304"><a href="#RouteLegCache-304"><span class="linenos">304</span></a><span class="sd">        geometry_json (str): JSON-массив координат полилинии участка `[[lat, lng], ...]`.</span>
+</span><span id="RouteLegCache-305"><a href="#RouteLegCache-305"><span class="linenos">305</span></a><span class="sd">        updated_at (datetime): Время сохранения сегмента в кэш.</span>
+</span><span id="RouteLegCache-306"><a href="#RouteLegCache-306"><span class="linenos">306</span></a><span class="sd">    """</span>
+</span><span id="RouteLegCache-307"><a href="#RouteLegCache-307"><span class="linenos">307</span></a>
+</span><span id="RouteLegCache-308"><a href="#RouteLegCache-308"><span class="linenos">308</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"route_leg_cache"</span>
+</span><span id="RouteLegCache-309"><a href="#RouteLegCache-309"><span class="linenos">309</span></a>
+</span><span id="RouteLegCache-310"><a href="#RouteLegCache-310"><span class="linenos">310</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="RouteLegCache-311"><a href="#RouteLegCache-311"><span class="linenos">311</span></a>    <span class="n">leg_key</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="RouteLegCache-312"><a href="#RouteLegCache-312"><span class="linenos">312</span></a>    <span class="n">drive_min</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="RouteLegCache-313"><a href="#RouteLegCache-313"><span class="linenos">313</span></a>    <span class="n">distance_km</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Float</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span id="RouteLegCache-314"><a href="#RouteLegCache-314"><span class="linenos">314</span></a>    <span class="n">geometry_json</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"[]"</span><span class="p">)</span>
+</span><span id="RouteLegCache-315"><a href="#RouteLegCache-315"><span class="linenos">315</span></a>    <span class="n">updated_at</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Кэш рассчитанных дорожных сегментов OSRM (<code>A -&gt; B</code>) в SQLite.</p>
+
+<p>Обеспечивает мгновенный пересчет маршрута и таймингов при перетаскивании
+карточек (Drag-and-Drop) и переключении чекбоксов без повторных сетевых запросов.</p>
+
+<p>Attributes:
+    id (int): Первичный ключ записи кэша.
+    leg_key (str): Уникальный ключ сегмента <code>"lat1,lng1-&gt;lat2,lng2"</code> (округление до 4 знаков).
+    drive_min (int): Время в пути по дорогам в минутах.
+    distance_km (float): Протяженность участка дороги в километрах.
+    geometry_json (str): JSON-массив координат полилинии участка <code>[[lat, lng], ...]</code>.
+    updated_at (datetime): Время сохранения сегмента в кэш.</p>
+</div>
+
+
+                            <div id="RouteLegCache.__init__" class="classattr">
+                                        <input id="RouteLegCache.__init__-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="name">RouteLegCache</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">**</span><span class="n">kwargs</span></span>)</span>
+
+                <label class="view-source-button" for="RouteLegCache.__init__-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#RouteLegCache.__init__"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteLegCache.__init__-2"><a href="#RouteLegCache.__init__-2"><span class="linenos">2</span></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+</span><span id="RouteLegCache.__init__-3"><a href="#RouteLegCache.__init__-3"><span class="linenos">3</span></a>    <span class="n">new_state</span> <span class="o">=</span> <span class="n">class_manager</span><span class="o">.</span><span class="n">_new_state_if_none</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+</span><span id="RouteLegCache.__init__-4"><a href="#RouteLegCache.__init__-4"><span class="linenos">4</span></a>    <span class="k">if</span> <span class="n">new_state</span><span class="p">:</span>
+</span><span id="RouteLegCache.__init__-5"><a href="#RouteLegCache.__init__-5"><span class="linenos">5</span></a>        <span class="k">return</span> <span class="n">new_state</span><span class="o">.</span><span class="n">_initialize_instance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</span><span id="RouteLegCache.__init__-6"><a href="#RouteLegCache.__init__-6"><span class="linenos">6</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="RouteLegCache.__init__-7"><a href="#RouteLegCache.__init__-7"><span class="linenos">7</span></a>        <span class="k">return</span> <span class="n">original_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>A simple constructor that allows initialization from kwargs.</p>
+
+<p>Sets attributes on the constructed instance using the names and
+values in <code>kwargs</code>.</p>
+
+<p>Only keys that are present as
+attributes of the instance's class are allowed. These could be,
+for example, any mapped columns or relationships.</p>
+</div>
+
+
+                            </div>
+                            <div id="RouteLegCache.id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">id</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteLegCache.id"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteLegCache.leg_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">leg_key</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteLegCache.leg_key"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteLegCache.drive_min" class="classattr">
+                                <div class="attr variable">
+            <span class="name">drive_min</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteLegCache.drive_min"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteLegCache.distance_km" class="classattr">
+                                <div class="attr variable">
+            <span class="name">distance_km</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteLegCache.distance_km"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteLegCache.geometry_json" class="classattr">
+                                <div class="attr variable">
+            <span class="name">geometry_json</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteLegCache.geometry_json"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteLegCache.updated_at" class="classattr">
+                                <div class="attr variable">
+            <span class="name">updated_at</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteLegCache.updated_at"></a>
     
     
 

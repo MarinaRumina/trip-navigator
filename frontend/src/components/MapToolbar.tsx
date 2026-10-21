@@ -111,14 +111,15 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
           <button
             type="button"
             onClick={onToggleDimPrimary}
+            title={t.dimPrimaryRoute}
             className={`flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-medium ${
               dimPrimaryRoute
                 ? "bg-accent text-primary-foreground"
                 : "bg-card text-muted-foreground"
             }`}
           >
-            <EyeOff className="w-3.5 h-3.5" />
-            <span>{t.dimPrimaryRoute}</span>
+            <EyeOff className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden md:inline">{t.dimPrimaryRoute}</span>
           </button>
 
           {(
@@ -132,6 +133,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             <button
               key={cat}
               type="button"
+              title={label}
               onClick={() => onToggleLayer(cat)}
               className={`px-2 py-1 rounded-lg border border-border font-medium ${
                 enabledLayers[cat]
@@ -146,16 +148,30 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
 
         <div className="flex items-center gap-1.5">
           <form onSubmit={onSearchSubmit} className="flex items-center gap-1">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onChangeSearchQuery(e.target.value)}
-              placeholder="Поиск места на карте..."
-              className="bg-card text-foreground border border-border rounded-lg px-2.5 py-1 text-xs"
-            />
+            <div className="relative flex items-center">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onChangeSearchQuery(e.target.value)}
+                placeholder="Поиск места на карте..."
+                className="bg-card text-foreground border border-border rounded-lg ps-2.5 pe-6 py-1 text-xs"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onChangeSearchQuery("")}
+                  aria-label="Очистить поиск"
+                  title="Очистить поиск"
+                  className="absolute end-1.5 text-muted-foreground hover:text-foreground font-bold"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
             <button
               type="submit"
               aria-label="Найти место"
+              title="Найти место"
               className="bg-card hover:bg-muted text-foreground border border-border rounded-lg p-1.5"
             >
               <Search className="w-3.5 h-3.5" />
@@ -165,16 +181,18 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
           <button
             type="button"
             onClick={onToggleFixingGps}
+            title={t.fixGpsPosition}
             className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border font-semibold ${
               fixingGpsMode
                 ? "bg-accent text-primary-foreground"
                 : "bg-card text-primary"
             }`}
           >
-            <Crosshair className="w-3.5 h-3.5" />
-            <span>{t.fixGpsPosition}</span>
+            <Crosshair className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{t.fixGpsPosition}</span>
           </button>
         </div>
+
       </div>
     </div>
   );

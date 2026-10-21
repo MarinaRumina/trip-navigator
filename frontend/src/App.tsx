@@ -10,6 +10,7 @@ import {
   calculateDayRoute,
   createNewTrip,
   createPlace,
+  deletePlace,
   discardUnconfirmedStop,
   fetchEveningHotelLinks,
   fetchExpenses,
@@ -17,9 +18,11 @@ import {
   fetchTrips,
   importKmlFile,
   promoteUnconfirmedStop,
+  reorderDayPlaces,
   saveParkingLocation,
   updatePlace,
 } from "./api";
+
 import { AiToastBanner } from "./components/AiToastBanner";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
@@ -32,6 +35,7 @@ import { formatAiProgressStage, useAiTasks } from "./hooks/useAiTasks";
 import { useGeoTracker } from "./hooks/useGeoTracker";
 import { useThemeAndDirection } from "./hooks/useThemeAndDirection";
 import {
+  ActionToastItem,
   CalculateRouteResponse,
   HotelLinksResponse,
   ParticipantName,
@@ -39,6 +43,7 @@ import {
   TripSettings,
   UnconfirmedStop,
 } from "./types";
+
 
 /**
  * Главный компонент коллаборативного навигатора TripPilot.
@@ -80,6 +85,26 @@ export const App: React.FC = () => {
   );
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+  const [actionToasts, setActionToasts] = useState<ActionToastItem[]>([]);
+
+  const dismissActionToast = useCallback((id: string) => {
+    setActionToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const pushActionToast = useCallback(
+    (message: string) => {
+      const id = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setActionToasts((prev) => [
+        ...prev,
+        { id, message, createdAtMs: Date.now() },
+      ]);
+      window.setTimeout(() => {
+        dismissActionToast(id);
+      }, 3500);
+    },
+    [dismissActionToast]
+  );
+
 
   const refreshTripData = useCallback(async () => {
     try {
@@ -161,20 +186,76 @@ export const App: React.FC = () => {
     name: string,
     lat: number,
     lng: number,
-    navigateImmediately: boolean
+    navigateImmediately: boolean,
+    targetDay?: number,
+    targetSortOrder?: number
   ) => {
+    const dayToUse = targetDay ?? activeDay ?? 1;
     const created = await createPlace(activeTripSlug, {
       name,
       lat,
       lng,
-      day_number: activeDay || 1,
+      day_number: dayToUse,
+      sort_order: targetSortOrder,
       layer_category: "main",
       is_active_in_route: true,
       is_unplanned: true,
       created_by: activeUser,
       generate_ai_guide: !navigateImmediately,
     });
-    setPlaces((prev) => [...prev, created]);
+    try {
+      const freshPlaces = await fetchPlaces(activeTripSlug);
+      setPlaces(freshPlaces);
+    } catch {
+      setPlaces((prev) => [...prev, created]);
+    }
+    if (activeDay === null && targetDay) {
+      setActiveDay(targetDay);
+      setNearMeMode(false);
+    }
+    pushActionToast(
+      `📍 Точка «${created.name}» добавлена в маршрут (День ${
+        created.day_number || dayToUse
+      })`
+    );
+  };
+
+  const handleRenamePlace = async (place: Place, newName: string) => {
+    const updated = await updatePlace(activeTripSlug, place.id, {
+      name: newName,
+      updated_by: activeUser,
+    });
+    setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    pushActionToast(`✏️ Точка переименована в «${updated.name}»`);
+  };
+
+  const handleDeletePlace = async (place: Place) => {
+    await deletePlace(activeTripSlug, place.id, activeUser);
+    setPlaces((prev) => prev.filter((p) => p.id !== place.id));
+    pushActionToast(`🗑️ Точка «${place.name}» удалена из маршрута`);
+  };
+
+  const handleReorderPlaces = async (
+    dayNumber: number,
+    orderedIds: number[]
+  ) => {
+    const orderMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+    setPlaces((prev) =>
+      prev.map((p) =>
+        p.day_number === dayNumber && orderMap.has(p.id)
+          ? { ...p, sort_order: orderMap.get(p.id)! }
+          : p
+      )
+    );
+    const updatedDayList = await reorderDayPlaces(
+      activeTripSlug,
+      dayNumber,
+      orderedIds,
+      activeUser
+    );
+    const updMap = new Map(updatedDayList.map((u) => [u.id, u]));
+    setPlaces((prev) => prev.map((p) => updMap.get(p.id) || p));
+    pushActionToast(`🔀 Порядок точек в Дне ${dayNumber} обновлен`);
   };
 
   const handleTogglePlaceActive = async (place: Place, active: boolean) => {
@@ -241,7 +322,11 @@ export const App: React.FC = () => {
       updated_by: activeUser,
     });
     setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    pushActionToast(
+      `📅 Точка «${place.name}» перенесена на День ${targetDay}`
+    );
   };
+
 
   const handleRestoreSkippedPlace = async (place: Place) => {
     const updated = await updatePlace(activeTripSlug, place.id, {
@@ -254,13 +339,18 @@ export const App: React.FC = () => {
   };
 
   const handlePromoteStop = async (stop: UnconfirmedStop) => {
+    const stopName = stop.suggested_name || "Живописная остановка";
+    const targetDay = activeDay || 1;
     await promoteUnconfirmedStop(activeTripSlug, stop.id, {
-      name: stop.suggested_name || "Живописная остановка",
-      day_number: activeDay || 1,
+      name: stopName,
+      day_number: targetDay,
       user_name: activeUser,
     });
     await geo.refreshGpsState();
     await refreshTripData();
+    pushActionToast(
+      `✅ Остановка «${stopName}» встроена в День ${targetDay} между ближайшими точками`
+    );
   };
 
   const handleDiscardStop = async (stopId: number) => {
@@ -300,36 +390,38 @@ export const App: React.FC = () => {
         t={t}
       />
 
-      {/* Тост автоматического Check-in при остановке >= 4 минут */}
+      {/* Тост автоматического Check-in при остановке >= 4 минут (плавающий оверлей, CLS = 0) */}
       {geo.autoCheckInToast && (
         <div
           role="status"
-          className="bg-surface border-b border-border px-3 py-1.5 flex items-center justify-between text-xs"
+          className="fixed top-14 inset-x-0 mx-auto max-w-2xl z-[1010] px-3 pointer-events-none"
         >
-          <span className="font-semibold text-green-500">
-            ✅ Авто-чекин: «{geo.autoCheckInToast.placeName}» отмечено как посещенное
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const found = places.find(
-                  (p) => p.id === geo.autoCheckInToast?.placeId
-                );
-                if (found) setSelectedPlace(found);
-                geo.clearAutoCheckInToast();
-              }}
-              className="underline text-primary font-semibold"
-            >
-              Изменить / Отменить
-            </button>
-            <button
-              type="button"
-              onClick={geo.clearAutoCheckInToast}
-              className="text-muted-foreground"
-            >
-              ✕
-            </button>
+          <div className="pointer-events-auto bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-lg px-3.5 py-2 flex items-center justify-between text-xs">
+            <span className="font-semibold text-green-500">
+              ✅ Авто-чекин: «{geo.autoCheckInToast.placeName}» отмечено как посещенное
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const found = places.find(
+                    (p) => p.id === geo.autoCheckInToast?.placeId
+                  );
+                  if (found) setSelectedPlace(found);
+                  geo.clearAutoCheckInToast();
+                }}
+                className="underline text-primary font-semibold"
+              >
+                Изменить / Отменить
+              </button>
+              <button
+                type="button"
+                onClick={geo.clearAutoCheckInToast}
+                className="text-muted-foreground"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -344,6 +436,7 @@ export const App: React.FC = () => {
       {/* Основная рабочая область: Split-View (Карта + Дневной чеклист) */}
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
         <MapView
+          tripSlug={activeTripSlug}
           places={places}
           activeDay={activeDay}
           nearMeMode={nearMeMode}
@@ -387,6 +480,9 @@ export const App: React.FC = () => {
             onSkipPlace={handleSkipPlace}
             onPostponePlace={handlePostponePlace}
             onRestoreSkippedPlace={handleRestoreSkippedPlace}
+            onRenamePlace={handleRenamePlace}
+            onDeletePlace={handleDeletePlace}
+            onReorderPlaces={handleReorderPlaces}
             onOpenPlaceModal={setSelectedPlace}
             focusedPlaceId={focusedPlaceId}
             selectedLegStopId={selectedLegStopId}
@@ -457,7 +553,9 @@ export const App: React.FC = () => {
 
       <AiToastBanner
         toasts={aiTasks.completedToasts}
+        actionToasts={actionToasts}
         onDismissToast={aiTasks.dismissToast}
+        onDismissActionToast={dismissActionToast}
         onOpenToastTarget={(toast) => {
           if (toast.kind === "guide" && toast.placeId) {
             const found = places.find((p) => p.id === toast.placeId);

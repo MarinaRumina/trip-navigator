@@ -23,7 +23,35 @@ from sqlalchemy.orm import Session
 from app.config import DEFAULT_START_DATE, OSRM_BASE_URL
 from app.models import Place, TripSettings
 from app.schemas import CalculateRouteResponse, RouteStopETASchema
+from app.services.geo_insert import (
+    build_leg_cache_key,
+    find_optimal_insertion_for_day,
+    get_cached_leg,
+    normalize_day_sort_orders,
+    save_cached_leg,
+    shift_day_sort_orders_for_insertion,
+    suggest_insertions_across_days,
+)
 from app.services.kml_importer import haversine_meters
+
+__all__ = [
+    "build_leg_cache_key",
+    "calculate_day_route",
+    "calculate_sunset_hhmm",
+    "fetch_osrm_legs_and_geometry",
+    "find_optimal_insertion_for_day",
+    "get_cached_leg",
+    "get_trip_day_date",
+    "minutes_to_hhmm",
+    "normalize_day_sort_orders",
+    "parse_hhmm_to_minutes",
+    "recommend_best_postpone_day",
+    "resolve_day_origin",
+    "save_cached_leg",
+    "shift_day_sort_orders_for_insertion",
+    "suggest_insertions_across_days",
+]
+
 
 SLOVAKIA_TZ = ZoneInfo("Europe/Bratislava")
 PROXIMITY_WALK_METERS = 300.0
@@ -60,13 +88,41 @@ def calculate_sunset_hhmm(lat: float, lng: float, target_date: date) -> str:
 
 async def fetch_osrm_legs_and_geometry(
     coords: list[tuple[float, float]],
+    db: Session | None = None,
 ) -> tuple[list[tuple[int, float]], list[list[float]], list[list[list[float]]]]:
-    """Запрашивает у OSRM время, дистанцию и полилинию каждого сегмента (`A -> B`).
+    """Запрашивает у OSRM время, дистанцию и полилинию каждого сегмента (`A -> B`) с кэшированием в SQLite.
 
+    Если все сегменты цепочки `coords` уже присутствуют в таблице `RouteLegCache`,
+    возвращает результат мгновенно из SQLite без сетевых обращений к OSRM.
     При оффлайне вычисляет оценку по гаверсинусу (коэффициент дорог 1.35, скорость 55 км/ч).
     """
     if len(coords) < 2:
         return [], [[lat, lng] for lat, lng in coords], []
+
+    if db is not None:
+        cached_legs: list[tuple[int, float]] = []
+        cached_geoms: list[list[list[float]]] = []
+        all_cached = True
+        for i in range(len(coords) - 1):
+            lat1, lng1 = coords[i]
+            lat2, lng2 = coords[i + 1]
+            hit = get_cached_leg(db, lat1, lng1, lat2, lng2)
+            if hit is None:
+                all_cached = False
+                break
+            drive_m, dist_k, seg_geom = hit
+            cached_legs.append((drive_m, dist_k))
+            cached_geoms.append(
+                seg_geom if len(seg_geom) >= 2 else [[lat1, lng1], [lat2, lng2]]
+            )
+
+        if all_cached and len(cached_legs) == len(coords) - 1:
+            full_cached_geom: list[list[float]] = []
+            for seg in cached_geoms:
+                for pt in seg:
+                    if not full_cached_geom or full_cached_geom[-1] != pt:
+                        full_cached_geom.append(pt)
+            return cached_legs, full_cached_geom, cached_geoms
 
     coord_str = ";".join(f"{lng:.6f},{lat:.6f}" for lat, lng in coords)
     url = (
@@ -91,7 +147,8 @@ async def fetch_osrm_legs_and_geometry(
                         if dist_m >= PROXIMITY_WALK_METERS
                         else 0
                     )
-                    legs.append((drive_m, round(dist_m / 1000.0, 2)))
+                    dist_km_val = round(dist_m / 1000.0, 2)
+                    legs.append((drive_m, dist_km_val))
                     step_pts: list[list[float]] = []
                     for st in leg.get("steps", []):
                         for pt in st.get("geometry", {}).get("coordinates", []):
@@ -104,6 +161,17 @@ async def fetch_osrm_legs_and_geometry(
                             [coords[idx + 1][0], coords[idx + 1][1]],
                         ]
                     per_leg_geoms.append(step_pts)
+                    if db is not None and idx + 1 < len(coords):
+                        save_cached_leg(
+                            db,
+                            coords[idx][0],
+                            coords[idx][1],
+                            coords[idx + 1][0],
+                            coords[idx + 1][1],
+                            drive_m,
+                            dist_km_val,
+                            step_pts,
+                        )
                 raw_geom = route.get("geometry", {}).get("coordinates", [])
                 full_geom = [[pt[1], pt[0]] for pt in raw_geom]
                 if len(legs) == len(coords) - 1:
@@ -116,6 +184,12 @@ async def fetch_osrm_legs_and_geometry(
     for i in range(len(coords) - 1):
         lat1, lng1 = coords[i]
         lat2, lng2 = coords[i + 1]
+        if db is not None:
+            hit = get_cached_leg(db, lat1, lng1, lat2, lng2)
+            if hit is not None:
+                legs_fallback.append((hit[0], hit[1]))
+                per_leg_fallback.append(hit[2])
+                continue
         raw_m = haversine_meters(lat1, lng1, lat2, lng2)
         dist_km = round((raw_m / 1000.0) * 1.35, 2)
         drive_min = (
@@ -123,10 +197,14 @@ async def fetch_osrm_legs_and_geometry(
             if raw_m >= PROXIMITY_WALK_METERS
             else 0
         )
+        seg_pts = [[lat1, lng1], [lat2, lng2]]
         legs_fallback.append((drive_min, dist_km))
-        per_leg_fallback.append([[lat1, lng1], [lat2, lng2]])
+        per_leg_fallback.append(seg_pts)
+        if db is not None:
+            save_cached_leg(db, lat1, lng1, lat2, lng2, drive_min, dist_km, seg_pts)
 
     return legs_fallback, [[lat, lng] for lat, lng in coords], per_leg_fallback
+
 
 
 def recommend_best_postpone_day(
@@ -242,14 +320,14 @@ async def calculate_day_route(
     coords = ([origin_coord] if origin_coord else []) + [
         (p.lat, p.lng) for p in stops_to_route
     ]
-    legs, geometry, per_leg_geoms = await fetch_osrm_legs_and_geometry(coords)
+    legs, geometry, per_leg_geoms = await fetch_osrm_legs_and_geometry(coords, db=db)
 
     detour_delta_min, detour_delta_km = 0, 0.0
     if preview_place_id is not None and len(stops_to_route) > len(base_stops):
         base_coords = ([origin_coord] if origin_coord else []) + [
             (p.lat, p.lng) for p in base_stops
         ]
-        base_legs, _, _ = await fetch_osrm_legs_and_geometry(base_coords)
+        base_legs, _, _ = await fetch_osrm_legs_and_geometry(base_coords, db=db)
         detour_delta_min = max(
             0, sum(m for m, _ in legs) - sum(m for m, _ in base_legs)
         )
