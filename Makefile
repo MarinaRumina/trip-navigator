@@ -1,6 +1,22 @@
-.PHONY: test test-backend test-frontend test-k test-t dev-backend dev-frontend docs docs-backend docs-frontend docs-serve-backend docs-serve
+.PHONY: test test-backend test-frontend test-k test-t start stop restart status dev-backend dev-frontend docs docs-backend docs-frontend docs-serve-backend docs-serve
 
 PYTHON := backend/.venv/bin/pytest
+
+## Запустить бэкенд (:8000) и фронтенд (:5173) в фоновом режиме с проверкой готовности
+start:
+	@bash scripts/dev_servers.sh start
+
+## Остановить все процессы бэкенда (:8000) и фронтенда (:5173) и очистить PID-файлы
+stop:
+	@bash scripts/dev_servers.sh stop
+
+## Перезапустить оба сервера с предварительной проверкой сборки фронтенда
+restart:
+	@bash scripts/dev_servers.sh restart
+
+## Проверить статус серверов бэкенда и фронтенда
+status:
+	@bash scripts/dev_servers.sh status
 
 ## Запустить абсолютно все тесты (Backend + Frontend)
 test: test-backend test-frontend

@@ -6,7 +6,15 @@
  * - Удалять отдельные сообщения или очищать текущую сессию чата (с сохранением `chat_history.md`).
  */
 import React, { useMemo, useState } from "react";
-import { BookmarkPlus, Search, Trash2 } from "lucide-react";
+import {
+  BookmarkPlus,
+  Bot,
+  CheckCircle2,
+  Compass,
+  Search,
+  Trash2,
+  User,
+} from "lucide-react";
 import { savePlaceGuide } from "../api";
 import { ChatMessageItem, ParticipantName, Place } from "../types";
 import { isLocalDev } from "../utils/env";
@@ -67,7 +75,7 @@ export const ChatArchivePanel: React.FC<ChatArchivePanelProps> = ({
     const targetPlace = places.find((p) => p.id === targetPlaceId);
     setSavedNoticeByMsg((prev) => ({
       ...prev,
-      [msg.id]: `✅ Добавлено в «${targetPlace?.name || "заметки"}»`,
+      [msg.id]: `Добавлено в «${targetPlace?.name || "заметки"}»`,
     }));
   };
 
@@ -122,10 +130,18 @@ export const ChatArchivePanel: React.FC<ChatArchivePanelProps> = ({
               className="rounded-xl p-2.5 border border-border bg-surface text-foreground space-y-1.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[11px] text-primary">
-                  {m.role === "assistant"
-                    ? "🧭 Gemini Штурман"
-                    : `👤 ${m.user_name}`}
+                <span className="font-bold text-[11px] text-primary inline-flex items-center gap-1">
+                  {m.role === "assistant" ? (
+                    <>
+                      <Compass className="w-3.5 h-3.5" />
+                      <span>Gemini Штурман</span>
+                    </>
+                  ) : (
+                    <>
+                      <User className="w-3.5 h-3.5" />
+                      <span>{m.user_name}</span>
+                    </>
+                  )}
                   {m.timestamp
                     ? ` • ${m.timestamp.slice(0, 16).replace("T", " ")}`
                     : ""}
@@ -145,8 +161,9 @@ export const ChatArchivePanel: React.FC<ChatArchivePanelProps> = ({
               </div>
 
               {m.role === "assistant" && isLocalDev() && m.model_used && (
-                <div className="text-[10px] text-muted-foreground font-medium">
-                  🤖 Модель: {m.model_used}
+                <div className="text-[10px] text-muted-foreground font-medium flex items-center gap-1">
+                  <Bot className="w-3 h-3 text-primary" />
+                  <span>Модель: {m.model_used}</span>
                 </div>
               )}
 
@@ -179,8 +196,9 @@ export const ChatArchivePanel: React.FC<ChatArchivePanelProps> = ({
                   </button>
 
                   {savedNoticeByMsg[m.id] && (
-                    <span className="text-[11px] text-green-500 font-semibold">
-                      {savedNoticeByMsg[m.id]}
+                    <span className="inline-flex items-center gap-1 text-[11px] text-green-500 font-semibold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{savedNoticeByMsg[m.id]}</span>
                     </span>
                   )}
                 </div>

@@ -5,7 +5,12 @@
  * 3) `PlaceExpensesTab` (💶 Мультивалютные расходы `EUR`, `USD`, `ILS`).
  */
 import React, { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { BookOpen, Star, Wallet, X } from "lucide-react";
+import {
+  GoogleMapsLogoSvg,
+  MapyCzLogoSvg,
+  WazeLogoSvg,
+} from "./NavigatorLogo";
 import {
   createExpense,
   fetchExpenseCategories,
@@ -237,25 +242,28 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
                 href={navLinks.waze}
                 target="_blank"
                 rel="noreferrer"
-                className="text-primary underline font-semibold"
+                className="inline-flex items-center gap-1 text-primary underline font-semibold"
               >
-                Waze
+                <WazeLogoSvg />
+                <span>Waze</span>
               </a>
               <a
                 href={navLinks.googleDriving}
                 target="_blank"
                 rel="noreferrer"
-                className="text-primary underline font-semibold"
+                className="inline-flex items-center gap-1 text-primary underline font-semibold"
               >
-                Google Maps
+                <GoogleMapsLogoSvg />
+                <span>Google Maps</span>
               </a>
               <a
                 href={navLinks.mapyCz}
                 target="_blank"
                 rel="noreferrer"
-                className="text-primary underline font-semibold"
+                className="inline-flex items-center gap-1 text-primary underline font-semibold"
               >
-                Mapy.cz (Тропы)
+                <MapyCzLogoSvg />
+                <span>Mapy.cz (Тропы)</span>
               </a>
             </div>
           </div>
@@ -275,22 +283,23 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
         <div className="flex border-b border-border bg-surface px-4 gap-2 pt-2">
           {(
             [
-              ["guide", t.tabGuide],
-              ["reviews", t.tabReviews],
-              ["expenses", t.tabExpenses],
+              ["guide", t.tabGuide, BookOpen],
+              ["reviews", t.tabReviews, Star],
+              ["expenses", t.tabExpenses, Wallet],
             ] as const
-          ).map(([key, label]) => (
+          ).map(([key, label, IconComponent]) => (
             <button
               key={key}
               type="button"
               onClick={() => setActiveTab(key)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-t-lg border-b-2 ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-t-lg border-b-2 ${
                 activeTab === key
                   ? "border-primary text-primary bg-card"
                   : "border-transparent text-muted-foreground"
               }`}
             >
-              {label}
+              <IconComponent className="w-3.5 h-3.5" />
+              <span>{label}</span>
             </button>
           ))}
         </div>

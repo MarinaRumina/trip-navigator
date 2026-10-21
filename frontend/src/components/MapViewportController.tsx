@@ -1,36 +1,48 @@
 /**
  * Контроллер камеры карты Leaflet (`MapViewportController`).
  * Отвечает за:
- * - Автоматическое масштабирование (`fitBounds`) по всем точкам дня при переключении таба дня (`День 1`..`День 8`).
- * - Плавный наезд камеры (`flyTo`) при выборе карточки места в списке или сегмента маршрута.
- * - Перехват кликов по карте для создания произвольной точки (`previewPin`) или ручной фиксации GPS.
+ * - Автоматическое масштабирование (`fitBounds`) по всем точкам дня ТОЛЬКО при переключении таба дня
+ *   (`activeDay` / `nearMeMode`) или смене поездки (`tripSlug`), без дрожания при переключении чекбоксов.
+ * - Плавный наезд камеры (`flyTo` с зумом `>= 16`) при выборе карточки места в списке или клике по карте.
+ * - Масштабирование (`fitBounds` с `padding: [40, 40]` и `maxZoom: 15`) при выборе участка дороги (`Leg`).
  */
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { useMap, useMapEvents } from "react-leaflet";
 import { Place } from "../types";
 
 export interface MapViewportControllerProps {
+  tripSlug?: string;
   activeDay: number | null;
+  nearMeMode?: boolean;
   dayPlaces: Place[];
+  focusedPlaceId?: number | null;
   focusedCoords: [number, number] | null;
+  previewCoords?: [number, number] | null;
+  selectedLegStopId?: number | null;
   selectedLegCoords: [number, number][] | null;
   onMapClick: (lat: number, lng: number) => void;
 }
 
 /**
- * Управляет положением и масштабом карты при смене дня, фокусе на точке или выборе сегмента дороги.
+ * Управляет положением и масштабом карты при смене дня, фокусе на точке, клике по карте или выборе сегмента дороги.
  *
  * @param props Свойства `MapViewportControllerProps`.
  * @returns `null` (невидимый контроллер внутри `MapContainer`).
  */
 export const MapViewportController: React.FC<MapViewportControllerProps> = ({
+  tripSlug = "slovakia-2026",
   activeDay,
+  nearMeMode = false,
   dayPlaces,
+  focusedPlaceId = null,
   focusedCoords,
+  previewCoords = null,
+  selectedLegStopId = null,
   selectedLegCoords,
   onMapClick,
 }) => {
   const map = useMap();
+  const lastFittedDayKeyRef = useRef<string | null>(null);
 
   useMapEvents({
     click(e) {
@@ -38,35 +50,78 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
     },
   });
 
-  // Авто-зум (fitBounds) по точкам выбранного дня при переключении таба День 1..8
+  const dayKey = `${tripSlug}:${activeDay ?? "all"}:${nearMeMode ? "near" : "day"}`;
+
+  // Авто-зум (fitBounds) срабатывает ТОЛЬКО при смене вкладки дня или первичном появлении точек поездки
   useEffect(() => {
     if (!map || typeof map.fitBounds !== "function") return;
     if (dayPlaces.length === 0) return;
+    if (lastFittedDayKeyRef.current === dayKey) return;
 
+    lastFittedDayKeyRef.current = dayKey;
     const bounds: [number, number][] = dayPlaces.map((p) => [p.lat, p.lng]);
     try {
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
     } catch {
       /* игнорируем в JSDOM-окружении без реального контейнера */
     }
-  }, [map, activeDay, dayPlaces.length]);
+  }, [map, dayKey, dayPlaces]);
 
-  // Плавное наведение (flyTo) на выбранную точку из списка
-  useEffect(() => {
-    if (!map || !focusedCoords || typeof map.flyTo !== "function") return;
-    try {
-      const currentZoom =
-        typeof map.getZoom === "function" ? map.getZoom() : 13;
-      map.flyTo(focusedCoords, Math.max(currentZoom, 13), { duration: 0.75 });
-    } catch {
-      /* игнорируем в JSDOM-окружении */
-    }
-  }, [map, focusedCoords]);
+  const focusedLat = focusedCoords ? focusedCoords[0] : null;
+  const focusedLng = focusedCoords ? focusedCoords[1] : null;
 
-  // Масштабирование по выбранному сегменту переезда (A -> B)
+  // Плавное приближение (flyTo, zoom >= 16) к выбранной точке маршрута (когда не выбран участок дороги)
   useEffect(() => {
     if (
       !map ||
+      focusedPlaceId === null ||
+      selectedLegStopId !== null ||
+      focusedLat === null ||
+      focusedLng === null ||
+      typeof map.flyTo !== "function"
+    ) {
+      return;
+    }
+    try {
+      const currentZoom =
+        typeof map.getZoom === "function" ? map.getZoom() : 13;
+      map.flyTo([focusedLat, focusedLng], Math.max(currentZoom, 16), {
+        duration: 0.65,
+      });
+    } catch {
+      /* игнорируем в JSDOM-окружении */
+    }
+  }, [map, focusedPlaceId, selectedLegStopId, focusedLat, focusedLng]);
+
+  const previewLat = previewCoords ? previewCoords[0] : null;
+  const previewLng = previewCoords ? previewCoords[1] : null;
+
+  // Плавное центрирование и приближение (zoom >= 16) к произвольной точке клика на карте
+  useEffect(() => {
+    if (
+      !map ||
+      previewLat === null ||
+      previewLng === null ||
+      typeof map.flyTo !== "function"
+    ) {
+      return;
+    }
+    try {
+      const currentZoom =
+        typeof map.getZoom === "function" ? map.getZoom() : 13;
+      map.flyTo([previewLat, previewLng], Math.max(currentZoom, 16), {
+        duration: 0.6,
+      });
+    } catch {
+      /* игнорируем в JSDOM-окружении */
+    }
+  }, [map, previewLat, previewLng]);
+
+  // Масштабирование по выбранному участку дороги (A -> B) с padding [40, 40] и maxZoom 15
+  useEffect(() => {
+    if (
+      !map ||
+      selectedLegStopId === null ||
       !selectedLegCoords ||
       selectedLegCoords.length < 2 ||
       typeof map.fitBounds !== "function"
@@ -74,11 +129,12 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
       return;
     }
     try {
-      map.fitBounds(selectedLegCoords, { padding: [48, 48], maxZoom: 13 });
+      map.fitBounds(selectedLegCoords, { padding: [40, 40], maxZoom: 15 });
     } catch {
       /* игнорируем в JSDOM-окружении */
     }
-  }, [map, selectedLegCoords]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, selectedLegStopId]);
 
   return null;
 };

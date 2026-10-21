@@ -5,7 +5,7 @@
  * мультивалютные расходы в EUR и скачивание в форматах Markdown (`.md`) и JSON (`.json`).
  */
 import React, { useEffect, useState } from "react";
-import { Download, FileJson, FileText, X } from "lucide-react";
+import { BarChart3, Download, FileJson, FileText, X } from "lucide-react";
 import { fetchTripStatsReport } from "../api";
 import { TripStatsReport } from "../types";
 
@@ -56,8 +56,9 @@ export const StatsExportModal: React.FC<StatsExportModalProps> = ({
     >
       <div className="w-full max-w-3xl bg-card text-foreground border border-border rounded-2xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">
-          <h3 className="font-bold text-base text-foreground">
-            📊 Итоговый и дневной отчет: {report?.trip_name || tripSlug}
+          <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-primary shrink-0" />
+            <span>Итоговый и дневной отчет: {report?.trip_name || tripSlug}</span>
           </h3>
           <button
             type="button"

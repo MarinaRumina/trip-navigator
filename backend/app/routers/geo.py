@@ -258,7 +258,7 @@ def save_parking_pin(
     if not parking:
         parking = Place(
             slug="active_parking_pin",
-            name=f"🅿️ Парковка: {note}",
+            name=f"Парковка: {note}",
             lat=lat,
             lng=lng,
             day_number=0,
@@ -275,7 +275,7 @@ def save_parking_pin(
         )
         db.add(parking)
     else:
-        parking.name = f"🅿️ Парковка: {note}"
+        parking.name = f"Парковка: {note}"
         parking.lat = lat
         parking.lng = lng
         parking.arrived_at = utc_now()
@@ -304,15 +304,18 @@ async def reverse_geocode_point_endpoint(
         lng (float): Долгота выбранной точки.
 
     Returns:
-        ReverseGeocodeResponse: Найденное название объекта/улицы/деревни или строка с координатами.
+        ReverseGeocodeResponse: Найденное форматированное название объекта/дороги/адреса и его тип.
     """
     _ = trip_slug
     info = await reverse_geocode_nominatim(lat, lng)
-    raw_name = str(info.get("name") or "").strip()
-    if not raw_name or raw_name.startswith("Живописная остановка ("):
-        raw_name = f"Точка на карте ({lat:.3f}, {lng:.3f})"
+    formatted_title = str(info.get("formatted_title") or info.get("name") or "").strip()
+    if not formatted_title or formatted_title.startswith("Живописная остановка ("):
+        formatted_title = f"Точка на карте ({lat:.3f}, {lng:.3f})"
+    place_type_label = str(info.get("place_type_label") or "Локация").strip()
     return ReverseGeocodeResponse(
-        name=raw_name,
+        name=formatted_title,
+        formatted_title=formatted_title,
+        place_type_label=place_type_label,
         lat=lat,
         lng=lng,
         category=str(info.get("category") or ""),

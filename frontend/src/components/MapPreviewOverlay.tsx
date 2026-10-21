@@ -3,14 +3,16 @@
  * Включает:
  * - Плавающую панель поверх карты (`absolute top-3 inset-x-0 mx-auto z-[1000] backdrop-blur-md shadow-lg`),
  *   не сдвигающую верстку шапки, карты или списка точек (CLS = 0).
- * - Диалог подтверждения и ввода названия точки при нажатии «+ Добавить в маршрут»
- *   с кнопкой `✕` (`end-2`) для очистки поля в 1 клик с установкой фокуса.
+ * - Отображение человекопонятного типа места (`placeTypeLabel`, например «Дорога / Трасса», «Достопримечательность / Замок», «Кафе / Ресторан»).
+ * - Диалог подтверждения и ввода названия точки при нажатии «Добавить в маршрут»
+ *   с кнопкой очистки (`X` в `end-2`) в 1 клик с установкой фокуса.
+ * - Защиту от повторных нажатий (`isSubmitting`) со спиннером «Встраиваем точку в маршрут...».
  * - Окно выбора лучшего дня и места вставки («Куда лучше встроить точку?») при вкладке «Все дни».
  * - Поповер выбора навигатора («Waze», «Google Maps», «Mapy.cz») по кнопке «Поехать сюда».
  */
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { Check, Navigation, Plus, X } from "lucide-react";
+import { Check, Loader2, MapPin, Navigation, Plus, X } from "lucide-react";
 import { suggestPlaceInsertions } from "../api";
 import { TranslationDictionary } from "../i18n/translations";
 import { InsertionCandidate } from "../types";
@@ -25,6 +27,7 @@ export interface PreviewPinState {
   lat: number;
   lng: number;
   name: string;
+  placeTypeLabel?: string;
   resolvingName?: boolean;
 }
 
@@ -62,12 +65,14 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
 }) => {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const submittedCoordKeyRef = useRef<string | null>(null);
 
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [draftName, setDraftName] = useState(previewPin.name);
   const [isDriveMenuOpen, setIsDriveMenuOpen] = useState(false);
   const [candidates, setCandidates] = useState<InsertionCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Защита от проваливания кликов сквозь плавающий оверлей на карту Leaflet
   useEffect(() => {
@@ -83,14 +88,18 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
   useEffect(() => {
     setIsAddDialogOpen(false);
     setIsDriveMenuOpen(false);
+    setIsSubmitting(false);
+    submittedCoordKeyRef.current = null;
   }, [previewPin.lat, previewPin.lng]);
 
   const fallbackCoordName = `Точка на карте (${previewPin.lat.toFixed(
     3
   )}, ${previewPin.lng.toFixed(3)})`;
+  const coordKey = `${previewPin.lat.toFixed(5)}:${previewPin.lng.toFixed(5)}`;
 
   const handleOpenAddDialog = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isSubmitting) return;
     setIsDriveMenuOpen(false);
     setDraftName(previewPin.name || fallbackCoordName);
     setIsAddDialogOpen(true);
@@ -132,15 +141,22 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
   const handleSubmitSingleDay = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
-    await onConfirmAddPlace(
-      finalName,
-      previewPin.lat,
-      previewPin.lng,
-      false,
-      activeDay ?? 1
-    );
-    onClosePin();
+    if (isSubmitting || submittedCoordKeyRef.current === coordKey) return;
+    setIsSubmitting(true);
+    submittedCoordKeyRef.current = coordKey;
+    try {
+      const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
+      await onConfirmAddPlace(
+        finalName,
+        previewPin.lat,
+        previewPin.lng,
+        false,
+        activeDay ?? 1
+      );
+      onClosePin();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleSelectCandidate = async (
@@ -148,16 +164,23 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
     cand: InsertionCandidate
   ) => {
     e.stopPropagation();
-    const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
-    await onConfirmAddPlace(
-      finalName,
-      previewPin.lat,
-      previewPin.lng,
-      false,
-      cand.day_number,
-      cand.sort_order
-    );
-    onClosePin();
+    if (isSubmitting || submittedCoordKeyRef.current === coordKey) return;
+    setIsSubmitting(true);
+    submittedCoordKeyRef.current = coordKey;
+    try {
+      const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
+      await onConfirmAddPlace(
+        finalName,
+        previewPin.lat,
+        previewPin.lng,
+        false,
+        cand.day_number,
+        cand.sort_order
+      );
+      onClosePin();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDriveWithNavigator = async (
@@ -165,16 +188,23 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
     navUrl: string
   ) => {
     e.stopPropagation();
-    window.open(navUrl, "_blank", "noopener,noreferrer");
-    const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
-    await onConfirmAddPlace(
-      finalName,
-      previewPin.lat,
-      previewPin.lng,
-      true,
-      activeDay ?? 1
-    );
-    onClosePin();
+    if (isSubmitting || submittedCoordKeyRef.current === coordKey) return;
+    setIsSubmitting(true);
+    submittedCoordKeyRef.current = coordKey;
+    try {
+      window.open(navUrl, "_blank", "noopener,noreferrer");
+      const finalName = draftName.trim() || previewPin.name || fallbackCoordName;
+      await onConfirmAddPlace(
+        finalName,
+        previewPin.lat,
+        previewPin.lng,
+        true,
+        activeDay ?? 1
+      );
+      onClosePin();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const navLinks = buildNavigationLinks(previewPin.lat, previewPin.lng);
@@ -190,9 +220,15 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
     >
       {/* Основная строка плавающего оверлея выбранной точки */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
+          {previewPin.placeTypeLabel && (
+            <span className="bg-surface text-primary border border-border rounded px-1.5 py-0.5 text-[10px] font-semibold shrink-0">
+              {previewPin.placeTypeLabel}
+            </span>
+          )}
           <span className="font-bold text-foreground truncate">
-            📍 {previewPin.name}
+            {previewPin.name}
           </span>
           <span className="text-muted-foreground shrink-0">
             ({previewPin.lat}, {previewPin.lng})
@@ -202,8 +238,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 relative">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={handleOpenAddDialog}
-            className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded-lg px-2.5 py-1 font-semibold"
+            className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded-lg px-2.5 py-1 font-semibold disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{t.addUnplannedStop}</span>
@@ -212,12 +249,13 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
           <div className="relative">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={(e) => {
                 e.stopPropagation();
                 setIsAddDialogOpen(false);
                 setIsDriveMenuOpen((v) => !v);
               }}
-              className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold"
+              className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold disabled:opacity-50"
             >
               <Navigation className="w-3.5 h-3.5" />
               <span>{t.driveHereNow}</span>
@@ -232,8 +270,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={isSubmitting}
                   onClick={(e) => handleDriveWithNavigator(e, navLinks.waze)}
-                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start disabled:opacity-50"
                 >
                   <WazeLogoSvg className="w-4 h-4" />
                   <span>Waze</span>
@@ -241,10 +280,11 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={isSubmitting}
                   onClick={(e) =>
                     handleDriveWithNavigator(e, navLinks.googleDriving)
                   }
-                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start disabled:opacity-50"
                 >
                   <GoogleMapsLogoSvg className="w-4 h-4" />
                   <span>Google Maps</span>
@@ -252,8 +292,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={isSubmitting}
                   onClick={(e) => handleDriveWithNavigator(e, navLinks.mapyCz)}
-                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start disabled:opacity-50"
                 >
                   <MapyCzLogoSvg className="w-4 h-4" />
                   <span>Mapy.cz</span>
@@ -270,9 +311,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
               e.preventDefault();
               onClosePin();
             }}
-            className="bg-surface hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1 font-bold"
+            className="bg-surface hover:bg-muted text-foreground border border-border rounded-lg p-1 font-bold"
           >
-            ✕
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -294,6 +335,7 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
               ref={nameInputRef}
               id="add-place-name-input"
               type="text"
+              disabled={isSubmitting}
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
               onKeyDown={(e) => {
@@ -313,9 +355,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
               onClick={handleClearDraftName}
               aria-label="Очистить поле названия"
               title="Очистить поле в 1 клик"
-              className="absolute end-2 text-muted-foreground hover:text-foreground font-bold px-1"
+              className="absolute end-2 text-muted-foreground hover:text-foreground font-bold p-0.5"
             >
-              ✕
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -323,17 +365,28 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setIsAddDialogOpen(false)}
-                className="bg-surface hover:bg-muted text-muted-foreground border border-border rounded-lg px-2.5 py-1 font-medium"
+                className="bg-surface hover:bg-muted text-muted-foreground border border-border rounded-lg px-2.5 py-1 font-medium disabled:opacity-50"
               >
                 Отмена
               </button>
               <button
                 type="submit"
-                className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-3 py-1 font-semibold"
+                disabled={isSubmitting}
+                className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-3 py-1 font-semibold disabled:opacity-60"
               >
-                <Check className="w-3.5 h-3.5" />
-                <span>Подтвердить и встроить в День {activeDay}</span>
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Встраиваем точку в маршрут...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Подтвердить и встроить в День {activeDay}</span>
+                  </>
+                )}
               </button>
             </div>
           ) : (
@@ -342,8 +395,9 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
                 Куда лучше встроить точку «{draftName.trim() || previewPin.name}»?
               </div>
               {loadingCandidates ? (
-                <div className="text-muted-foreground py-1">
-                  Вычисляем оптимальные точки гео-вставки...
+                <div className="text-muted-foreground py-1 flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                  <span>Вычисляем оптимальные точки гео-вставки...</span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-1.5">
@@ -357,11 +411,21 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
                       </span>
                       <button
                         type="button"
+                        disabled={isSubmitting}
                         onClick={(e) => handleSelectCandidate(e, cand)}
-                        className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold shrink-0"
+                        className="flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold shrink-0 disabled:opacity-60"
                       >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Выбрать</span>
+                        {isSubmitting ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Встраиваем...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Выбрать</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   ))}

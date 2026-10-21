@@ -40,12 +40,12 @@ export interface PlaceAiResult {
  */
 export function formatAiProgressStage(elapsedSec: number): string {
   if (elapsedSec < 2) {
-    return `🔍 Определяем локацию... (${elapsedSec} с)`;
+    return `Определяем локацию... (${elapsedSec} с)`;
   }
   if (elapsedSec < 5) {
-    return `🌐 Собираем легенды и факты в Gemini... (${elapsedSec} с)`;
+    return `Собираем легенды и факты в Gemini... (${elapsedSec} с)`;
   }
-  return `✍️ Оформляем рассказ... (${elapsedSec} сек)`;
+  return `Оформляем рассказ... (${elapsedSec} сек)`;
 }
 
 /**

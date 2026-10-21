@@ -207,18 +207,18 @@ export function testHeaderBarAndParkingScenario(): void {
       onToggleTheme={vi.fn()}
       locale="ru"
       onChangeLocale={onChangeLocale}
-      activeAiTaskLabel="⏳ ИИ готовит ответ: «Бойницкий замок» (4 с)..."
+      activeAiTaskLabel="ИИ готовит ответ: «Бойницкий замок» (4 с)..."
       t={TRANSLATIONS.ru}
     />
   );
 
   expect(screen.getByText("125.50 €")).toBeInTheDocument();
   expect(
-    screen.getByText(/⏳ ИИ готовит ответ: «Бойницкий замок»/)
+    screen.getByText(/ИИ готовит ответ: «Бойницкий замок»/)
   ).toBeInTheDocument();
-  expect(formatAiProgressStage(1)).toContain("🔍 Определяем локацию");
-  expect(formatAiProgressStage(3)).toContain("🌐 Собираем легенды и факты");
-  expect(formatAiProgressStage(7)).toContain("✍️ Оформляем рассказ");
+  expect(formatAiProgressStage(1)).toContain("Определяем локацию");
+  expect(formatAiProgressStage(3)).toContain("Собираем легенды и факты");
+  expect(formatAiProgressStage(7)).toContain("Оформляем рассказ");
   expect(screen.getByText(TRANSLATIONS.ru.walkToCar)).toBeInTheDocument();
 
   fireEvent.click(screen.getByText(TRANSLATIONS.ru.saveParking));
@@ -365,8 +365,8 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(screen.getByText(/Не успеваем до закрытия/)).toBeInTheDocument();
   expect(screen.getByText(/\+25 мин крюк/)).toBeInTheDocument();
 
-  // Проверяем бейджик взаимоисключающих альтернатив 🔀 Альтернатива 1.9
-  const altButtons = screen.getAllByText(/🔀 Альтернатива 1\.9/);
+  // Проверяем бейджик взаимоисключающих альтернатив Альтернатива 1.9
+  const altButtons = screen.getAllByText(/Альтернатива 1\.9/);
   expect(altButtons.length).toBe(2);
   fireEvent.click(altButtons[0]);
   expect(onSwitchAlternative).toHaveBeenCalledWith(altPlaceA, [altPlaceB]);
@@ -407,7 +407,7 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(onDeletePlace).toHaveBeenCalledWith(altPlaceB);
 
   // Клик по плашке переезда выбирает сегмент дороги A -> B
-  fireEvent.click(screen.getByText(/🚗 \+45 мин/));
+  fireEvent.click(screen.getByText(/\+45 мин \(38\.5 км\)/));
   expect(onSelectLeg).toHaveBeenCalledWith(2);
 
   fireEvent.click(screen.getByText(/Всё равно едем/));
@@ -444,7 +444,7 @@ export async function testPlaceCardModalTabsScenario(): Promise<void> {
   fireEvent.click(screen.getByText(TRANSLATIONS.ru.generateGeminiGuide));
   await waitFor(() => {
     expect(
-      screen.getByText(/🤖 Ответ от модели \(Local Dev\): groq: qwen\/qwen3\.8-27b/)
+      screen.getByText(/Ответ от модели \(Local Dev\): groq: qwen\/qwen3\.8-27b/)
     ).toBeInTheDocument();
   });
 
@@ -491,8 +491,17 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
             placeId: 1,
           },
         ]}
+        actionToasts={[
+          {
+            id: "act-1",
+            message: "Точка «Бойницкий замок» включена в маршрут",
+            createdAtMs: Date.now(),
+            persistent: false,
+          },
+        ]}
         onOpenToastTarget={onOpenToastTarget}
         onDismissToast={vi.fn()}
+        onDismissActionToast={vi.fn()}
       />
     </>
   );
@@ -502,9 +511,12 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
   });
 
   expect(
-    screen.getByText(/✅ Гид для «Бойницкий замок» готов!/)
+    screen.getByText(/Гид для «Бойницкий замок» готов!/)
   ).toBeInTheDocument();
-  fireEvent.click(screen.getByText("Открыть и прочитать"));
+  expect(
+    screen.getByText(/Точка «Бойницкий замок» включена в маршрут/)
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Открыть гид"));
   expect(onOpenToastTarget).toHaveBeenCalled();
 
   const input = screen.getByPlaceholderText(
@@ -516,7 +528,7 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
   await waitFor(() => {
     expect(screen.getByText(/Советую заехать в Чичманы!/)).toBeInTheDocument();
     expect(
-      screen.getByText(/🤖 Модель: groq: qwen\/qwen3\.8-27b/)
+      screen.getByText(/Модель: groq: qwen\/qwen3\.8-27b/)
     ).toBeInTheDocument();
   });
 
@@ -525,7 +537,7 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
   fireEvent.click(screen.getByText(/Сохранить ответ в заметки места/));
   await waitFor(() => {
     expect(
-      screen.getByText(/✅ Добавлено в «Бойницкий замок»/)
+      screen.getByText(/Добавлено в «Бойницкий замок»/)
     ).toBeInTheDocument();
   });
 }
@@ -545,7 +557,8 @@ export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promis
         previewPin={{
           lat: 48.95,
           lng: 19.1,
-          name: "Улица Горная, Липтов",
+          name: "Дорога / Трасса № 1753 (в районе Липтов)",
+          placeTypeLabel: "Дорога / Трасса",
         }}
         activeDay={null}
         nearMeMode={false}
@@ -559,6 +572,7 @@ export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promis
   // MarkdownRenderer рендерит заголовок и жирный текст без сырых звездочек и решеток
   expect(screen.getByText("Главная легенда")).toBeInTheDocument();
   expect(screen.getByText("Колодец любви")).toBeInTheDocument();
+  expect(screen.getByText("Дорога / Трасса")).toBeInTheDocument();
 
   // Открываем поповер выбора навигатора по кнопке «Поехать сюда»
   fireEvent.click(screen.getByText("Поехать сюда"));
@@ -567,7 +581,7 @@ export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promis
   // Открываем диалог подтверждения названия по кнопке «Добавить в маршрут»
   fireEvent.click(screen.getByText("Добавить в маршрут"));
   const nameInput = screen.getByLabelText("Название точки в маршруте:") as HTMLInputElement;
-  expect(nameInput.value).toBe("Улица Горная, Липтов");
+  expect(nameInput.value).toBe("Дорога / Трасса № 1753 (в районе Липтов)");
 
   // Кнопка ✕ внутри поля ввода очищает старое имя в 1 клик
   fireEvent.click(screen.getByLabelText("Очистить поле названия"));

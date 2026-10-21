@@ -8,10 +8,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BedDouble,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink as ExternalLinkIcon,
   Eye,
   RotateCcw,
+  Search,
   Sparkles,
   Sunset,
 } from "lucide-react";
@@ -241,8 +244,9 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
 
       {previewPlaceId && routeResult && (
         <div className="bg-surface border border-border rounded-xl p-2.5 flex items-center justify-between text-xs">
-          <div>
-            <span className="font-bold text-primary">🔍 Симуляция What-If:</span>{" "}
+          <div className="flex items-center gap-1.5">
+            <Search className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span className="font-bold text-primary">Симуляция What-If:</span>{" "}
             <span className="text-foreground font-semibold">
               +{routeResult.detour_delta_min} мин крюк (+
               {routeResult.detour_delta_km} км)
@@ -260,9 +264,12 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
 
       {hotelLinks && hotelLinks.day_number === activeDay && (
         <div className="bg-surface border border-border rounded-xl p-2.5 text-xs flex flex-col gap-1.5">
-          <div className="font-semibold text-foreground">
-            🛏️ Ночлег у «{hotelLinks.anchor_place_name}» (4 взр.,{" "}
-            {hotelLinks.checkin}):
+          <div className="font-semibold text-foreground flex items-center gap-1.5">
+            <BedDouble className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>
+              Ночлег у «{hotelLinks.anchor_place_name}» (4 взр.,{" "}
+              {hotelLinks.checkin}):
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -344,8 +351,9 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
 
       {extraCandidates.length > 0 && (
         <div className="border-t border-border pt-2">
-          <div className="text-xs font-semibold text-muted-foreground mb-1.5">
-            ✨ Опции, колыбы и развлечения ({t.tryInRoute}):
+          <div className="text-xs font-semibold text-muted-foreground mb-1.5 flex items-center gap-1">
+            <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>Опции, колыбы и развлечения ({t.tryInRoute}):</span>
           </div>
           <div className="flex flex-col gap-1.5">
             {extraCandidates.slice(0, 8).map((cand) => (
@@ -398,7 +406,11 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             <Eye className="w-3.5 h-3.5" />
             {t.showSkipped} ({skippedPlaces.length})
           </span>
-          <span>{showSkipped ? "▲" : "▼"}</span>
+          {showSkipped ? (
+            <ChevronUp className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" />
+          )}
         </button>
 
         {showSkipped &&

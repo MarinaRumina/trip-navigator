@@ -12,11 +12,19 @@
 import json
 import time
 from typing import Any
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
 from sqlalchemy.orm import Session
 
 from app.config import get_trip_dir
-from app.database import get_db, log_audit
+from app.database import create_session_for_trip, get_db, log_audit
 from app.models import Place, utc_now
 from app.schemas import (
     ExternalLinkSchema,
@@ -118,20 +126,55 @@ def list_places(
     return [serialize_place(p) for p in places]
 
 
+async def _generate_place_guide_background(trip_slug: str, place_id: int) -> None:
+    """Асинхронно генерирует `.md` гид через ИИ в фоновой задаче `BackgroundTasks` после создания точки.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        place_id (int): ID созданной точки маршрута.
+    """
+    trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
+    places_dir = trip_dir / "places"
+    with create_session_for_trip(trip_slug) as bg_db:
+        place = bg_db.query(Place).filter(Place.id == place_id).first()
+        if not place:
+            return
+        sys_ctx = load_trip_context(trip_dir)
+        guide_prompt, _verified_addr = await build_place_guide_prompt(
+            db=bg_db,
+            place=place,
+            existing_md_text="",
+            mode="generate",
+        )
+        ai_res = await ask_ai_navigator_with_meta(
+            prompt=guide_prompt,
+            system_context=sys_ctx,
+            use_google_search=True,
+        )
+        if not ai_res.is_error and not ai_res.text.strip().startswith(ERROR_PREFIX):
+            md_path = places_dir / f"{place.slug}.md"
+            md_path.write_text(
+                f"# {place.name}\n\n{ai_res.text}\n", encoding="utf-8"
+            )
+
+
 @router.post("", response_model=PlaceResponse)
 async def create_place(
     trip_slug: str,
     payload: PlaceCreateRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> PlaceResponse:
-    """Создает новую точку маршрута и соответствующий Markdown-файл `places/{slug}.md`.
+    """Мгновенно (< 100 мс) создает новую точку маршрута в SQLite и базовый файл `places/{slug}.md`.
 
-    Если `payload.generate_ai_guide == True` (например, при добавлении точки кликом по карте),
-    автоматически запрашивает живой гид у Gemini и записывает его в `.md` файл.
+    Никогда не блокирует HTTP-ответ синхронным ожиданием Gemini API:
+    сразу возвращает созданную точку на фронтенд, а при `payload.generate_ai_guide == True`
+    ставит генерацию `.md` гида в асинхронную фоновую очередь `BackgroundTasks`.
 
     Args:
         trip_slug (str): Идентификатор поездки.
         payload (PlaceCreateRequest): Данные новой точки.
+        background_tasks (BackgroundTasks): Фоновый менеджер задач FastAPI.
         db (Session): Сессия БД поездки.
 
     Returns:
@@ -206,31 +249,15 @@ async def create_place(
     db.commit()
     db.refresh(place)
 
-
     md_path = places_dir / f"{slug}.md"
-    model_used: str | None = None
+    if not md_path.exists():
+        md_path.write_text(
+            f"# {payload.name}\n\nКоординаты: {payload.lat:.5f}, {payload.lng:.5f}\n",
+            encoding="utf-8",
+        )
+
     if payload.generate_ai_guide:
-        sys_ctx = load_trip_context(trip_dir)
-        guide_prompt, _verified_addr = await build_place_guide_prompt(
-            db=db,
-            place=place,
-            existing_md_text="",
-            mode="generate",
-        )
-        ai_res = await ask_ai_navigator_with_meta(
-            prompt=guide_prompt,
-            system_context=sys_ctx,
-            use_google_search=True,
-        )
-        if not ai_res.is_error and not ai_res.text.strip().startswith(ERROR_PREFIX):
-            md_path.write_text(
-                f"# {payload.name}\n\n{ai_res.text}\n", encoding="utf-8"
-            )
-            model_used = ai_res.model_used
-        elif not md_path.exists():
-            md_path.write_text(f"# {payload.name}\n\n", encoding="utf-8")
-    elif not md_path.exists():
-        md_path.write_text(f"# {payload.name}\n\n", encoding="utf-8")
+        background_tasks.add_task(_generate_place_guide_background, trip_slug, place.id)
 
     log_audit(
         db,
@@ -238,9 +265,7 @@ async def create_place(
         "place_create",
         f"Добавлена точка «{place.name}» (День {place.day_number or 0})",
     )
-    resp = serialize_place(place)
-    resp.model_used = model_used
-    return resp
+    return serialize_place(place)
 
 
 @router.patch("/{place_id}", response_model=PlaceResponse)

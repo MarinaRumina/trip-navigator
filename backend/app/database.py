@@ -120,10 +120,11 @@ def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
                 "Точка на карте (48.584, 17.878)",
                 "Точка на карте (48.394, 17.759)",
                 "macafe",
+                "1753",
             }
             garbage_places = (
                 session.query(Place)
-                .filter(Place.is_unplanned.is_(True), Place.name.in_(garbage_names))
+                .filter(Place.name.in_(garbage_names))
                 .all()
             )
             if garbage_places:

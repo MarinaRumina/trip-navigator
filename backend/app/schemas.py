@@ -310,6 +310,8 @@ class ReverseGeocodeResponse(BaseModel):
     """Ответ быстрого обратного геокодирования координат клика на карте через Nominatim."""
 
     name: str
+    formatted_title: str = ""
+    place_type_label: str = ""
     lat: float
     lng: float
     category: str = ""

@@ -420,7 +420,15 @@ export async function reverseGeocodePoint(
   tripSlug: string,
   lat: number,
   lng: number
-): Promise<{ name: string; lat: number; lng: number }> {
+): Promise<{
+  name: string;
+  formatted_title?: string;
+  place_type_label?: string;
+  lat: number;
+  lng: number;
+  category?: string;
+  type?: string;
+}> {
   return requestJson(
     `/api/trips/${tripSlug}/reverse-geocode?lat=${lat}&lng=${lng}`
   );

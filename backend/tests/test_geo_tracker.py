@@ -154,3 +154,58 @@ async def test_stay_cluster_unplanned_stop_deduplication_and_fuel_filter(
             db, "Марина", 48.5001, 19.1001, ping_time=t_fuel + timedelta(minutes=5)
         )
         assert res_fuel["unconfirmed_stop_id"] is None
+
+
+def test_format_nominatim_place_description_roads_pois_and_addresses():
+    """Проверяет форматирование ответа Nominatim для дорог (напр. 1753), замков, костелов, кафе и полных адресов."""
+    road_res = geo_tracker.format_nominatim_place_description(
+        {
+            "category": "highway",
+            "type": "tertiary",
+            "name": "1753",
+            "address": {"road": "1753", "village": "Cimenná"},
+        },
+        48.72,
+        18.23,
+    )
+    assert road_res["formatted_title"] == "Дорога / Трасса № 1753 (в районе Cimenná)"
+    assert road_res["place_type_label"] == "Дорога / Трасса"
+
+    castle_res = geo_tracker.format_nominatim_place_description(
+        {
+            "category": "historic",
+            "type": "castle",
+            "name": "Бецков (Beckov)",
+            "address": {"village": "Beckov"},
+        },
+        48.79,
+        17.89,
+    )
+    assert castle_res["formatted_title"].startswith("Достопримечательность / Замок: Бецков")
+    assert castle_res["place_type_label"] == "Достопримечательность / Замок"
+
+    cafe_res = geo_tracker.format_nominatim_place_description(
+        {
+            "category": "amenity",
+            "type": "restaurant",
+            "name": "Koliba pod Hradom",
+            "address": {"town": "Бойнице"},
+        },
+        48.78,
+        18.58,
+    )
+    assert cafe_res["formatted_title"] == "Кафе / Ресторан: Koliba pod Hradom (Бойнице)"
+    assert cafe_res["place_type_label"] == "Кафе / Ресторан"
+
+    addr_res = geo_tracker.format_nominatim_place_description(
+        {
+            "category": "building",
+            "type": "yes",
+            "name": "12",
+            "address": {"road": "ул. Главная", "house_number": "12", "town": "Бойнице"},
+        },
+        48.78,
+        18.58,
+    )
+    assert addr_res["formatted_title"] == "Адрес: ул. Главная 12, Бойнице"
+    assert addr_res["place_type_label"] == "Адрес"

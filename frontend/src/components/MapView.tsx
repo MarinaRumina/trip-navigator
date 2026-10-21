@@ -1,11 +1,11 @@
 /**
  * Интерактивная карта маршрута `MapView` на базе `react-leaflet` + OpenStreetMap.
  * Поддерживает:
- * - Авто-зум (`fitBounds`) при переключении дня (`День 1`..`День 8`) через `MapViewportController`.
- * - Двустороннюю подсветку пинов и карточек списка (`focusedPlaceId`) и плавный наезд (`flyTo`).
- * - Отрисовку и интерактивный выбор отдельных сегментов маршрута (`A -> B`) с подсветкой обеих точек.
- * - Обратный геокодинг координат клика через Nominatim (`/reverse`) без залипания текста поиска.
- * - Плавающий Zero-CLS оверлей (`MapPreviewOverlay`) и бейдж на карте с кнопкой `✕`.
+ * - Авто-зум (`fitBounds`) ТОЛЬКО при переключении вкладки дня (`День 1`..`День 8`) через `MapViewportController`.
+ * - Двустороннюю подсветку пинов и карточек списка (`focusedPlaceId`) и плавный наезд (`flyTo`, zoom >= 16).
+ * - Отрисовку и интерактивный выбор отдельных сегментов маршрута (`A -> B`) с подсветкой обеих точек без синей рамки фокуса.
+ * - Обратный геокодинг координат клика через Nominatim (`/reverse`) с категорией объекта без залипания текста поиска.
+ * - Снятие выделения с маршрута при клике в произвольную точку карты и плавное приближение к месту клика.
  */
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -16,7 +16,7 @@ import {
   TileLayer,
   Tooltip,
 } from "react-leaflet";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Car, MapPin, X } from "lucide-react";
 import { reverseGeocodePoint } from "../api";
 import { TranslationDictionary } from "../i18n/translations";
 import {
@@ -51,6 +51,7 @@ export interface MapViewProps {
   selectedLegStopId?: number | null;
   onFocusPlace?: (place: Place) => void;
   onSelectLeg?: (stopPlaceId: number | null) => void;
+  onClearSelection?: () => void;
   consensus: ConsensusLocation | null;
   onManualFixGps: (lat: number, lng: number) => Promise<void>;
   onAddUnplannedPlace: (
@@ -84,6 +85,7 @@ export const MapView: React.FC<MapViewProps> = ({
   selectedLegStopId = null,
   onFocusPlace,
   onSelectLeg,
+  onClearSelection,
   consensus,
   onManualFixGps,
   onAddUnplannedPlace,
@@ -134,6 +136,11 @@ export const MapView: React.FC<MapViewProps> = ({
       setFixingGpsMode(false);
       return;
     }
+
+    // Немедленно снимаем выделение со старой точки маршрута и участка дороги
+    onClearSelection?.();
+    onSelectLeg?.(null);
+
     const roundedLat = Number(lat.toFixed(5));
     const roundedLng = Number(lng.toFixed(5));
     const fallbackName = `Точка на карте (${lat.toFixed(3)}, ${lng.toFixed(
@@ -145,22 +152,28 @@ export const MapView: React.FC<MapViewProps> = ({
       lat: roundedLat,
       lng: roundedLng,
       name: fallbackName,
+      placeTypeLabel: "Определяем место...",
       resolvingName: true,
     });
 
     try {
       const geo = await reverseGeocodePoint(tripSlug, roundedLat, roundedLng);
-      if (geo && geo.name) {
-        setPreviewPin((prev) =>
-          prev && prev.lat === roundedLat && prev.lng === roundedLng
-            ? { ...prev, name: geo.name, resolvingName: false }
-            : prev
-        );
-      }
+      const resolvedTitle = geo?.formatted_title || geo?.name || fallbackName;
+      const resolvedType = geo?.place_type_label || "Локация";
+      setPreviewPin((prev) =>
+        prev && prev.lat === roundedLat && prev.lng === roundedLng
+          ? {
+              ...prev,
+              name: resolvedTitle,
+              placeTypeLabel: resolvedType,
+              resolvingName: false,
+            }
+          : prev
+      );
     } catch {
       setPreviewPin((prev) =>
         prev && prev.lat === roundedLat && prev.lng === roundedLng
-          ? { ...prev, resolvingName: false }
+          ? { ...prev, placeTypeLabel: "Координаты", resolvingName: false }
           : prev
       );
     }
@@ -173,14 +186,17 @@ export const MapView: React.FC<MapViewProps> = ({
       p.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
     );
     if (matched) {
+      setPreviewPin(null);
       onFocusPlace?.(matched);
       onOpenPlaceModal(matched);
       return;
     }
+    onClearSelection?.();
     setPreviewPin({
       lat: consensus?.lat || 48.95,
       lng: consensus?.lng || 19.55,
       name: searchQuery.trim(),
+      placeTypeLabel: "Поиск",
     });
   };
 
@@ -287,11 +303,18 @@ export const MapView: React.FC<MapViewProps> = ({
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <MapViewportController
+            tripSlug={tripSlug}
             activeDay={activeDay}
+            nearMeMode={nearMeMode}
             dayPlaces={dayBoundsPlaces}
+            focusedPlaceId={focusedPlaceId}
             focusedCoords={
               focusedPlace ? [focusedPlace.lat, focusedPlace.lng] : null
             }
+            previewCoords={
+              previewPin ? [previewPin.lat, previewPin.lng] : null
+            }
+            selectedLegStopId={selectedLegStopId}
             selectedLegCoords={selectedLegStop?.leg_coords || null}
             onMapClick={handleMapClick}
           />
@@ -304,8 +327,10 @@ export const MapView: React.FC<MapViewProps> = ({
                     key={`leg-${stop.place_id}`}
                     positions={stop.leg_coords!}
                     eventHandlers={{
-                      click: () =>
-                        onSelectLeg?.(isSelected ? null : stop.place_id),
+                      click: () => {
+                        setPreviewPin(null);
+                        onSelectLeg?.(isSelected ? null : stop.place_id);
+                      },
                     }}
                     pathOptions={{
                       color: isSelected ? "#f59e0b" : "#2563eb",
@@ -314,8 +339,13 @@ export const MapView: React.FC<MapViewProps> = ({
                     }}
                   >
                     <Tooltip sticky>
-                      🚗 +{stop.drive_from_prev_min} мин (
-                      {stop.distance_from_prev_km} км) → {stop.name}
+                      <span className="inline-flex items-center gap-1">
+                        <Car className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <span>
+                          +{stop.drive_from_prev_min} мин (
+                          {stop.distance_from_prev_km} км) — {stop.name}
+                        </span>
+                      </span>
                     </Tooltip>
                   </Polyline>
                 );
@@ -350,7 +380,8 @@ export const MapView: React.FC<MapViewProps> = ({
             >
               <Tooltip direction="top" permanent interactive>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
-                  <span>📍 {previewPin.name}</span>
+                  <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <span>{previewPin.name}</span>
                   <button
                     type="button"
                     aria-label="Убрать выбранную точку с карты"
@@ -359,15 +390,18 @@ export const MapView: React.FC<MapViewProps> = ({
                       e.preventDefault();
                       setPreviewPin(null);
                     }}
-                    className="ms-1 inline-flex items-center justify-center rounded px-1 hover:bg-muted text-muted-foreground hover:text-red-500 font-bold"
+                    className="ms-1 inline-flex items-center justify-center rounded p-0.5 hover:bg-muted text-muted-foreground hover:text-red-500 font-bold"
                   >
-                    ✕
+                    <X className="w-3 h-3" />
                   </button>
                 </span>
               </Tooltip>
               <Popup>
                 <div className="space-y-1.5 text-xs">
-                  <div className="font-bold">📍 {previewPin.name}</div>
+                  <div className="font-bold flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span>{previewPin.name}</span>
+                  </div>
                   <div className="text-muted-foreground">
                     {previewPin.lat}, {previewPin.lng}
                   </div>
@@ -377,9 +411,10 @@ export const MapView: React.FC<MapViewProps> = ({
                       e.stopPropagation();
                       setPreviewPin(null);
                     }}
-                    className="underline text-red-500 font-semibold"
+                    className="inline-flex items-center gap-1 underline text-red-500 font-semibold"
                   >
-                    ✕ Убрать маркер
+                    <X className="w-3 h-3" />
+                    <span>Убрать маркер</span>
                   </button>
                 </div>
               </Popup>
@@ -397,7 +432,10 @@ export const MapView: React.FC<MapViewProps> = ({
               }}
             >
               <Tooltip direction="top" permanent>
-                🚗 Группа ({consensus.user_name})
+                <span className="inline-flex items-center gap-1">
+                  <Car className="w-3.5 h-3.5 text-green-600 shrink-0" />
+                  <span>Группа ({consensus.user_name})</span>
+                </span>
               </Tooltip>
             </CircleMarker>
           )}
@@ -413,7 +451,10 @@ export const MapView: React.FC<MapViewProps> = ({
                 center={[pl.lat, pl.lng]}
                 radius={isHighlighted ? 12 : 8}
                 eventHandlers={{
-                  click: () => onFocusPlace?.(pl),
+                  click: () => {
+                    setPreviewPin(null);
+                    onFocusPlace?.(pl);
+                  },
                 }}
                 pathOptions={{
                   color: isHighlighted ? "#f59e0b" : baseColor,

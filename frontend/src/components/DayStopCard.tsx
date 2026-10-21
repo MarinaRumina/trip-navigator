@@ -1,11 +1,24 @@
 /**
- * Карточка отдельной остановки в расписании дня (`DayStopCard`).
- * Сверстана строго в 3 этажа (Ряд 1: ручка `⠿` + чекбокс + название в 1 строку + `✏️` + `🗑️`;
- * Ряд 2: кнопка `[Гид / Детали]` + навигаторы `[Waze]`, `[Maps]`, `[Mapy]` с SVG-логотипами + `[🔀 Альтернатива]`;
- * Ряд 3: тайминг `ETA — ETD` + `[-15] (X мин осмотр) [+15]` + плашка `🚗 +X мин (Y км)`).
+ * Карточка одной точки маршрута `DayStopCard` в дневном таймлайне `DayTimelineSheet`.
+ * Реализует:
+ * - Строго трехстрочную верстку карточки:
+ *   - Ряд 1: Ручка перетаскивания (GripVertical) + Чекбокс `[x]` + Название точки в одну строку (`truncate`) + иконка переименования + иконка удаления.
+ *   - Ряд 2: Кнопка `[Гид / Детали]` + кнопки навигаторов `[Waze]`, `[Maps]`, `[Mapy]` с SVG-логотипами + бейдж `[Альтернатива]`.
+ *   - Ряд 3: Время `ETA — ETD` + кнопки `[-15] (X мин осмотр) [+15]` + плашка `+X мин (Y км)`.
+ * - Клик в любом свободном месте карточки (по названию, фону, строке времени) выбирает точку, подсвечивает в списке и приближает на карте.
+ * - Поддержку перетаскивания (Drag-and-Drop) для изменения порядка точек дня.
  */
-import React, { useState } from "react";
-import { BookOpen, Check, Pencil, Trash2, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  BookOpen,
+  Car,
+  Check,
+  GitFork,
+  GripVertical,
+  Pencil,
+  Trash2,
+  X,
+} from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
 import { Place, RouteStopETA } from "../types";
 import { ConflictDecisionCard } from "./ConflictDecisionCard";
@@ -18,33 +31,32 @@ export interface DayStopCardProps {
   previewPlaceId: number | null;
   isHighlighted: boolean;
   isLegSelected: boolean;
-  isDragOver?: boolean;
   alternativeLabel?: string | null;
-  cardRef?: (el: HTMLDivElement | null) => void;
-  onFocusPlace: (place: Place) => void;
-  onSelectLeg: (stopPlaceId: number) => void;
-  onTogglePlaceActive: (place: Place, active: boolean) => Promise<void>;
   onSwitchAlternative?: (place: Place) => Promise<void>;
   onChangeDuration?: (place: Place, newDurationMin: number) => Promise<void>;
-  onRenamePlace?: (place: Place, newName: string) => Promise<void>;
-  onDeletePlace?: (place: Place) => Promise<void>;
-  onDragStartCard?: (placeId: number) => void;
-  onDragOverCard?: (e: React.DragEvent, placeId: number) => void;
-  onDropOnCard?: (targetPlaceId: number) => void;
-  onDragEndCard?: () => void;
+  onTogglePlaceActive: (place: Place, active: boolean) => Promise<void>;
   onForceKeepPlace: (place: Place) => Promise<void>;
   onSkipPlace: (place: Place, reason: string) => Promise<void>;
   onPostponePlace: (place: Place, targetDay: number) => Promise<void>;
+  onRenamePlace?: (place: Place, newName: string) => Promise<void>;
+  onDeletePlace?: (place: Place) => Promise<void>;
   onOpenPlaceModal: (place: Place) => void;
+  onFocusPlace: (place: Place) => void;
+  onSelectLeg: (stopPlaceId: number) => void;
+  isDragOver?: boolean;
+  onDragStartCard?: (placeId: number) => void;
+  onDragOverCard?: (e: React.DragEvent, placeId: number) => void;
+  onDropOnCard?: (placeId: number) => void;
+  onDragEndCard?: () => void;
+  cardRef?: (el: HTMLDivElement | null) => void;
   t: TranslationDictionary;
 }
 
 /**
- * Отображает 3-строчную карточку точки маршрута внутри `DayTimelineSheet` с поддержкой Drag-and-Drop,
- * инлайн-переименования и удаления.
+ * Отображает карточку остановки дневного маршрута в 3 этажа с синхронизацией с картой и Drag-and-Drop.
  *
  * @param props Свойства `DayStopCardProps`.
- * @returns JSX-элемент карточки места.
+ * @returns JSX-элемент карточки остановки.
  */
 export const DayStopCard: React.FC<DayStopCardProps> = ({
   place,
@@ -53,24 +65,24 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   previewPlaceId,
   isHighlighted,
   isLegSelected,
-  isDragOver = false,
-  alternativeLabel = null,
-  cardRef,
-  onFocusPlace,
-  onSelectLeg,
-  onTogglePlaceActive,
+  alternativeLabel,
   onSwitchAlternative,
   onChangeDuration,
+  onTogglePlaceActive,
+  onForceKeepPlace,
+  onSkipPlace,
+  onPostponePlace,
   onRenamePlace,
   onDeletePlace,
+  onOpenPlaceModal,
+  onFocusPlace,
+  onSelectLeg,
+  isDragOver = false,
   onDragStartCard,
   onDragOverCard,
   onDropOnCard,
   onDragEndCard,
-  onForceKeepPlace,
-  onSkipPlace,
-  onPostponePlace,
-  onOpenPlaceModal,
+  cardRef,
   t,
 }) => {
   const [editingDuration, setEditingDuration] = useState(false);
@@ -79,6 +91,10 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   );
   const [isRenaming, setIsRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(place.name);
+
+  useEffect(() => {
+    setNameDraft(place.name);
+  }, [place.name]);
 
   const isPostponedAway =
     place.postponed_from_day === activeDay && place.day_number !== activeDay;
@@ -136,14 +152,14 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           : "bg-card"
       }`}
     >
-      {/* РЯД 1 (На всю ширину): Ручка перетаскивания ⠿ + Чекбокс [x] + Название точки в 1 строку + ✏️ + 🗑️ */}
+      {/* РЯД 1 (На всю ширину): Ручка перетаскивания + Чекбокс [x] + Название точки в 1 строку + переименование + удаление */}
       <div className="flex items-center gap-1.5 w-full min-w-0">
         <span
           aria-label={`Перетащить ${place.name}`}
           title="Перетащите карточку для изменения порядка"
-          className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground select-none font-bold px-0.5 shrink-0"
+          className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground select-none shrink-0"
         >
-          ⠿
+          <GripVertical className="w-3.5 h-3.5" />
         </span>
 
         {!isPostponedAway && place.status !== "skipped" && (
@@ -201,17 +217,12 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
             </button>
           </div>
         ) : (
-          <button
-            type="button"
+          <span
             title={place.name}
-            onClick={(e) => {
-              e.stopPropagation();
-              onFocusPlace(place);
-            }}
             className="flex-1 min-w-0 truncate font-semibold text-sm text-foreground hover:text-primary text-start"
           >
             {place.name}
-          </button>
+          </span>
         )}
 
         {!isRenaming && (
@@ -244,14 +255,14 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         )}
       </div>
 
-      {/* РЯД 2 (Под названием): Кнопка [Гид / Детали] + навигаторы [Waze], [Maps], [Mapy] + бейдж [🔀 Альтернатива] */}
-      <div
-        className="flex flex-wrap items-center gap-1.5"
-        onClick={(e) => e.stopPropagation()}
-      >
+      {/* РЯД 2 (Под названием): Кнопка [Гид / Детали] + навигаторы [Waze], [Maps], [Mapy] + бейдж [Альтернатива] */}
+      <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
-          onClick={() => onOpenPlaceModal(place)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPlaceModal(place);
+          }}
           title="Гид и детали точки"
           className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded px-2 py-0.5 text-[11px] font-semibold"
         >
@@ -259,12 +270,15 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           <span>Гид / Детали</span>
         </button>
 
-        <NavigatorLinksRow lat={place.lat} lng={place.lng} />
+        <div onClick={(e) => e.stopPropagation()}>
+          <NavigatorLinksRow lat={place.lat} lng={place.lng} />
+        </div>
 
         {alternativeLabel && (
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               if (onSwitchAlternative) {
                 onSwitchAlternative(place);
               } else {
@@ -278,7 +292,8 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
                 : "bg-surface hover:bg-muted text-primary border-border"
             }`}
           >
-            <span>🔀 {alternativeLabel}</span>
+            <GitFork className="w-3 h-3 shrink-0" />
+            <span>{alternativeLabel}</span>
           </button>
         )}
 
@@ -289,18 +304,18 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         )}
       </div>
 
-      {/* РЯД 3 (Тайминг и перегон): Время ETA — ETD + [-15] (X мин осмотр) [+15] + плашка 🚗 +X мин (Y км) */}
-      <div
-        className="text-xs text-muted-foreground flex flex-wrap items-center gap-2"
-        onClick={(e) => e.stopPropagation()}
-      >
+      {/* РЯД 3 (Тайминг и перегон): Время ETA — ETD + [-15] (X мин осмотр) [+15] + плашка +X мин (Y км) */}
+      <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
         {etaInfo && (
           <span className="font-semibold text-foreground">
             {etaInfo.eta} — {etaInfo.etd}
           </span>
         )}
 
-        <div className="inline-flex items-center gap-1 bg-surface border border-border rounded-md px-1.5 py-0.5">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1 bg-surface border border-border rounded-md px-1.5 py-0.5"
+        >
           <button
             type="button"
             aria-label={`Уменьшить время осмотра ${place.name} на 15 минут`}
@@ -350,20 +365,26 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         {etaInfo && etaInfo.drive_from_prev_min > 0 && (
           <button
             type="button"
-            onClick={() => onSelectLeg(place.id)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectLeg(place.id);
+            }}
             title={
               etaInfo.prev_place_name
                 ? `Показать переезд от «${etaInfo.prev_place_name}»`
                 : "Показать участок маршрута на карте"
             }
-            className={`rounded-md px-1.5 py-0.5 font-semibold border transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold border transition-colors ${
               isLegSelected
                 ? "bg-accent text-primary-foreground border-primary"
                 : "bg-surface hover:bg-muted text-primary border-border"
             }`}
           >
-            🚗 +{etaInfo.drive_from_prev_min} мин (
-            {etaInfo.distance_from_prev_km} км)
+            <Car className="w-3 h-3 shrink-0" />
+            <span>
+              +{etaInfo.drive_from_prev_min} мин (
+              {etaInfo.distance_from_prev_km} км)
+            </span>
           </button>
         )}
       </div>

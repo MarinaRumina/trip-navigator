@@ -32,3 +32,8 @@ Thumbs.db
 *~
 .idea/
 .vscode/
+
+# Server logs, PID files & SQLite WAL temp files
+logs/
+*.db-shm
+*.db-wal

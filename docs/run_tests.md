@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 30 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 31 модульный и интеграционный тест на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 12 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -74,10 +74,11 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 19. [`test_calculate_day_route_and_conflicts_and_what_if`](../backend/tests/test_routing.py#L106-L168) — проверяет каскадный расчет `ETA`/`ETD`, детекцию конфликта закрытия/заката, расчет крюка `detour_delta_min` в режиме «Примерить в маршрут» и рекомендацию лучшего дня для переноса.
 20. [`test_smart_geo_insertion_between_nearest_stops_and_across_days`](../backend/tests/test_routing.py#L171-L245) — проверяет умную гео-вставку новой точки между ближайшими пунктами маршрута по минимальному крюку $\Delta d$, выбор лучших дней (`suggest_insertions_across_days`) и SQLite-кэш сегментов OSRM (`RouteLegCache`).
 
-### 2.5. [`backend/tests/test_geo_tracker.py`](../backend/tests/test_geo_tracker.py) (3 теста)
+### 2.5. [`backend/tests/test_geo_tracker.py`](../backend/tests/test_geo_tracker.py) (4 теста)
 21. [`test_multi_device_consensus_and_manual_override`](../backend/tests/test_geo_tracker.py#L22-L46) — проверяет выбор телефона с наилучшей точностью `accuracy_meters` среди участников и приоритет ручной поправки (`is_manual_override=True`).
 22. [`test_stay_cluster_auto_checkin_and_checkout`](../backend/tests/test_geo_tracker.py#L50-L85) — проверяет автоматический Check-in при нахождении в радиусе 250 м $\ge 4$ минут и автоматический Check-out с расчетом `actual_duration_min` при отъезде $> 400$ м.
 23. [`test_stay_cluster_unplanned_stop_deduplication_and_fuel_filter`](../backend/tests/test_geo_tracker.py#L89-L161) — проверяет строгую дедупликацию в радиусе 350 м по всем статусам `UnconfirmedStop` (`pending`, `discarded`, `promoted_to_place`) и разным устройствам, а также фильтрацию АЗС (`amenity=fuel`).
+24. [`test_format_nominatim_place_description_roads_pois_and_addresses`](../backend/tests/test_geo_tracker.py#L165-L215) — проверяет умное форматирование ответа Nominatim: превращение числового номера дороги `"1753"` в `"Дорога / Трасса № 1753 (в районе Cimenná)"`, добавление префиксов категорий для замков и ресторанов (`"Достопримечательность / Замок: ..."`, `"Кафе / Ресторан: ..."`) и форматирование почтовых адресов (`"Адрес: ..."`).
 
 ### 2.6. [`backend/tests/test_api_routers.py`](../backend/tests/test_api_routers.py) (4 интеграционных теста)
 24. [`test_convert_to_base_currency_math_and_edge_cases`](../backend/tests/test_api_routers.py#L35-L46) — проверяет математику конвертации `EUR`, `USD`, `ILS`, защиту от нулевого курса и отклонение нулевых сумм.

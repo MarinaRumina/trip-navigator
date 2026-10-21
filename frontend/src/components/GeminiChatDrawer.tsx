@@ -6,7 +6,18 @@
  *   удалением и сохранением ответа прямо в `.md` заметки выбранного места).
  */
 import React, { useEffect, useState } from "react";
-import { Archive, Bot, Globe, MessageSquare, Send, Sparkles, X } from "lucide-react";
+import {
+  Archive,
+  Bot,
+  Compass,
+  Globe,
+  Loader2,
+  MessageSquare,
+  Send,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
 import {
   clearChatHistory,
   deleteChatMessage,
@@ -271,10 +282,18 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
                 }`}
               >
                 <div className="font-bold text-[11px] text-primary mb-1 flex items-center justify-between gap-2">
-                  <span>
-                    {m.role === "assistant"
-                      ? "🧭 Gemini Штурман"
-                      : `👤 ${m.user_name}`}
+                  <span className="inline-flex items-center gap-1">
+                    {m.role === "assistant" ? (
+                      <>
+                        <Compass className="w-3.5 h-3.5" />
+                        <span>Gemini Штурман</span>
+                      </>
+                    ) : (
+                      <>
+                        <User className="w-3.5 h-3.5" />
+                        <span>{m.user_name}</span>
+                      </>
+                    )}
                   </span>
                   {m.timestamp && (
                     <span className="text-[10px] text-muted-foreground font-normal">
@@ -286,8 +305,9 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
                   <MarkdownRenderer content={m.content} />
                 </div>
                 {m.role === "assistant" && isLocalDev() && m.model_used && (
-                  <div className="mt-1.5 pt-1 border-t border-border text-[10px] text-muted-foreground font-medium">
-                    🤖 Модель: {m.model_used}
+                  <div className="mt-1.5 pt-1 border-t border-border text-[10px] text-muted-foreground font-medium flex items-center gap-1">
+                    <Bot className="w-3 h-3 text-primary" />
+                    <span>Модель: {m.model_used}</span>
                   </div>
                 )}
               </div>
@@ -297,9 +317,10 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
               <div
                 role="status"
                 aria-live="polite"
-                className="rounded-xl p-2.5 border border-primary bg-surface text-primary font-semibold animate-pulse"
+                className="rounded-xl p-2.5 border border-primary bg-surface text-primary font-semibold animate-pulse flex items-center gap-1.5"
               >
-                {effectiveProgressText || "🔍 Определяем локацию... (0 с)"}
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>{effectiveProgressText || "Определяем локацию... (0 с)"}</span>
               </div>
             )}
           </div>

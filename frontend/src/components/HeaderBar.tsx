@@ -10,8 +10,10 @@ import {
   BarChart3,
   Bot,
   Car,
+  Compass,
   FolderPlus,
   Globe,
+  Loader2,
   Moon,
   Navigation,
   Sun,
@@ -106,8 +108,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Выбор поездки и создание новой */}
         <div className="flex items-center gap-2">
-          <span className="font-bold text-base text-primary tracking-tight">
-            🧭 {t.appTitle}
+          <span className="inline-flex items-center gap-1.5 font-bold text-base text-primary tracking-tight">
+            <Compass className="w-4 h-4 shrink-0" />
+            <span>{t.appTitle}</span>
           </span>
           <select
             aria-label="Выбор поездки"
@@ -216,6 +219,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-live="polite"
               className="flex items-center gap-1.5 bg-surface text-primary border border-primary rounded-lg px-2.5 py-1 text-xs font-semibold animate-pulse"
             >
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               <span>{activeAiTaskLabel}</span>
             </div>
           )}

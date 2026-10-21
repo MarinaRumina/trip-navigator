@@ -4,7 +4,17 @@
  * генерацию и дополнение гида через Gemini, а также голосовой плеер TTS (`window.speechSynthesis`).
  */
 import React from "react";
-import { Edit3, Pause, Play, Sparkles, Square, Volume2 } from "lucide-react";
+import {
+  Bot,
+  Edit3,
+  Loader2,
+  Pause,
+  Play,
+  PlusCircle,
+  Sparkles,
+  Square,
+  Volume2,
+} from "lucide-react";
 import { SpeechGuideControls } from "../hooks/useSpeechGuide";
 import { TranslationDictionary } from "../i18n/translations";
 import { isLocalDev } from "../utils/env";
@@ -59,10 +69,14 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
             onClick={() => onGenerateAi("generate")}
             className="flex items-center gap-1 bg-accent text-primary-foreground px-2.5 py-1.5 rounded-lg text-xs font-semibold"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            {loadingAi ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
             <span>
               {loadingAi
-                ? aiProgressText || "🔍 Определяем локацию..."
+                ? aiProgressText || "Определяем локацию..."
                 : t.generateGeminiGuide}
             </span>
           </button>
@@ -72,6 +86,7 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
             onClick={() => onGenerateAi("append")}
             className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border px-2.5 py-1.5 rounded-lg text-xs font-medium"
           >
+            <PlusCircle className="w-3.5 h-3.5 text-primary" />
             <span>{t.enrichGeminiGuide}</span>
           </button>
           <button
@@ -127,7 +142,10 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
           aria-live="polite"
           className="bg-surface border border-primary rounded-lg px-3 py-2 text-xs font-semibold text-primary flex items-center justify-between gap-2 animate-pulse"
         >
-          <span>{aiProgressText || "🔍 Определяем локацию... (0 с)"}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>{aiProgressText || "Определяем локацию... (0 с)"}</span>
+          </span>
           <span className="text-[11px] text-muted-foreground font-normal">
             Можно закрыть окно — уведомление придет по готовности
           </span>
@@ -136,7 +154,8 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
 
       {showModelBadge && (
         <div className="bg-surface border border-border rounded-lg px-3 py-1.5 text-xs font-medium text-primary flex items-center gap-1.5">
-          <span>🤖 Ответ от модели (Local Dev): {modelUsed}</span>
+          <Bot className="w-3.5 h-3.5 shrink-0" />
+          <span>Ответ от модели (Local Dev): {modelUsed}</span>
         </div>
       )}
 

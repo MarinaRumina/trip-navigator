@@ -6,7 +6,18 @@
  */
 import React, { useEffect, useRef } from "react";
 import L from "leaflet";
-import { Crosshair, EyeOff, Search } from "lucide-react";
+import {
+  BedDouble,
+  Crosshair,
+  EyeOff,
+  Landmark,
+  MapPin,
+  Search,
+  Sparkles,
+  Trees,
+  Utensils,
+  X,
+} from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
 import { LayerCategory } from "../types";
 
@@ -55,6 +66,17 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
     }
   }, []);
 
+  const layerItems: Array<{
+    cat: LayerCategory;
+    label: string;
+    Icon: React.FC<{ className?: string }>;
+  }> = [
+    { cat: "optional", label: t.layerOptional, Icon: Trees },
+    { cat: "entertainment", label: t.layerEntertainment, Icon: Sparkles },
+    { cat: "food", label: t.layerFood, Icon: Utensils },
+    { cat: "hotel", label: t.layerHotel, Icon: BedDouble },
+  ];
+
   return (
     <div
       ref={toolbarRef}
@@ -92,20 +114,22 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
         <button
           type="button"
           onClick={() => onSelectDay(null, true)}
-          className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border ${
             nearMeMode
               ? "bg-accent text-primary-foreground border-border"
               : "bg-surface text-primary border-border"
           }`}
-          >
-          📍 {t.nearMe}
+        >
+          <MapPin className="w-3.5 h-3.5 shrink-0" />
+          <span>{t.nearMe}</span>
         </button>
       </div>
 
       <div className="bg-surface border-b border-border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="px-2 py-1 rounded-lg bg-card border border-border font-semibold text-foreground">
-            {t.layerMain}
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card border border-border font-semibold text-foreground">
+            <Landmark className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>{t.layerMain}</span>
           </span>
 
           <button
@@ -122,26 +146,20 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             <span className="hidden md:inline">{t.dimPrimaryRoute}</span>
           </button>
 
-          {(
-            [
-              ["optional", t.layerOptional],
-              ["entertainment", t.layerEntertainment],
-              ["food", t.layerFood],
-              ["hotel", t.layerHotel],
-            ] as Array<[LayerCategory, string]>
-          ).map(([cat, label]) => (
+          {layerItems.map(({ cat, label, Icon }) => (
             <button
               key={cat}
               type="button"
               title={label}
               onClick={() => onToggleLayer(cat)}
-              className={`px-2 py-1 rounded-lg border border-border font-medium ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-medium ${
                 enabledLayers[cat]
                   ? "bg-card text-foreground"
                   : "bg-muted text-muted-foreground opacity-50"
               }`}
             >
-              {label}
+              <Icon className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>{label}</span>
             </button>
           ))}
         </div>
@@ -164,7 +182,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
                   title="Очистить поиск"
                   className="absolute end-1.5 text-muted-foreground hover:text-foreground font-bold"
                 >
-                  ✕
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
@@ -192,7 +210,6 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             <span className="hidden sm:inline">{t.fixGpsPosition}</span>
           </button>
         </div>
-
       </div>
     </div>
   );

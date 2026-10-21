@@ -123,10 +123,18 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
             },
         )
         assert p_resp.status_code == 200
-        assert "ACCESS_TOKEN_TYPE_UNSUPPORTED" in p_resp.json()["model_used"]
+        # create_place больше не блокирует ответ ожиданием ИИ, а запускает генерацию в BackgroundTasks
         assert any("ФАКТИЧЕСКИЙ АДРЕС ПО КООРДИНАТАМ (OpenStreetMap): Город/нас. пункт: Братислава" in pr for pr in captured_prompts)
         assert any("ЗАПРЕЩЕНО упоминать имена участников" in pr for pr in captured_prompts)
         place_id = p_resp.json()["id"]
+
+        # Проверяем явный вызов generate-guide, возвращающий model_used
+        gen_resp = await client.post(
+            f"/api/trips/slovakia-2026/places/{place_id}/generate-guide",
+            json={"mode": "generate", "user_name": "Марина"},
+        )
+        assert gen_resp.status_code == 200
+        assert "ACCESS_TOKEN_TYPE_UNSUPPORTED" in gen_resp.json()["model_used"]
 
         # Проверяем дописывание заметки из чата ИИ в places/{slug}.md (append=True)
         append_resp = await client.put(

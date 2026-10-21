@@ -6,6 +6,7 @@
  * и генератор отчетов `StatsExportModal` с полной поддержкой тем (Light/Dark) и RTL (иврит).
  */
 import React, { useCallback, useEffect, useState } from "react";
+import { Check, CheckCircle2, X } from "lucide-react";
 import {
   calculateDayRoute,
   createNewTrip,
@@ -96,11 +97,11 @@ export const App: React.FC = () => {
       const id = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setActionToasts((prev) => [
         ...prev,
-        { id, message, createdAtMs: Date.now() },
+        { id, message, createdAtMs: Date.now(), persistent: false },
       ]);
       window.setTimeout(() => {
         dismissActionToast(id);
-      }, 3500);
+      }, 4000);
     },
     [dismissActionToast]
   );
@@ -126,7 +127,7 @@ export const App: React.FC = () => {
 
   const firstActiveTask = aiTasks.activeTasks[0];
   const activeAiTaskLabel = firstActiveTask
-    ? `⏳ ИИ готовит ответ: «${firstActiveTask.title}» (${aiTasks.getElapsedSec(
+    ? `ИИ готовит ответ: «${firstActiveTask.title}» (${aiTasks.getElapsedSec(
         firstActiveTask.startedAtMs
       )} с)...`
     : null;
@@ -201,7 +202,7 @@ export const App: React.FC = () => {
       is_active_in_route: true,
       is_unplanned: true,
       created_by: activeUser,
-      generate_ai_guide: !navigateImmediately,
+      generate_ai_guide: false,
     });
     try {
       const freshPlaces = await fetchPlaces(activeTripSlug);
@@ -213,11 +214,21 @@ export const App: React.FC = () => {
       setActiveDay(targetDay);
       setNearMeMode(false);
     }
+    setFocusedPlaceId(created.id);
+    setSelectedLegStopId(null);
     pushActionToast(
-      `📍 Точка «${created.name}» добавлена в маршрут (День ${
+      `Точка «${created.name}» добавлена в маршрут Дня ${
         created.day_number || dayToUse
-      })`
+      }`
     );
+    if (!navigateImmediately) {
+      void aiTasks.startPlaceGuideTask(
+        activeTripSlug,
+        created,
+        "generate",
+        activeUser
+      );
+    }
   };
 
   const handleRenamePlace = async (place: Place, newName: string) => {
@@ -226,13 +237,13 @@ export const App: React.FC = () => {
       updated_by: activeUser,
     });
     setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-    pushActionToast(`✏️ Точка переименована в «${updated.name}»`);
+    pushActionToast(`Точка переименована в «${updated.name}»`);
   };
 
   const handleDeletePlace = async (place: Place) => {
     await deletePlace(activeTripSlug, place.id, activeUser);
     setPlaces((prev) => prev.filter((p) => p.id !== place.id));
-    pushActionToast(`🗑️ Точка «${place.name}» удалена из маршрута`);
+    pushActionToast(`Точка «${place.name}» удалена из маршрута`);
   };
 
   const handleReorderPlaces = async (
@@ -255,7 +266,7 @@ export const App: React.FC = () => {
     );
     const updMap = new Map(updatedDayList.map((u) => [u.id, u]));
     setPlaces((prev) => prev.map((p) => updMap.get(p.id) || p));
-    pushActionToast(`🔀 Порядок точек в Дне ${dayNumber} обновлен`);
+    pushActionToast(`Порядок точек в Дне ${dayNumber} обновлен`);
   };
 
   const handleTogglePlaceActive = async (place: Place, active: boolean) => {
@@ -264,6 +275,13 @@ export const App: React.FC = () => {
       updated_by: activeUser,
     });
     setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    if (active) {
+      setFocusedPlaceId(updated.id);
+      setSelectedLegStopId(null);
+      pushActionToast(`Точка «${place.name}» включена в маршрут`);
+    } else {
+      pushActionToast(`Точка «${place.name}» отключена из маршрута`);
+    }
   };
 
   const handleSwitchAlternative = async (
@@ -323,7 +341,7 @@ export const App: React.FC = () => {
     });
     setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
     pushActionToast(
-      `📅 Точка «${place.name}» перенесена на День ${targetDay}`
+      `Точка «${place.name}» перенесена на День ${targetDay}`
     );
   };
 
@@ -349,7 +367,7 @@ export const App: React.FC = () => {
     await geo.refreshGpsState();
     await refreshTripData();
     pushActionToast(
-      `✅ Остановка «${stopName}» встроена в День ${targetDay} между ближайшими точками`
+      `Остановка «${stopName}» встроена в День ${targetDay} между ближайшими точками`
     );
   };
 
@@ -390,17 +408,28 @@ export const App: React.FC = () => {
         t={t}
       />
 
-      {/* Тост автоматического Check-in при остановке >= 4 минут (плавающий оверлей, CLS = 0) */}
+      {/* Тост автоматического Check-in при остановке >= 4 минут (Тип А — постоянный оверлей, CLS = 0) */}
       {geo.autoCheckInToast && (
         <div
           role="status"
           className="fixed top-14 inset-x-0 mx-auto max-w-2xl z-[1010] px-3 pointer-events-none"
         >
-          <div className="pointer-events-auto bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-lg px-3.5 py-2 flex items-center justify-between text-xs">
-            <span className="font-semibold text-green-500">
-              ✅ Авто-чекин: «{geo.autoCheckInToast.placeName}» отмечено как посещенное
+          <div className="pointer-events-auto bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-green-500">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                Авто-чекин: «{geo.autoCheckInToast.placeName}» отмечено как посещенное
+              </span>
             </span>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={geo.clearAutoCheckInToast}
+                className="inline-flex items-center gap-1 bg-muted hover:bg-surface text-green-500 px-2 py-0.5 rounded font-semibold"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Подтвердить</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -417,9 +446,10 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={geo.clearAutoCheckInToast}
-                className="text-muted-foreground"
+                aria-label="Скрыть авто-чекин"
+                className="text-muted-foreground hover:text-foreground p-0.5"
               >
-                ✕
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -457,6 +487,10 @@ export const App: React.FC = () => {
           onSelectLeg={(stopId) => {
             setSelectedLegStopId(stopId);
             if (stopId) setFocusedPlaceId(stopId);
+          }}
+          onClearSelection={() => {
+            setFocusedPlaceId(null);
+            setSelectedLegStopId(null);
           }}
           consensus={geo.consensus}
           onManualFixGps={geo.manualOverridePosition}

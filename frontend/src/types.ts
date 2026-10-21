@@ -215,10 +215,11 @@ export interface InsertionCandidate {
   label: string;
 }
 
-/** Элемент всплывающего Toast-уведомления о действии пользователя (живет 3.5 сек). */
+/** Элемент всплывающего Toast-уведомления о действии пользователя (живет 4 сек или до закрытия при persistent=true). */
 export interface ActionToastItem {
   id: string;
   message: string;
   createdAtMs: number;
+  persistent?: boolean;
 }
 

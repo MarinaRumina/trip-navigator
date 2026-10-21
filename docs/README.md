@@ -31,6 +31,10 @@
    - Автодокументация React-компонентов, хуков и тестов через `TypeDoc` ([`docs/generated/frontend/index.html`](./generated/frontend/index.html)).
    - Регламент «Живой документации» (`Living Documentation Mandate`).
 
+6. **[Управление серверами разработки (`make start` / `stop` / `restart` / `status`)](./server_management.md)**
+   - Единые команды запуска, остановки, перезапуска и проверки статуса Backend (`:8000`) и Frontend (`:5173`) через [`Makefile`](../Makefile) и [`scripts/dev_servers.sh`](../scripts/dev_servers.sh).
+   - Расположение логов (`logs/backend.log`, `logs/frontend.log`) и регламент `Server Lifecycle Mandate`.
+
 ---
 
 ## ⚙️ Вечные инженерные стандарты проекта
