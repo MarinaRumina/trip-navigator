@@ -111,6 +111,7 @@ export const MapView: React.FC<MapViewProps> = ({
     meal: true,
     hotel: true,
     entertainment: true,
+    shopping: true,
     logistics: true,
     main: true,
     optional: true,
@@ -236,11 +237,7 @@ export const MapView: React.FC<MapViewProps> = ({
           );
         }
         if (activeDay !== null) {
-          return (
-            p.day_number === activeDay ||
-            p.day_number === 0 ||
-            p.layer_category === "parking"
-          );
+          return p.day_number === activeDay;
         }
         return true;
       }),

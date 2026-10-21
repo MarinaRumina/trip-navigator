@@ -109,6 +109,7 @@ class Place(Base):
     rating = Column(Float, nullable=True)
     reviews_count = Column(Integer, nullable=True)
     price_level = Column(String, nullable=True)
+    metadata_verified_at = Column(DateTime, nullable=True)
     user_review = Column(Text, nullable=True)
     photos_json = Column(Text, nullable=False, default="[]")
     force_keep_despite_conflict = Column(Boolean, nullable=False, default=False)

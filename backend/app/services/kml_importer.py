@@ -155,6 +155,20 @@ def analyze_place_semantics(
     )
     explicit_opt_num = extract_explicit_branch_option(name)
 
+    is_shopping = icon_code in ("1685", "1686") or any(
+        w in n_low
+        for w in [
+            "kaufland",
+            "avion shopping",
+            "aupark",
+            "сувенир",
+            "шопинг",
+            "супермаркет",
+            "торговый центр",
+            "тц ",
+        ]
+    )
+
     is_logistics = icon_code in ("1504", "1741", "1684") or any(
         w in n_low
         for w in [
@@ -166,8 +180,6 @@ def analyze_place_semantics(
             "[финиш",
             "возврат авто",
             "возврат машины",
-            "kaufland",
-            "avion shopping",
         ]
     )
 
@@ -278,11 +290,10 @@ def analyze_place_semantics(
     )
 
     transport_mode = "driving"
-    if is_logistics:
-        duration = 30 if "kaufland" in n_low or "тц" in n_low else 0
-        daylight, cat, group = False, "logistics", "start_finish"
-        if "edencars" in n_low and "возврат" not in n_low:
-            transport_mode = "walking"
+    if is_shopping:
+        duration, daylight, cat, group = 45, False, "shopping", "shopping"
+    elif is_logistics:
+        duration, daylight, cat, group = 0, False, "logistics", "start_finish"
     elif is_parking:
         duration, daylight, cat, group = 0, False, "parking", "parking"
     elif is_waypoint:

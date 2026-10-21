@@ -140,12 +140,17 @@ def assign_branches_and_defaults(
         if len(group) < 2:
             continue
 
-        # Специальный случай 1.1 (Аэропорт) + 1.1a (EDENcars): оба активны, переход пешком!
+        # Переход в начале/конце маршрута (напр., Аэропорт -> прокат авто): пешком ТОЛЬКО если расстояние <= 600 м
         if bnum == "1.1" or any("edencars" in g["name"].lower() for g in group):
             for idx_g, g in enumerate(group):
                 g["sem"]["is_active_in_route"] = True
-                if idx_g > 0 or "edencars" in g["name"].lower():
-                    g["sem"]["transport_mode"] = "walking"
+                if idx_g > 0:
+                    dist_m = haversine_fn(
+                        group[0]["lat"], group[0]["lng"], g["lat"], g["lng"]
+                    )
+                    g["sem"]["transport_mode"] = (
+                        "walking" if dist_m <= 600.0 else "driving"
+                    )
                     g["linked_partner_item"] = group[0]
                     group[0]["linked_partner_item"] = g
             continue
@@ -154,19 +159,18 @@ def assign_branches_and_defaults(
         non_parkings = [g for g in group if g["sem"]["layer_category"] != "parking"]
 
         if parkings and non_parkings:
-            # Связка Парковка -> Объект внутри одного номера X.Y (напр. 1.5 + 1.5a, 1.9а + 1.9б, 3.1а + 3.1, 7.2 + 7.2а)
+            # Связка Парковка -> Объект внутри одного номера X.Y (напр. 1.5 + 1.5a, 1.9а + 1.9б, 3.1а + 3.1, 6.1 + 6.1а, 7.2 + 7.2а)
             main_obj = non_parkings[0]
             primary_park = parkings[0]
-
-            # Если парковка не помечена как [ОПЦ], связываем её как основную точку подъезда к замку
-            park_is_opt = primary_park["sem"].get("is_optional", False)
             main_active = main_obj["sem"]["is_active_in_route"]
 
             primary_park["linked_partner_item"] = main_obj
             main_obj["linked_partner_item"] = primary_park
             primary_park["sem"]["transport_mode"] = "driving"
 
-            if not park_is_opt and main_active:
+            # Если целевой объект активен в маршруте, его основная парковка ОБЯЗАНА быть активной,
+            # чтобы машина доехала до парковки, а пеший переход считался только от парковки до объекта!
+            if main_active:
                 primary_park["sem"]["is_active_in_route"] = True
                 main_obj["sem"]["transport_mode"] = "walking"
             else:
@@ -221,8 +225,9 @@ def _reorder_and_link_nearby_parkings(
     haversine_fn,
 ) -> None:
     """Выстраивает порядок `Парковка -> Пешком -> Объект` и назначает `transport_mode = "walking"` для пеших зон."""
-    # Если основная парковка идет СРАЗУ ПОСЛЕ своего связанного объекта (напр. 1.5 -> 1.5a, 7.2 -> 7.2а, 7.6 -> 7.6а),
-    # меняем их местами в списке, чтобы маршрут строился: Авто до Парковки -> Пешком к Замку!
+    # Если основная парковка идет СРАЗУ ПОСЛЕ своего связанного объекта (напр. 1.4 -> 1.4а, 1.5 -> 1.5a, 6.1 -> 6.1а, 7.2 -> 7.2а, 7.6 -> 7.6а),
+    # меняем их местами в списке (независимо от того, активна ли пара прямо сейчас),
+    # чтобы маршрут всегда строился: Авто до Парковки -> Пешком к Объекту!
     i = 0
     while i < len(items) - 1:
         cur_it = items[i]
@@ -231,7 +236,6 @@ def _reorder_and_link_nearby_parkings(
             cur_it.get("linked_partner_item") is nxt_it
             and cur_it["sem"]["layer_category"] != "parking"
             and nxt_it["sem"]["layer_category"] == "parking"
-            and nxt_it["sem"]["is_active_in_route"]
         ):
             items[i], items[i + 1] = nxt_it, cur_it
             i += 2
@@ -269,6 +273,8 @@ def _reorder_and_link_nearby_parkings(
                 it["linked_partner_item"] = nxt
                 nxt["linked_partner_item"] = it
                 nxt["sem"]["transport_mode"] = "walking"
+                if nxt["sem"]["is_active_in_route"]:
+                    it["sem"]["is_active_in_route"] = True
 
         # Пешеходные переходы между близкими точками (< 550 м) внутри старых городов или от парковки
         if (
@@ -288,8 +294,15 @@ def _reorder_and_link_nearby_parkings(
             elif (
                 dist_from_prev <= 550.0
                 and prev_active["sem"]["layer_category"] != "waypoint"
+                and not any(
+                    pw in it["name"].lower()
+                    for pw in ("паркинг", "парковка", "parkovisko")
+                )
             ):
                 it["sem"]["transport_mode"] = "walking"
+            elif it["sem"]["transport_mode"] == "walking" and dist_from_prev > 2000.0:
+                # Защита от междугородних пеших переходов (> 2 км): если парковки перед точкой нет, едем на транспорте
+                it["sem"]["transport_mode"] = "driving"
 
         if it["sem"]["is_active_in_route"]:
             prev_active = it

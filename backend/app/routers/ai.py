@@ -17,8 +17,15 @@ from sqlalchemy.orm import Session
 
 from app.config import get_trip_dir
 from app.database import get_db, log_audit
-from app.models import ChatMessage, Place
-from app.schemas import AiChatRequest, AiChatResponse, PlaceGuideResponse
+from app.models import ChatMessage, Place, utc_now
+from app.routers.places import serialize_place
+from app.schemas import (
+    AiChatRequest,
+    AiChatResponse,
+    EnrichPlacesAIRequest,
+    EnrichPlacesAIResponse,
+    PlaceGuideResponse,
+)
 from app.services.gemini_agent import (
     ERROR_PREFIX,
     ask_ai_navigator_with_meta,
@@ -30,7 +37,10 @@ from app.services.place_context import (
     build_place_guide_prompt,
     extract_kml_notes_section,
 )
-from app.services.place_metadata import parse_ai_guide_metadata
+from app.services.place_metadata import (
+    enrich_places_batch_with_ai,
+    parse_ai_guide_metadata,
+)
 
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["AI Co-Pilot"])
 
@@ -110,6 +120,7 @@ async def generate_or_enrich_place_guide(
         place.reviews_count = int(parsed_meta["reviews_count"])
     if parsed_meta["price_level"]:
         place.price_level = str(parsed_meta["price_level"])
+    place.metadata_verified_at = utc_now()
     db.commit()
 
     log_audit(
@@ -269,6 +280,50 @@ def delete_chat_message(
     db.delete(msg)
     db.commit()
     return {"status": "deleted", "id": message_id}
+
+
+@router.post("/enrich-places-ai", response_model=EnrichPlacesAIResponse)
+async def enrich_places_ai_endpoint(
+    trip_slug: str,
+    payload: EnrichPlacesAIRequest | None = None,
+    db: Session = Depends(get_db),
+) -> EnrichPlacesAIResponse:
+    """Пакетно обогащает точки маршрута (всего маршрута или указанного дня) через Gemini с `google_search`.
+
+    Проверяет и сохраняет в `trip.db` точный слой (`layer_category`), рейтинг Google Maps (`rating`),
+    число отзывов (`reviews_count`), стоимость входного билета или чека на 1 взрослого человека (`price_level`)
+    и рекомендуемую длительность (`planned_duration_min`).
+    """
+    body = payload or EnrichPlacesAIRequest()
+    trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
+    stats = await enrich_places_batch_with_ai(
+        db=db,
+        trip_dir=trip_dir,
+        day_number=body.day_number,
+        force_refresh=body.force_refresh,
+    )
+
+    query = db.query(Place)
+    if body.day_number is not None:
+        query = query.filter(Place.day_number == body.day_number)
+    updated_places = (
+        query.order_by(Place.day_number.asc(), Place.sort_order.asc(), Place.id.asc()).all()
+    )
+
+    log_audit(
+        db,
+        body.user_name,
+        "enrich_places_ai",
+        f"Пакетная ИИ-проверка точек (день={body.day_number or 'все'}): обновлено {stats['updated_count']} из {stats['processed_count']}",
+    )
+    return EnrichPlacesAIResponse(
+        status="ok",
+        day_number=body.day_number,
+        processed_count=stats["processed_count"],
+        updated_count=stats["updated_count"],
+        model_used=stats["model_used"],
+        places=[serialize_place(p) for p in updated_places],
+    )
 
 
 @router.delete("/chat")

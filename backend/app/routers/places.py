@@ -170,6 +170,7 @@ def serialize_place(place: Place) -> PlaceResponse:
         rating=place.rating,
         reviews_count=getattr(place, "reviews_count", None),
         price_level=getattr(place, "price_level", None),
+        metadata_verified_at=getattr(place, "metadata_verified_at", None),
         user_review=place.user_review,
         photos=photos,
         force_keep_despite_conflict=place.force_keep_despite_conflict,

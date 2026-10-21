@@ -12,13 +12,19 @@ export type LayerCategory =
   | "meal"
   | "hotel"
   | "entertainment"
+  | "shopping"
   | "logistics"
   | "main"
   | "optional"
   | "food"
   | (string & {});
 
-export type TransportMode = "driving" | "walking" | "pass_through";
+export type TransportMode =
+  | "driving"
+  | "walking"
+  | "pass_through"
+  | "transit"
+  | "cycling";
 
 export type PlaceStatus = "planned" | "visited" | "skipped" | "postponed";
 
@@ -90,6 +96,7 @@ export interface Place {
   rating: number | null;
   reviews_count?: number | null;
   price_level?: string | null;
+  metadata_verified_at?: string | null;
   user_review: string | null;
   photos: string[];
   force_keep_despite_conflict: boolean;
@@ -113,6 +120,9 @@ export interface RouteStopETA {
   transport_mode?: TransportMode;
   elevation_gain_m?: number;
   slope_warning?: string | null;
+  return_to_car_min?: number;
+  return_to_car_km?: number;
+  return_to_car_warning?: string | null;
   prev_place_id?: number | null;
   prev_place_name?: string | null;
   leg_coords?: [number, number][];

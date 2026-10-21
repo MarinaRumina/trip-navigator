@@ -17,6 +17,7 @@ import {
   ParkingCircle,
   Plus,
   Route,
+  ShoppingBag,
   Sparkles,
   Star,
   Ticket,
@@ -41,8 +42,8 @@ export const DEFAULT_PLACE_LAYERS: PlaceLayer[] = [
   {
     id: 2,
     slug: "viewpoint",
-    title_ru: "Смотровые / Фото-стопы",
-    title_he: "תצפיות / עצירות צילום",
+    title_ru: "Фото-стопы",
+    title_he: "עצירות צילום",
     icon_name: "camera",
     color_hex: "#10b981",
     default_duration_min: 20,
@@ -117,6 +118,17 @@ export const DEFAULT_PLACE_LAYERS: PlaceLayer[] = [
   },
   {
     id: 9,
+    slug: "shopping",
+    title_ru: "Покупки",
+    title_he: "קניות / מזכרות",
+    icon_name: "shopping-bag",
+    color_hex: "#ec4899",
+    default_duration_min: 45,
+    default_transport_mode: "driving",
+    is_system: true,
+  },
+  {
+    id: 10,
     slug: "logistics",
     title_ru: "Логистика (Аэропорт / Прокат авто)",
     title_he: "לוגיסטיקה (שדה תעופה / השכרת רכב)",
@@ -190,6 +202,8 @@ export const LayerIcon: React.FC<{
       return <BedDouble className={className} />;
     case "entertainment":
       return <Sparkles className={className} />;
+    case "shopping":
+      return <ShoppingBag className={className} />;
     case "logistics":
       return <Briefcase className={className} />;
     default:
@@ -347,18 +361,23 @@ export interface TransportModeToggleProps {
   onChangeMode: (nextMode: TransportMode) => void;
 }
 
-const NEXT_MODE_CYCLE: Record<TransportMode, TransportMode> = {
-  driving: "walking",
-  walking: "pass_through",
-  pass_through: "driving",
-};
+export const TRANSPORT_MODE_OPTIONS: Array<{
+  value: TransportMode;
+  label: string;
+}> = [
+  { value: "driving", label: "🚗 На авто" },
+  { value: "walking", label: "🚶 Пешком" },
+  { value: "pass_through", label: "🛣️ Точка трассы" },
+  { value: "transit", label: "🚌 Транспорт" },
+  { value: "cycling", label: "🚲 Вело/Самокат" },
+];
 
 /**
- * Кнопка переключения режима достижения точки в 1 клик:
- * `🚗 На авто` <-> `🚶 Пешком` <-> `🛣️ Проезд по трассе (0 мин)`.
+ * Всегда видимый компактный выпадающий селектор (`<select>`) способа достижения точки:
+ * `🚗 На авто`, `🚶 Пешком`, `🛣️ Точка трассы`, `🚌 Транспорт`, `🚲 Вело/Самокат`.
  *
  * @param props Свойства `TransportModeToggleProps`.
- * @returns JSX-элемент кнопки режима движения.
+ * @returns JSX-элемент выпадающего селектора режима передвижения.
  */
 export const TransportModeToggle: React.FC<TransportModeToggleProps> = ({
   mode,
@@ -366,51 +385,45 @@ export const TransportModeToggle: React.FC<TransportModeToggleProps> = ({
 }) => {
   const safeMode: TransportMode = mode || "driving";
 
-  const handleClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onChangeMode(NEXT_MODE_CYCLE[safeMode]);
-  };
-
-  if (safeMode === "walking") {
-    return (
-      <button
-        type="button"
-        onClick={handleClick}
-        title="Режим достижения: Пешком (нажмите для смены: На авто / Пешком / Проезд по трассе)"
-        className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-green-500 border border-border rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
-      >
-        <Footprints className="w-3 h-3 shrink-0" />
-        <span>Пешком</span>
-      </button>
-    );
-  }
-
-  if (safeMode === "pass_through") {
-    return (
-      <button
-        type="button"
-        onClick={handleClick}
-        title="Режим достижения: Проезд по трассе без остановки (0 мин)"
-        className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-muted-foreground border border-border rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
-      >
-        <Route className="w-3 h-3 shrink-0" />
-        <span>Трасса (0 мин)</span>
-      </button>
-    );
-  }
-
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      title="Режим достижения: На авто (нажмите для смены на Пешком или Проезд по трассе)"
-      className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className={`inline-flex items-center gap-1 bg-surface border border-border rounded-lg px-1.5 py-0.5 text-[11px] ${
+        safeMode === "walking"
+          ? "text-green-500 font-semibold"
+          : safeMode === "pass_through"
+          ? "text-muted-foreground font-semibold"
+          : "text-foreground font-medium"
+      }`}
     >
-      <Car className="w-3 h-3 text-primary shrink-0" />
-      <span>На авто</span>
-    </button>
+      {safeMode === "walking" ? (
+        <Footprints className="w-3 h-3 text-green-500 shrink-0" />
+      ) : safeMode === "pass_through" ? (
+        <Route className="w-3 h-3 text-muted-foreground shrink-0" />
+      ) : (
+        <Car className="w-3 h-3 text-primary shrink-0" />
+      )}
+      <select
+        aria-label="Способ передвижения до точки"
+        title="Выберите способ передвижения до этой точки"
+        value={safeMode}
+        onChange={(e) => {
+          e.stopPropagation();
+          onChangeMode(e.target.value as TransportMode);
+        }}
+        className="bg-transparent text-foreground font-medium focus:outline-none cursor-pointer"
+      >
+        {TRANSPORT_MODE_OPTIONS.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 };
+
+export const TransportModeSelector = TransportModeToggle;
 
 export interface PlaceRatingPriceBadgesProps {
   rating?: number | null;

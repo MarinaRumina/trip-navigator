@@ -14,6 +14,7 @@ import {
   createPlaceLayer,
   deletePlace,
   discardUnconfirmedStop,
+  enrichPlacesWithAI,
   fetchEveningHotelLinks,
   fetchExpenses,
   fetchPlaceLayers,
@@ -26,6 +27,10 @@ import {
   updatePlace,
 } from "./api";
 
+import {
+  AiEnrichProgressModal,
+  AiEnrichProgressState,
+} from "./components/AiEnrichProgressModal";
 import { AiToastBanner } from "./components/AiToastBanner";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
@@ -95,6 +100,8 @@ export const App: React.FC = () => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [actionToasts, setActionToasts] = useState<ActionToastItem[]>([]);
+  const [enrichProgress, setEnrichProgress] =
+    useState<AiEnrichProgressState | null>(null);
 
   const dismissActionToast = useCallback((id: string) => {
     setActionToasts((prev) => prev.filter((item) => item.id !== id));
@@ -177,9 +184,93 @@ export const App: React.FC = () => {
     setActiveTripSlug(created.slug);
   };
 
+  const runBatchAiEnrichmentByDays = async (
+    forceRefresh: boolean = true,
+    includeStepPrefix: boolean = true
+  ) => {
+    const totalDays = 8;
+    let totalUpdated = 0;
+    for (let day = 1; day <= totalDays; day += 1) {
+      const pct = Math.round(15 + (day / totalDays) * 70);
+      setEnrichProgress({
+        isOpen: true,
+        stepTitle: includeStepPrefix
+          ? `Шаг 2/3: ИИ проверяет типы мест, входные билеты и рейтинги (День ${day} из ${totalDays})...`
+          : `ИИ проверяет типы мест, билеты (на 1 чел.) и рейтинги (День ${day} из ${totalDays})...`,
+        stepDetail: `Пакетный запрос к Gemini + Google Search для точек Дня ${day}...`,
+        percent: pct,
+      });
+      try {
+        const res = await enrichPlacesWithAI(activeTripSlug, {
+          day_number: day,
+          force_refresh: forceRefresh,
+          user_name: activeUser,
+        });
+        totalUpdated += res.updated_count || 0;
+      } catch {
+        /* Продолжаем обработку следующих дней */
+      }
+    }
+    return totalUpdated;
+  };
+
   const handleImportKml = async (file: File) => {
-    await importKmlFile(activeTripSlug, file, activeUser);
-    await refreshTripData();
+    try {
+      setEnrichProgress({
+        isOpen: true,
+        stepTitle: "Шаг 1/3: Чтение KML и геокодинг...",
+        stepDetail: `Разбор структуры папок, иконок <styleUrl>, парковок и альтернативных веток («${file.name}»)...`,
+        percent: 12,
+      });
+      await importKmlFile(activeTripSlug, file, activeUser);
+      await refreshTripData();
+
+      const updatedCount = await runBatchAiEnrichmentByDays(false, true);
+
+      setEnrichProgress({
+        isOpen: true,
+        stepTitle: "Шаг 3/3: Построение маршрута...",
+        stepDetail: `Пересчет тайминга OSRM, пеших подходов и сохранение проверенных данных (${updatedCount} точек)...`,
+        percent: 95,
+      });
+      await refreshTripData();
+      setEnrichProgress({
+        isOpen: true,
+        stepTitle: "Импорт KML и ИИ-проверка завершены",
+        stepDetail: `Проверено и обновлено точек через ИИ: ${updatedCount}`,
+        percent: 100,
+        isFinished: true,
+      });
+      window.setTimeout(() => setEnrichProgress(null), 1800);
+    } catch {
+      setEnrichProgress(null);
+      pushActionToast("Ошибка при импорте KML");
+    }
+  };
+
+  const handleEnrichPlacesAi = async () => {
+    try {
+      const updatedCount = await runBatchAiEnrichmentByDays(true, false);
+      setEnrichProgress({
+        isOpen: true,
+        stepTitle: "Шаг 3/3: Построение маршрута...",
+        stepDetail: "Сохранение проверенных цен (на 1 чел.) и рейтингов в базу поездки...",
+        percent: 95,
+      });
+      await refreshTripData();
+      setEnrichProgress({
+        isOpen: true,
+        stepTitle: "Данные точек обновлены через ИИ",
+        stepDetail: `Успешно проверено и обогащено локаций: ${updatedCount}`,
+        percent: 100,
+        isFinished: true,
+      });
+      pushActionToast(`ИИ обновил данные ${updatedCount} точек маршрута`);
+      window.setTimeout(() => setEnrichProgress(null), 1800);
+    } catch {
+      setEnrichProgress(null);
+      pushActionToast("Не удалось обновить данные точек через ИИ");
+    }
   };
 
   const handleSaveParking = async (note?: string) => {
@@ -415,7 +506,11 @@ export const App: React.FC = () => {
       nextMode === "walking"
         ? "Пешком"
         : nextMode === "pass_through"
-        ? "Проезд по трассе (0 мин)"
+        ? "Точка трассы (0 мин)"
+        : nextMode === "transit"
+        ? "Общественный транспорт"
+        : nextMode === "cycling"
+        ? "Вело/Самокат"
         : "На авто";
     pushActionToast(`Режим для «${place.name}»: ${modeLabel}`);
   };
@@ -537,6 +632,7 @@ export const App: React.FC = () => {
         onSelectTrip={setActiveTripSlug}
         onCreateTrip={handleCreateTrip}
         onImportKml={handleImportKml}
+        onEnrichPlacesAi={handleEnrichPlacesAi}
         activeUser={activeUser}
         onSelectUser={setActiveUser}
         onSaveParking={handleSaveParking}
@@ -759,6 +855,11 @@ export const App: React.FC = () => {
         isOpen={isStatsOpen}
         onClose={() => setIsStatsOpen(false)}
         tripSlug={activeTripSlug}
+      />
+
+      <AiEnrichProgressModal
+        progress={enrichProgress}
+        onClose={() => setEnrichProgress(null)}
       />
     </div>
   );

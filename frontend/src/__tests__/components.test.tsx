@@ -6,6 +6,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AiEnrichProgressModal } from "../components/AiEnrichProgressModal";
 import { AiToastBanner } from "../components/AiToastBanner";
 import { DayTimelineSheet } from "../components/DayTimelineSheet";
 import { GeminiChatDrawer } from "../components/GeminiChatDrawer";
@@ -13,6 +14,10 @@ import { HeaderBar } from "../components/HeaderBar";
 import { MapPreviewOverlay } from "../components/MapPreviewOverlay";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import { PlaceCardModal } from "../components/PlaceCardModal";
+import {
+  DEFAULT_PLACE_LAYERS,
+  TransportModeToggle,
+} from "../components/PlaceLayerSelector";
 import { StatsExportModal } from "../components/StatsExportModal";
 import { UnplannedStopsBar } from "../components/UnplannedStopsBar";
 import { formatAiProgressStage } from "../hooks/useAiTasks";
@@ -613,10 +618,33 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
 export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promise<void> {
   const onConfirmAddPlace = vi.fn().mockResolvedValue(undefined);
   const onClosePin = vi.fn();
+  const onChangeTransportMode = vi.fn();
+
+  // Проверяем обновленные слои "Фото-стопы" (viewpoint) и "Покупки" (shopping)
+  expect(
+    DEFAULT_PLACE_LAYERS.find((l) => l.slug === "viewpoint")?.title_ru
+  ).toBe("Фото-стопы");
+  expect(
+    DEFAULT_PLACE_LAYERS.find((l) => l.slug === "shopping")?.title_ru
+  ).toBe("Покупки");
 
   render(
     <>
       <MarkdownRenderer content={"### Главная легенда\n- **Колодец любви** в замке"} />
+      <TransportModeToggle
+        mode="driving"
+        onChangeMode={onChangeTransportMode}
+      />
+      <AiEnrichProgressModal
+        progress={{
+          isOpen: true,
+          stepTitle:
+            "Шаг 2/3: ИИ проверяет типы мест, входные билеты и рейтинги (День 3 из 8)...",
+          stepDetail: "Проверено 24 точек",
+          percent: 55,
+        }}
+        onClose={vi.fn()}
+      />
       <MapPreviewOverlay
         tripSlug="slovakia-2026"
         previewPin={{
@@ -633,6 +661,19 @@ export async function testMapPreviewOverlayAndMarkdownRendererScenario(): Promis
       />
     </>
   );
+
+  // Проверяем всегда видимый выпадающий список <select> выбора способа передвижения (5 режимов)
+  const modeSelect = screen.getByLabelText(
+    "Способ передвижения до точки"
+  ) as HTMLSelectElement;
+  expect(modeSelect.options.length).toBe(5);
+  fireEvent.change(modeSelect, { target: { value: "transit" } });
+  expect(onChangeTransportMode).toHaveBeenCalledWith("transit");
+
+  // Проверяем модальное окно прогресса ИИ-проверки точек (Шаг 1/3, Шаг 2/3, Шаг 3/3)
+  expect(
+    screen.getByText(/Шаг 2\/3: ИИ проверяет типы мест, входные билеты/)
+  ).toBeInTheDocument();
 
   // MarkdownRenderer рендерит заголовок и жирный текст без сырых звездочек и решеток
   expect(screen.getByText("Главная легенда")).toBeInTheDocument();

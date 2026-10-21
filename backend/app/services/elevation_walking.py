@@ -22,37 +22,10 @@ BASE_WALK_SPEED_M_PER_MIN = 3500.0 / 60.0  # 3.5 км/ч (~58.33 м/мин)
 WALK_PATH_FACTOR = 1.25
 STEEP_DOWNHILL_GRADE_THRESHOLD = 0.08  # 8% уклон
 
-# Оффлайн-справочник известных высот (м над ур. моря) для ключевых парковок и замков Словакии
-KNOWN_SLOVAKIA_ELEVATIONS: list[tuple[float, float, float]] = [
-    (48.8912, 18.0465, 222.0),  # 1.5a Верхняя парковка Brezina (Тренчин)
-    (48.8941, 18.0447, 264.0),  # 1.5 Тренчинский замок (+42 м)
-    (48.8960, 18.0453, 211.0),  # 1.6 Центр Тренчина (-53 м от замка)
-    (48.7779, 18.5767, 294.0),  # 1.9а Парковка Бойнице
-    (48.7802, 18.5775, 322.0),  # 1.9б Замок Бойнице (+28 м)
-    (48.7901, 17.8969, 202.0),  # 1.4а Парковка Бецков
-    (48.7915, 17.8973, 245.0),  # 1.4 Замок Бецков (+43 м)
-    (49.2593, 19.3594, 498.0),  # 3.1а Парковка Оравский град
-    (49.2616, 19.3588, 562.0),  # 3.1 Оравский град (+64 м)
-    (48.9985, 20.7703, 594.0),  # 4.3в Верхняя парковка Спишский Град
-    (48.9994, 20.7675, 632.0),  # 4.3 Спишский Град (+38 м)
-    (48.3951, 17.3324, 330.0),  # 7.2а Парковка Червени-Камень
-    (48.3916, 17.3355, 344.0),  # 7.2 Замок Червени-Камень (+14 м)
-    (48.1754, 16.9792, 144.0),  # 7.6а Парковка Девин
-    (48.1739, 16.9781, 182.0),  # 7.6 Замок Девин (+38 м)
-]
-
 
 def build_elevation_key(lat: float, lng: float) -> str:
     """Формирует строковый ключ кэша высоты с точностью до 4 знаков (~11 м)."""
     return f"{lat:.4f},{lng:.4f}"
-
-
-def _lookup_offline_elevation(lat: float, lng: float) -> float | None:
-    """Ищет известную высоту точки в оффлайн-справочнике Словакии (в радиусе 180 м)."""
-    for k_lat, k_lng, elev in KNOWN_SLOVAKIA_ELEVATIONS:
-        if haversine_meters(lat, lng, k_lat, k_lng) <= 180.0:
-            return elev
-    return None
 
 
 def get_cached_elevation(db: Session | None, lat: float, lng: float) -> float | None:
@@ -128,8 +101,9 @@ async def fetch_pair_elevations(
     except Exception:
         pass
 
-    off1 = h1 if h1 is not None else (_lookup_offline_elevation(lat1, lng1) or 250.0)
-    off2 = h2 if h2 is not None else (_lookup_offline_elevation(lat2, lng2) or 250.0)
+    fallback_h = h1 if h1 is not None else (h2 if h2 is not None else 0.0)
+    off1 = h1 if h1 is not None else fallback_h
+    off2 = h2 if h2 is not None else fallback_h
     return off1, off2
 
 

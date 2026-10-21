@@ -480,6 +480,16 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
             <span>{etaInfo.slope_warning}</span>
           </span>
         )}
+
+        {etaInfo?.return_to_car_warning && (
+          <span
+            title="Обязательный пеший возврат к припаркованной машине перед следующим переездом"
+            className="inline-flex items-center gap-1 bg-surface text-green-500 border border-border rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
+          >
+            <Footprints className="w-3 h-3 shrink-0" />
+            <span>{etaInfo.return_to_car_warning}</span>
+          </span>
+        )}
       </div>
 
       {etaInfo?.has_conflict && (

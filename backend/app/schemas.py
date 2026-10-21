@@ -167,6 +167,7 @@ class PlaceResponse(BaseModel):
     rating: Optional[float]
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
+    metadata_verified_at: Optional[datetime] = None
     user_review: Optional[str]
     photos: list[str]
     force_keep_despite_conflict: bool
@@ -223,6 +224,9 @@ class RouteStopETASchema(BaseModel):
     transport_mode: str = "driving"
     elevation_gain_m: int = 0
     slope_warning: Optional[str] = None
+    return_to_car_min: int = 0
+    return_to_car_km: float = 0.0
+    return_to_car_warning: Optional[str] = None
     prev_place_id: Optional[int] = None
     prev_place_name: Optional[str] = None
     leg_coords: list[list[float]] = Field(default_factory=list)
@@ -374,3 +378,28 @@ class ReverseGeocodeResponse(BaseModel):
     rating: Optional[float] = None
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
+
+
+class EnrichPlacesAIRequest(BaseModel):
+    """Запрос на пакетное ИИ-обогащение точек маршрута (всего маршрута или конкретного дня)."""
+
+    day_number: Optional[int] = Field(
+        None,
+        description="Опциональный номер дня (1..N или 0). Если не указан, обрабатываются все дни.",
+    )
+    force_refresh: bool = Field(
+        True,
+        description="Перепроверять ли точки через ИИ принудительно.",
+    )
+    user_name: str = "Марина"
+
+
+class EnrichPlacesAIResponse(BaseModel):
+    """Ответ пакетного ИИ-обогащения точек маршрута."""
+
+    status: str = "ok"
+    day_number: Optional[int] = None
+    processed_count: int = 0
+    updated_count: int = 0
+    model_used: Optional[str] = None
+    places: list[PlaceResponse] = Field(default_factory=list)

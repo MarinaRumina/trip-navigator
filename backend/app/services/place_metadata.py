@@ -1,80 +1,89 @@
-"""Сервис обогащения точек маршрута рейтингами Google Maps (`★ 4.8`), количеством отзывов и уровнем цен (`€–€€€`).
+"""Универсальный сервис извлечения и пакетного ИИ-обогащения метаданных точек маршрута (`Place`).
 
-Обеспечивает:
-- Справочник реальных оценок и стоимости билетов / чека для ключевых локаций маршрута «Словакия 2026».
-- Автоматическое определение `rating`, `reviews_count` и `price_level` по названию, описанию KML и слою точки.
-- Извлечение обновленного рейтинга и цен из сгенерированного текста ИИ-гида (`places/{slug}.md`).
+Принципы:
+- Полное отсутствие хардкода конкретных стран, городов или достопримечательностей.
+- Отсутствие выдуманных («гипотетических») рейтингов и цен: до проверки через ИИ (или явного указания
+  в описании карты KML) `rating = None`, `reviews_count = None`, а `price_level = None`
+  (либо `"Бесплатно"` для путевых точек трасс и явно бесплатных объектов).
+- Пакетное ИИ-обогащение (`enrich_places_batch_with_ai`) через Gemini с `google_search` батчами по 10–15 точек:
+  определяет точный `layer_category`, реальный рейтинг Google Maps (`rating`, `reviews_count`),
+  стоимость билета или чека **строго на 1 взрослого человека** (`price_per_person`) и `recommended_duration_min`,
+  сохраняя результат и метку времени `metadata_verified_at` в `trip.db`.
 """
 
+import json
+from pathlib import Path
 import re
 from typing import Any
+from sqlalchemy.orm import Session
 
-# База известных точек маршрута Словакии: (ключевая подстрока в lower(), rating, reviews_count, price_level)
-KNOWN_SLOVAKIA_PLACES_META: list[tuple[str, float, int, str]] = [
-    ("бойниц", 4.8, 14520, "Вход ~15 €"),
-    ("bojnic", 4.8, 14520, "Вход ~15 €"),
-    ("тренчинский замок", 4.7, 8940, "Вход ~10 €"),
-    ("оравский град", 4.8, 12450, "Вход ~13 €"),
-    ("oravský hrad", 4.8, 12450, "Вход ~13 €"),
-    ("спишский град", 4.8, 11300, "Вход ~12 €"),
-    ("spišský hrad", 4.8, 11300, "Вход ~12 €"),
-    ("чичманы", 4.6, 3850, "Вход ~6 €"),
-    ("čičmany", 4.6, 3850, "Вход ~6 €"),
-    ("штрбске-плесо", 4.9, 16800, "Бесплатно (парковка ~6 €)"),
-    ("štrbské pleso", 4.9, 16800, "Бесплатно (парковка ~6 €)"),
-    ("бецков", 4.7, 4620, "Вход ~8 €"),
-    ("beckov", 4.7, 4620, "Вход ~8 €"),
-    ("будмерице", 4.7, 1890, "Парк бесплатно"),
-    ("budmerice", 4.7, 1890, "Парк бесплатно"),
-    ("salaš kľak", 4.6, 3420, "€€ (10–18 €)"),
-    ("salaš krajinka", 4.7, 6100, "€€ (10–18 €)"),
-    ("koliba gréta", 4.7, 2950, "€€ (12–22 €)"),
-    ("spišský salaš", 4.6, 4120, "€€ (12–20 €)"),
-    ("zlatej husi", 4.8, 1980, "€€€ (25–40 €)"),
-    ("гусиный", 4.8, 1980, "€€€ (25–40 €)"),
-    ("panský pivovar", 4.7, 1640, "€€ (14–25 €)"),
-    ("minipivovar tatras", 4.8, 2890, "€€ (14–24 €)"),
-    ("koliba u štefana", 4.6, 3150, "€€ (12–22 €)"),
-    ("pivovar hostinec", 4.7, 2100, "€€ (12–22 €)"),
-    ("meštiansky pivovar", 4.6, 4300, "€€ (14–26 €)"),
-    ("divná pani", 4.8, 2450, "€€ (6–14 €)"),
-    ("depo café", 4.8, 3120, "€ (5–10 €)"),
-    ("mačkafé", 4.7, 1250, "€ (6–12 €)"),
-    ("котокафе", 4.7, 1100, "€ (6–12 €)"),
-    ("včelovina", 4.9, 1740, "Вход + дегустация ~8 €"),
-    ("червени-камень", 4.8, 6540, "Вход ~12 €"),
-    ("červený kameň", 4.8, 6540, "Вход ~12 €"),
-    ("девин", 4.8, 9870, "Вход ~8 €"),
-    ("devín", 4.8, 9870, "Вход ~8 €"),
-    ("бетлиар", 4.8, 4320, "Парк бесплатно / Вход ~12 €"),
-    ("betliar", 4.8, 4320, "Парк бесплатно / Вход ~12 €"),
-    ("cesta v čase", 4.9, 890, "Вход ~12 €"),
-    ("базилика св. иакова", 4.9, 3200, "Вход ~5 €"),
-    ("slovenský betlehem", 4.8, 2650, "Вход ~4 €"),
-    ("манинское ущелье", 4.9, 3400, "Бесплатно"),
-    ("костолецкое ущелье", 4.8, 1450, "Бесплатно"),
-    ("чмарошский виадук", 4.9, 4100, "Бесплатно"),
-    ("дединки", 4.8, 2300, "Бесплатно"),
-    ("аэропорт братиславы", 4.1, 5600, "Логистика"),
-    ("edencars", 4.7, 420, "Прокат авто"),
-    ("bešeňová", 4.5, 11200, "€€€ (Вход ~34 €)"),
-    ("vrbov", 4.4, 5800, "€€ (Вход ~16 €)"),
-    ("aquarelax", 4.4, 3400, "€€ (Вход ~18 €)"),
-    ("братиславский град", 4.7, 28500, "Сад бесплатно / Музей ~14 €"),
-    ("голубая церковь", 4.7, 9400, "Бесплатно"),
-    ("старый город братиславы", 4.8, 19500, "Бесплатно"),
-    ("бардейов", 4.8, 6400, "Бесплатно"),
-    ("собор святой елизаветы", 4.8, 8200, "Бесплатно / Башня ~5 €"),
-    ("бргловце", 4.6, 920, "Вход ~3 €"),
-    ("нитранский замок", 4.7, 5100, "Вход ~6 €"),
-    ("зволенский замок", 4.6, 4200, "Двор бесплатно / Музей ~5 €"),
-]
+from app.models import Place, PlaceLayer, utc_now
+from app.services.gemini_agent import ask_ai_navigator_with_meta, load_trip_context
+
+VALID_SYSTEM_LAYERS = {
+    "attraction",
+    "viewpoint",
+    "parking",
+    "waypoint",
+    "snack",
+    "meal",
+    "hotel",
+    "entertainment",
+    "shopping",
+    "logistics",
+}
 
 PRICE_EXTRACT_RE = re.compile(
-    r"((?:вход|билет[а-я]*|цена|парковка|чек)[^.\n]{0,25}?\d+\s*€|\d+(?:[–-]\d+)?\s*€|бесплатно)",
+    r"((?:вход|билет[а-я]*|цена|парковка|чек)[^.\n,;]{0,30}?\d+(?:[.,]\d+)?(?:\s*[–-]\s*\d+(?:[.,]\d+)?)?\s*(?:€|евро|eur|₪|ils|\$|usd)(?:\s*/\s*(?:чел\.?|ч\.?|час))?|\d+(?:[.,]\d+)?\s*(?:€|евро|eur)\s*/\s*(?:час|ч\.?|чел\.?)|\bбесплатно\b)",
     re.IGNORECASE,
 )
-RATING_EXTRACT_RE = re.compile(r"(?:★|рейтинг[:\s]*|оценка[:\s]*)([345]\.\d)", re.IGNORECASE)
+RATING_EXTRACT_RE = re.compile(
+    r"(?:★|рейтинг(?:\s+google)?[:\s]*|оценка[:\s]*)([1-5]\.\d)",
+    re.IGNORECASE,
+)
+
+
+def format_price_per_person(raw_price: str | None, layer_category: str = "attraction") -> str | None:
+    """Нормализует строку стоимости к понятному формату на 1 взрослого человека.
+
+    Args:
+        raw_price (str | None): Исходная строка цены из KML или ответа ИИ.
+        layer_category (str): Категория слоя точки маршрута.
+
+    Returns:
+        str | None: Отформатированная цена (например, `'Вход: 10 € / чел.'`, `'Чек: 12–18 € / чел.'`, `'Бесплатно'`) или `None`.
+    """
+    if not raw_price:
+        return None
+    cleaned = re.sub(r"\s+", " ", raw_price).strip().strip(".,;")
+    if not cleaned:
+        return None
+    low = cleaned.lower()
+    if low in ("null", "none", "нет", "неизвестно", "-", "n/a"):
+        return None
+    if "бесплатн" in low or "free" in low:
+        return "Бесплатно"
+
+    # Если уже указан "/ чел" или "парковка", аккуратно капитализируем первую букву
+    if "/ чел" in low or "/чел" in low or "парковк" in low or "/ ч" in low:
+        return cleaned[0].upper() + cleaned[1:]
+
+    # Если есть сумма в валюте без указания "/ чел.", добавим суффикс "/ чел." для билетов и еды
+    has_currency = any(sym in low for sym in ("€", "евро", "eur", "$", "₪"))
+    if has_currency and layer_category in ("attraction", "entertainment", "meal", "snack"):
+        prefix = ""
+        if layer_category in ("meal", "snack") and not any(
+            w in low for w in ("чек", "порци", "обед", "ужин", "кофе", "вход")
+        ):
+            prefix = "Чек: "
+        elif layer_category in ("attraction", "entertainment") and not any(
+            w in low for w in ("вход", "билет", "экскурси", "терм")
+        ):
+            prefix = "Вход: "
+        base_str = f"{prefix}{cleaned}"
+        return f"{base_str[0].upper() + base_str[1:]} / чел."
+
+    return cleaned[0].upper() + cleaned[1:]
 
 
 def enrich_place_metadata(
@@ -84,77 +93,70 @@ def enrich_place_metadata(
     lat: float | None = None,
     lng: float | None = None,
 ) -> dict[str, Any]:
-    """Определяет рейтинг Google Maps (`rating`), число отзывов (`reviews_count`) и уровень цен (`price_level`).
+    """Извлекает только явно указанные в описании KML метаданные без выдуманных шаблонных цен и рейтингов.
+
+    Если в тексте описания нет явного рейтинга или цены, возвращает `rating = None`, `reviews_count = None`
+    и `price_level = None` (либо `'Бесплатно'` для путевых точек трасс и явно бесплатных объектов),
+    чтобы точка получила честные проверенные данные через пакетное ИИ-обогащение (`enrich_places_batch_with_ai`).
 
     Args:
         name (str): Название локации.
         description (str): Описание локации из KML или заметки.
-        layer_category (str): Категория слоя точки (`attraction`, `viewpoint`, `parking`, `waypoint`, `snack`, `meal` и т.д.).
-        lat (float | None): Опциональная широта локации.
-        lng (float | None): Опциональная долгота локации.
+        layer_category (str): Категория слоя точки (`attraction`, `viewpoint`, `parking`, `waypoint` и т.д.).
+        lat (float | None): Широта локации (не используется для хардкода).
+        lng (float | None): Долгота локации (не используется для хардкода).
 
     Returns:
         dict[str, Any]: Словарь с ключами `rating`, `reviews_count`, `price_level`.
     """
     _ = (lat, lng)
-    n_low = name.lower()
+    n_low = (name or "").lower()
     desc_low = (description or "").lower()
+    combined_low = f"{n_low} {desc_low}"
 
-    # 1. Извлекаем явное указание цены из KML-описания, если оно есть
+    # 1. Извлекаем только явно присутствующую цену из текста KML
     explicit_price: str | None = None
     price_match = PRICE_EXTRACT_RE.search(description or "")
     if price_match:
-        raw_p = price_match.group(1).strip()
-        explicit_price = raw_p[0].upper() + raw_p[1:] if raw_p else None
+        explicit_price = format_price_per_person(price_match.group(1), layer_category)
 
-    # 2. Проверяем справочник известных локаций Словакии 2026
-    for keyword, rating_val, reviews_val, default_price in KNOWN_SLOVAKIA_PLACES_META:
-        if keyword in n_low or keyword in desc_low:
-            if layer_category == "parking":
-                return {
-                    "rating": 4.4,
-                    "reviews_count": 180,
-                    "price_level": explicit_price or ("Бесплатно" if "бесплатн" in n_low or "бесплатн" in desc_low else "Парковка ~2–5 €"),
-                }
-            return {
-                "rating": rating_val,
-                "reviews_count": reviews_val,
-                "price_level": explicit_price or default_price,
-            }
+    # 2. Извлекаем только явно указанный рейтинг из текста KML (если автор карты записал его в заметку)
+    explicit_rating: float | None = None
+    r_match = RATING_EXTRACT_RE.search(description or "")
+    if r_match:
+        try:
+            val = float(r_match.group(1))
+            if 1.0 <= val <= 5.0:
+                explicit_rating = val
+        except ValueError:
+            pass
 
-    # 3. Умные значения по умолчанию по типу слоя (PlaceLayer)
-    if layer_category == "parking":
-        price = explicit_price or ("Бесплатно" if "бесплатн" in n_low or "бесплатн" in desc_low else "Парковка ~2–4 €")
-        return {"rating": 4.3, "reviews_count": 120, "price_level": price}
+    # 3. Очевидные бесплатные категории (путевые точки трасс или явная пометка "бесплатно")
     if layer_category == "waypoint":
-        return {"rating": 4.7, "reviews_count": 95, "price_level": "Бесплатно"}
-    if layer_category == "viewpoint":
-        return {"rating": 4.8, "reviews_count": 410, "price_level": explicit_price or "Бесплатно"}
-    if layer_category == "snack":
-        return {"rating": 4.6, "reviews_count": 680, "price_level": explicit_price or "€ (5–12 €)"}
-    if layer_category in ("meal", "food"):
-        return {"rating": 4.7, "reviews_count": 1250, "price_level": explicit_price or "€€ (12–24 €)"}
-    if layer_category == "hotel":
-        return {"rating": 4.6, "reviews_count": 540, "price_level": explicit_price or "€€ (Ночлег)"}
-    if layer_category == "entertainment":
-        return {"rating": 4.6, "reviews_count": 980, "price_level": explicit_price or "€€ (12–25 €)"}
-    if layer_category == "logistics":
-        return {"rating": 4.5, "reviews_count": 320, "price_level": explicit_price or "Логистика"}
+        return {
+            "rating": explicit_rating,
+            "reviews_count": None,
+            "price_level": "Бесплатно",
+        }
 
-    # Для достопримечательностей / прогулок
-    if "прогулка" in n_low or "площадь" in n_low or "парк" in n_low or "ущелье" in n_low or "озеро" in n_low:
-        return {"rating": 4.7, "reviews_count": 1150, "price_level": explicit_price or "Бесплатно"}
-    return {"rating": 4.7, "reviews_count": 1400, "price_level": explicit_price or "Вход ~8–12 €"}
+    if "бесплатн" in combined_low and explicit_price is None:
+        explicit_price = "Бесплатно"
+
+    return {
+        "rating": explicit_rating,
+        "reviews_count": None,
+        "price_level": explicit_price,
+    }
 
 
 def parse_ai_guide_metadata(markdown_text: str) -> dict[str, Any]:
-    """Извлекает рейтинг (`rating`) и ценовой уровень (`price_level`) из сгенерированного ИИ-гида.
+    """Извлекает рейтинг (`rating`), отзывы (`reviews_count`) и цену на 1 человека (`price_level`) из ИИ-гида.
 
     Args:
         markdown_text (str): Текст ответа ИИ-модели в формате Markdown.
 
     Returns:
-        dict[str, Any]: Найденные поля `rating` и/или `price_level`.
+        dict[str, Any]: Найденные поля `rating`, `reviews_count`, `price_level`.
     """
     result: dict[str, Any] = {
         "rating": None,
@@ -181,8 +183,202 @@ def parse_ai_guide_metadata(markdown_text: str) -> dict[str, Any]:
 
     p_match = PRICE_EXTRACT_RE.search(markdown_text)
     if p_match:
-        raw_p = p_match.group(1).strip()
-        if raw_p:
-            result["price_level"] = raw_p[0].upper() + raw_p[1:]
+        result["price_level"] = format_price_per_person(p_match.group(1))
 
     return result
+
+
+def _extract_json_array_from_text(raw_text: str) -> list[dict[str, Any]]:
+    """Безопасно извлекает массив или объект JSON из ответа LLM (включая Markdown-блоки ```json)."""
+    if not raw_text:
+        return []
+    cleaned = raw_text.strip()
+    fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fence_match:
+        cleaned = fence_match.group(1).strip()
+
+    for candidate in (cleaned,):
+        try:
+            parsed = json.loads(candidate)
+            if isinstance(parsed, list):
+                return [item for item in parsed if isinstance(item, dict)]
+            if isinstance(parsed, dict):
+                for key in ("places", "items", "results", "data"):
+                    if isinstance(parsed.get(key), list):
+                        return [item for item in parsed[key] if isinstance(item, dict)]
+                return [parsed]
+        except Exception:
+            pass
+
+    # Попытка вырезать первый JSON-массив [...] из произвольного текста
+    arr_start = cleaned.find("[")
+    arr_end = cleaned.rfind("]")
+    if arr_start != -1 and arr_end > arr_start:
+        try:
+            parsed = json.loads(cleaned[arr_start : arr_end + 1])
+            if isinstance(parsed, list):
+                return [item for item in parsed if isinstance(item, dict)]
+        except Exception:
+            pass
+    return []
+
+
+async def enrich_places_batch_with_ai(
+    db: Session,
+    trip_dir: Path,
+    day_number: int | None = None,
+    force_refresh: bool = True,
+    batch_size: int = 12,
+) -> dict[str, Any]:
+    """Пакетно проверяет и обогащает точки маршрута через ИИ Gemini с `google_search`.
+
+    Отправляет точки батчами по `batch_size` (10–15 точек за 1 запрос) и запрашивает строгий JSON:
+    - `id`: ID точки в БД;
+    - `layer_category`: проверенный слой точки (`attraction`, `viewpoint`, `parking`, `waypoint`,
+      `snack`, `meal`, `hotel`, `entertainment`, `shopping`, `logistics`);
+    - `rating`: реальный рейтинг места в Google Maps (`1.0..5.0` или `null` для простых участков трасс);
+    - `reviews_count`: реальное/ориентировочное число отзывов в Google Maps (`int` или `null`);
+    - `price_per_person`: реальная стоимость входного билета **на 1 взрослого человека**
+      (например, `"Вход: 12 € / чел."`, `"Бесплатно"`, а для кафе/ресторанов — средний чек
+      **на 1 человека**, например `"Чек: 12–18 € / чел."`);
+    - `recommended_duration_min`: рекомендуемое время на объекте в минутах.
+
+    Args:
+        db (Session): Активная сессия базы данных поездки.
+        trip_dir (Path): Папка поездки (`data/trips/{trip_slug}`).
+        day_number (int | None): Конкретный день маршрута или `None` для всех точек поездки.
+        force_refresh (bool): Обновлять ли точки, у которых уже есть `metadata_verified_at`.
+        batch_size (int): Размер одного батча точек (по умолчанию 12).
+
+    Returns:
+        dict[str, Any]: Статистика обработки (`processed_count`, `updated_count`, `model_used`).
+    """
+    query = db.query(Place)
+    if day_number is not None:
+        query = query.filter(Place.day_number == day_number)
+    places = query.order_by(Place.day_number.asc(), Place.sort_order.asc(), Place.id.asc()).all()
+
+    if not force_refresh:
+        places = [p for p in places if p.metadata_verified_at is None]
+
+    if not places:
+        return {
+            "processed_count": 0,
+            "updated_count": 0,
+            "model_used": None,
+        }
+
+    valid_layers = set(VALID_SYSTEM_LAYERS) | {
+        row.slug for row in db.query(PlaceLayer).all()
+    }
+    sys_context = load_trip_context(trip_dir)
+    places_dir = trip_dir / "places"
+
+    total_processed = 0
+    total_updated = 0
+    last_model_used: str | None = None
+
+    for start_idx in range(0, len(places), batch_size):
+        batch = places[start_idx : start_idx + batch_size]
+        total_processed += len(batch)
+
+        items_payload: list[dict[str, Any]] = []
+        for pl in batch:
+            md_file = places_dir / f"{pl.slug}.md"
+            notes_snippet = ""
+            if md_file.exists():
+                raw_md = md_file.read_text(encoding="utf-8")
+                notes_snippet = re.sub(r"\s+", " ", raw_md).strip()[:280]
+            items_payload.append(
+                {
+                    "id": pl.id,
+                    "name": pl.name,
+                    "lat": round(pl.lat, 5),
+                    "lng": round(pl.lng, 5),
+                    "current_layer": pl.layer_category,
+                    "notes": notes_snippet,
+                }
+            )
+
+        prompt = (
+            "Проведи точную проверку списка точек маршрута по их названию, описанию и координатам GPS.\n"
+            "Для КАЖДОЙ точки верни проверенные данные в формате JSON-массива объектов `[{...}, ...]`:\n"
+            "- `id` (int): точный ID точки из входного списка;\n"
+            "- `layer_category` (str): один из слоев (`attraction`, `viewpoint`, `parking`, `waypoint`, "
+            "`snack`, `meal`, `hotel`, `entertainment`, `shopping`, `logistics`). "
+            "Важно: дорожные аномалии, смотровые площадки, панорамные мосты и виадуки — это `viewpoint`; "
+            "супермаркеты, торговые центры и сувенирные лавки — `shopping`; путевые точки трасс — `waypoint`;\n"
+            "- `rating` (float | null): реальный рейтинг места в Google Maps (например `4.8`), "
+            "или `null`, если это просто участок трассы (`waypoint`) без карточки в Google Maps;\n"
+            "- `reviews_count` (int | null): примерное количество отзывов в Google Maps (например `3400`) или `null`;\n"
+            "- `price_per_person` (str): ТОЛЬКО реальная стоимость входного билета НА 1 ВЗРОСЛОГО ЧЕЛОВЕКА "
+            "(например: `\"Вход: 12 € / чел.\"` или `\"Бесплатно\"` для бесплатных природных ущелий, озер, площадей, "
+            "лесных дорог, гравитационных аномалий, виадуков и бесплатных парковок; для платных парковок — "
+            "`\"Парковка: ~2–3 €\"`; для кафе/ресторанов/колыб — средний чек НА 1 ЧЕЛОВЕКА, например `\"Чек: 12–18 € / чел.\"`);\n"
+            "- `recommended_duration_min` (int): рекомендуемое время осмотра в минутах (`0` для `parking`, `waypoint`, `hotel`; "
+            "`15–25` для `viewpoint`; `35–45` для `snack`/`shopping`; `60` для `meal`; `60–120` для замков и музеев).\n\n"
+            f"ВХОДНОЙ СПИСОК ТОЧЕК:\n{json.dumps(items_payload, ensure_ascii=False, indent=2)}\n\n"
+            "Верни ТОЛЬКО валидный JSON-массив `[{...}]` без лишнего текста."
+        )
+
+        ai_res = await ask_ai_navigator_with_meta(
+            prompt=prompt,
+            system_context=sys_context,
+            use_google_search=True,
+            expect_json=False,
+        )
+        if ai_res.is_error:
+            continue
+        if ai_res.model_used:
+            last_model_used = ai_res.model_used
+
+        enriched_items = _extract_json_array_from_text(ai_res.text)
+        by_id: dict[int, dict[str, Any]] = {}
+        for item in enriched_items:
+            raw_id = item.get("id")
+            if isinstance(raw_id, int) or (isinstance(raw_id, str) and raw_id.isdigit()):
+                by_id[int(raw_id)] = item
+
+        now_ts = utc_now()
+        for pl in batch:
+            info = by_id.get(pl.id)
+            if not info:
+                continue
+
+            new_layer = str(info.get("layer_category") or "").strip().lower()
+            if new_layer in valid_layers and pl.layer_category not in ("parking", "waypoint"):
+                pl.layer_category = new_layer
+
+            raw_rating = info.get("rating")
+            if isinstance(raw_rating, (int, float)) and 1.0 <= float(raw_rating) <= 5.0:
+                pl.rating = round(float(raw_rating), 1)
+            elif raw_rating is None and pl.layer_category == "waypoint":
+                pl.rating = None
+
+            raw_reviews = info.get("reviews_count")
+            if isinstance(raw_reviews, (int, float)) and int(raw_reviews) >= 0:
+                pl.reviews_count = int(raw_reviews)
+            elif raw_reviews is None and pl.layer_category == "waypoint":
+                pl.reviews_count = None
+
+            raw_price = info.get("price_per_person") or info.get("price_level")
+            if isinstance(raw_price, str) and raw_price.strip():
+                pl.price_level = format_price_per_person(raw_price, pl.layer_category)
+
+            raw_dur = info.get("recommended_duration_min")
+            if isinstance(raw_dur, (int, float)) and 0 <= int(raw_dur) <= 360:
+                if pl.layer_category in ("parking", "waypoint", "hotel"):
+                    pl.planned_duration_min = 0
+                elif pl.planned_duration_min in (0, 20, 35, 60, 90):
+                    pl.planned_duration_min = int(raw_dur)
+
+            pl.metadata_verified_at = now_ts
+            total_updated += 1
+
+        db.commit()
+
+    return {
+        "processed_count": total_processed,
+        "updated_count": total_updated,
+        "model_used": last_model_used,
+    }

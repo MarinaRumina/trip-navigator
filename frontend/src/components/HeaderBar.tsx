@@ -16,6 +16,7 @@ import {
   Loader2,
   Moon,
   Navigation,
+  Sparkles,
   Sun,
   Upload,
   UserCheck,
@@ -38,6 +39,7 @@ export interface HeaderBarProps {
   onSelectTrip: (slug: string) => void;
   onCreateTrip: (name: string) => Promise<void>;
   onImportKml: (file: File) => Promise<void>;
+  onEnrichPlacesAi?: () => Promise<void>;
   activeUser: ParticipantName;
   onSelectUser: (user: ParticipantName) => void;
   onSaveParking: (note?: string) => Promise<void>;
@@ -65,6 +67,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onSelectTrip,
   onCreateTrip,
   onImportKml,
+  onEnrichPlacesAi,
   activeUser,
   onSelectUser,
   onSaveParking,
@@ -150,6 +153,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <Upload className="w-3.5 h-3.5" />
             <span className="hidden md:inline">{t.importKml}</span>
           </button>
+
+          {onEnrichPlacesAi && (
+            <button
+              type="button"
+              onClick={() => onEnrichPlacesAi()}
+              title="Пакетная проверка типов мест, входных билетов (на 1 чел.) и рейтингов Google Maps через ИИ"
+              className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded-lg px-2 py-1.5 text-xs font-semibold"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">
+                ✨ Обновить данные точек через ИИ
+              </span>
+              <span className="xl:hidden">✨ ИИ-данные</span>
+            </button>
+          )}
         </div>
 
         {/* Участник, парковка, бюджет, ИИ, отчет, тема и язык */}

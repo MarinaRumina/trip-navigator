@@ -60,6 +60,7 @@ def _ensure_schema_migrations(engine: Engine) -> None:
                 ("linked_place_id", "ALTER TABLE places ADD COLUMN linked_place_id INTEGER;"),
                 ("reviews_count", "ALTER TABLE places ADD COLUMN reviews_count INTEGER;"),
                 ("price_level", "ALTER TABLE places ADD COLUMN price_level VARCHAR;"),
+                ("metadata_verified_at", "ALTER TABLE places ADD COLUMN metadata_verified_at DATETIME;"),
             ]
             for col_name, ddl in migrations:
                 if col_name not in place_cols:

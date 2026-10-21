@@ -25,8 +25,8 @@ PRE_SEEDED_PLACE_LAYERS: list[dict[str, Any]] = [
     },
     {
         "slug": "viewpoint",
-        "title_ru": "Смотровые / Фото-стопы",
-        "title_he": "תצפיות / עצירות צילום",
+        "title_ru": "Фото-стопы",
+        "title_he": "עצירות צילום",
         "icon_name": "Camera",
         "color_hex": "#0ea5e9",
         "default_duration_min": 20,
@@ -94,6 +94,16 @@ PRE_SEEDED_PLACE_LAYERS: list[dict[str, Any]] = [
         "is_system": True,
     },
     {
+        "slug": "shopping",
+        "title_ru": "Покупки",
+        "title_he": "קניות / מזכרות",
+        "icon_name": "ShoppingBag",
+        "color_hex": "#ec4899",
+        "default_duration_min": 45,
+        "default_transport_mode": "driving",
+        "is_system": True,
+    },
+    {
         "slug": "logistics",
         "title_ru": "Логистика (Аэропорт / Прокат авто)",
         "title_he": "לוגיסטיקה (שדה תעופה / רכב)",
@@ -107,15 +117,19 @@ PRE_SEEDED_PLACE_LAYERS: list[dict[str, Any]] = [
 
 
 def seed_place_layers(session: Session) -> None:
-    """Идемпотентно предзаполняет базовые системные слои `PlaceLayer` в БД поездки.
+    """Идемпотентно предзаполняет и актуализирует базовые системные слои `PlaceLayer` в БД поездки.
 
     Args:
         session (Session): Активная сессия SQLAlchemy.
     """
-    existing = {row.slug for row in session.query(PlaceLayer).all()}
+    existing_map = {row.slug: row for row in session.query(PlaceLayer).all()}
     for item in PRE_SEEDED_PLACE_LAYERS:
-        if item["slug"] not in existing:
+        slug = item["slug"]
+        if slug not in existing_map:
             session.add(PlaceLayer(**item))
+        elif slug == "viewpoint" and existing_map[slug].title_ru == "Смотровые / Фото-стопы":
+            existing_map[slug].title_ru = item["title_ru"]
+            existing_map[slug].title_he = item["title_he"]
 
 
 def get_layer_by_slug(db: Session, slug: str) -> PlaceLayer | None:

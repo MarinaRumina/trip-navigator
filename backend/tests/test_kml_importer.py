@@ -199,10 +199,29 @@ def test_analyze_place_semantics_categories_and_durations():
     assert sem_opt["is_optional"] is True
     assert sem_opt["is_active_in_route"] is False
 
-    # Крупная локация (замок) -> 60 мин, световой день
+    # Крупная локация (замок) -> 60 мин, световой день, без выдуманного рейтинга/цены
     sem_castle = analyze_place_semantics("Оравский Град (Oravský hrad)")
     assert sem_castle["planned_duration_min"] == 60
     assert sem_castle["requires_daylight"] is True
+    assert sem_castle["rating"] is None
+    assert sem_castle["price_level"] is None
+
+    # Гравитационная аномалия (бесплатная лесная дорога) НЕ получает фейковую цену замка Бойнице
+    sem_anom = analyze_place_semantics(
+        "2.1в. [ОПЦ] Zliechovská anomália (Гравитационная аномалия)",
+        "Выезд из Бойнице через Nitrianske Rudno и Valaská Belá - оптическая гравитационная аномалия",
+    )
+    assert sem_anom["layer_category"] == "viewpoint"
+    assert sem_anom["rating"] is None
+    assert sem_anom["reviews_count"] is None
+    assert sem_anom["price_level"] is None
+
+    # Торговый центр / супермаркет -> слой shopping ("Покупки")
+    sem_shop = analyze_place_semantics(
+        "8.5. [ОПЦИЯ ЗА СЫРАМИ] ТЦ Avion Shopping Park (Kaufland по пути в аэропорт)"
+    )
+    assert sem_shop["layer_category"] == "shopping"
+    assert sem_shop["planned_duration_min"] == 45
 
 
 def test_import_kml_parking_walk_chain_and_branches():
@@ -287,8 +306,9 @@ def test_import_kml_parking_walk_chain_and_branches():
         assert castle_main is not None and castle_main.is_active_in_route is True
         assert castle_main.transport_mode == "walking"
         assert castle_main.linked_place_id == castle_park.id
-        assert castle_main.rating is not None and castle_main.rating >= 4.5
-        assert castle_main.price_level is not None
+        # Без ИИ-проверки рейтинг не выдумывается, а явная цена из KML ("Вход 15 €") форматируется на 1 взрослого человека
+        assert castle_main.rating is None
+        assert castle_main.price_level == "Вход 15 € / чел."
 
         # Ветка альтернатив Дня 2: ОПЦ 1 (2.5а и 2.5в) ВКЛЮЧЕНА по умолчанию, ОПЦ 2 (2.6) ВЫКЛЮЧЕНА по умолчанию
         opt1_road = db.query(Place).filter(Place.name.contains("2.5а")).first()
@@ -312,3 +332,85 @@ def test_import_kml_parking_walk_chain_and_branches():
         assert castle_main.day_number == 4
         assert castle_main.user_review == "Потрясающий замок!"
         assert castle_main.updated_by == "Дима"
+
+
+async def test_batch_ai_enrichment_and_price_per_person(monkeypatch):
+    """Проверяет пакетное ИИ-обогащение (`enrich_places_batch_with_ai`) и форматирование цен на 1 человека."""
+    from app.services.gemini_agent import AIResponse
+    from app.services.place_metadata import enrich_places_batch_with_ai, format_price_per_person
+
+    assert format_price_per_person("12 €", "attraction") == "Вход: 12 € / чел."
+    assert format_price_per_person("14–18 €", "meal") == "Чек: 14–18 € / чел."
+    assert format_price_per_person("Бесплатно", "viewpoint") == "Бесплатно"
+
+    trip_dir = get_trip_dir("slovakia-2026")
+    with create_session_for_trip("slovakia-2026") as db:
+        p1 = Place(
+            slug="d2_anom",
+            name="2.1в. [ОПЦ] Zliechovská anomália (Гравитационная аномалия)",
+            lat=48.8878,
+            lng=18.4368,
+            day_number=2,
+            sort_order=1,
+            layer_category="attraction",
+        )
+        p2 = Place(
+            slug="d2_bojnice",
+            name="1.9б. Замок Бойнице (Bojnický zámok)",
+            lat=48.7799,
+            lng=18.5775,
+            day_number=2,
+            sort_order=2,
+            layer_category="attraction",
+        )
+        db.add_all([p1, p2])
+        db.commit()
+
+        async def _fake_ai(*args, **kwargs):
+            _ = (args, kwargs)
+            return AIResponse(
+                text=f"""```json
+[
+  {{
+    "id": {p1.id},
+    "layer_category": "viewpoint",
+    "rating": 4.4,
+    "reviews_count": 85,
+    "price_per_person": "Бесплатно",
+    "recommended_duration_min": 15
+  }},
+  {{
+    "id": {p2.id},
+    "layer_category": "attraction",
+    "rating": 4.8,
+    "reviews_count": 14500,
+    "price_per_person": "15 €",
+    "recommended_duration_min": 90
+  }}
+]
+```""",
+                model_used="gemini-2.5-flash",
+                is_error=False,
+            )
+
+        monkeypatch.setattr("app.services.place_metadata.ask_ai_navigator_with_meta", _fake_ai)
+
+        res = await enrich_places_batch_with_ai(db, trip_dir, day_number=2, force_refresh=True)
+        assert res["processed_count"] >= 2
+        assert res["updated_count"] == 2
+        assert res["model_used"] == "gemini-2.5-flash"
+
+        db.refresh(p1)
+        db.refresh(p2)
+        assert p1.layer_category == "viewpoint"
+        assert p1.price_level == "Бесплатно"
+        assert p1.rating == 4.4
+        assert p1.reviews_count == 85
+        assert p1.metadata_verified_at is not None
+
+        assert p2.layer_category == "attraction"
+        assert p2.price_level == "Вход: 15 € / чел."
+        assert p2.rating == 4.8
+        assert p2.reviews_count == 14500
+        assert p2.metadata_verified_at is not None
+

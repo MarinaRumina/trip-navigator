@@ -464,3 +464,25 @@ export async function reverseGeocodePoint(
   );
 }
 
+/** Запускает пакетное ИИ-обогащение точек маршрута (всего маршрута или конкретного дня). */
+export async function enrichPlacesWithAI(
+  tripSlug: string,
+  payload: {
+    day_number?: number | null;
+    force_refresh?: boolean;
+    user_name?: string;
+  } = {}
+): Promise<{
+  status: string;
+  day_number: number | null;
+  processed_count: number;
+  updated_count: number;
+  model_used?: string | null;
+  places: Place[];
+}> {
+  return requestJson(`/api/trips/${tripSlug}/enrich-places-ai`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
