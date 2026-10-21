@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Скрипт единого управления серверами разработки TripPilot (Backend FastAPI :8000 + Frontend Vite :5173)
 # Команды: start | stop | restart | status
+# Поддерживает полную отвязку процессов от терминала (setsid / start_new_session=True + SIGHUP ignore),
+# чтобы фоновые серверы выживали после закрытия subshell агента в macOS.
 
 set -euo pipefail
 
@@ -10,8 +12,55 @@ BACKEND_PID_FILE="${LOG_DIR}/backend.pid"
 FRONTEND_PID_FILE="${LOG_DIR}/frontend.pid"
 BACKEND_LOG="${LOG_DIR}/backend.log"
 FRONTEND_LOG="${LOG_DIR}/frontend.log"
+PYTHON_BIN="${ROOT_DIR}/backend/.venv/bin/python"
 
 mkdir -p "${LOG_DIR}"
+
+spawn_detached_daemon() {
+  local workdir="$1"
+  local pid_file="$2"
+  local log_file="$3"
+  shift 3
+
+  "${PYTHON_BIN}" - "${workdir}" "${pid_file}" "${log_file}" "$@" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+
+workdir = sys.argv[1]
+pid_file = sys.argv[2]
+log_file = sys.argv[3]
+cmd = sys.argv[4:]
+
+# Двойной fork + setsid отвязывает демон от управляющего терминала и subshell агента
+pid = os.fork()
+if pid > 0:
+    os._exit(0)
+
+os.setsid()
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+pid2 = os.fork()
+if pid2 > 0:
+    os._exit(0)
+
+os.chdir(workdir)
+with open(log_file, "ab", buffering=0) as lf:
+    proc = subprocess.Popen(
+        cmd,
+        cwd=workdir,
+        stdin=subprocess.DEVNULL,
+        stdout=lf,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        close_fds=True,
+    )
+    with open(pid_file, "w", encoding="utf-8") as pf:
+        pf.write(str(proc.pid))
+os._exit(0)
+PY
+}
 
 kill_port_processes() {
   local port="$1"
@@ -63,51 +112,37 @@ stop_servers() {
 }
 
 start_servers() {
-  stop_servers
+  if curl -sf "http://localhost:8000/api/trips" >/dev/null 2>&1; then
+    echo "[TripPilot] Backend уже запущен на http://localhost:8000 — обновляем timestamps для --reload."
+    touch "${ROOT_DIR}/backend/app/main.py"
+  else
+    echo "[TripPilot] Запускаем отвязанный Backend (uvicorn --reload) на порту 8000..."
+    spawn_detached_daemon \
+      "${ROOT_DIR}/backend" \
+      "${BACKEND_PID_FILE}" \
+      "${BACKEND_LOG}" \
+      "${ROOT_DIR}/backend/.venv/bin/uvicorn" app.main:app --reload --host 0.0.0.0 --port 8000
+  fi
 
-  echo "[TripPilot] Запускаем Backend (FastAPI / Uvicorn) на порту 8000..."
-  (
-    cd "${ROOT_DIR}/backend"
-    nohup .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 < /dev/null > "${BACKEND_LOG}" 2>&1 &
-    echo $! > "${BACKEND_PID_FILE}"
-  )
+  if curl -sf "http://localhost:5173" >/dev/null 2>&1; then
+    echo "[TripPilot] Frontend уже запущен на http://localhost:5173 (HMR активен)."
+  else
+    echo "[TripPilot] Запускаем отвязанный Frontend (Vite) на порту 5173..."
+    spawn_detached_daemon \
+      "${ROOT_DIR}/frontend" \
+      "${FRONTEND_PID_FILE}" \
+      "${FRONTEND_LOG}" \
+      "${ROOT_DIR}/frontend/node_modules/.bin/vite" --host 0.0.0.0 --port 5173
+  fi
 
-  local ready=0
-  for _ in {1..30}; do
-    if curl -sf "http://127.0.0.1:8000/api/health" >/dev/null 2>&1; then
-      ready=1
+  sleep 2
+
+  for _ in {1..20}; do
+    if curl -sf "http://localhost:8000/api/trips" >/dev/null 2>&1 && curl -sf "http://localhost:5173" >/dev/null 2>&1; then
       break
     fi
     sleep 0.25
   done
-
-  if [[ "${ready}" -eq 1 ]]; then
-    echo "[TripPilot] Backend готов: http://localhost:8000 (PID $(cat "${BACKEND_PID_FILE}"))"
-  else
-    echo "[TripPilot] Внимание: Backend еще инициализируется, проверьте ${BACKEND_LOG}"
-  fi
-
-  echo "[TripPilot] Запускаем Frontend (Vite) на порту 5173..."
-  (
-    cd "${ROOT_DIR}/frontend"
-    nohup ./node_modules/.bin/vite --host 0.0.0.0 --port 5173 < /dev/null > "${FRONTEND_LOG}" 2>&1 &
-    echo $! > "${FRONTEND_PID_FILE}"
-  )
-
-  local fready=0
-  for _ in {1..30}; do
-    if curl -sf "http://127.0.0.1:5173" >/dev/null 2>&1; then
-      fready=1
-      break
-    fi
-    sleep 0.25
-  done
-
-  if [[ "${fready}" -eq 1 ]]; then
-    echo "[TripPilot] Frontend готов: http://localhost:5173 (PID $(cat "${FRONTEND_PID_FILE}"))"
-  else
-    echo "[TripPilot] Внимание: Frontend еще инициализируется, проверьте ${FRONTEND_LOG}"
-  fi
 
   status_servers
 }
@@ -115,17 +150,17 @@ start_servers() {
 status_servers() {
   echo "------------------------------------------------------------"
   echo "Статус серверов TripPilot:"
-  if curl -sf "http://127.0.0.1:8000/api/health" >/dev/null 2>&1; then
+  if curl -sf "http://localhost:8000/api/trips" >/dev/null 2>&1; then
     local bpid=""
     if command -v lsof >/dev/null 2>&1; then
       bpid="$(lsof -ti :8000 2>/dev/null | tr '\n' ' ' || true)"
     fi
-    echo "  [RUNNING] Backend API:  http://localhost:8000 (PID: ${bpid:-active}) | Лог: logs/backend.log"
+    echo "  [RUNNING] Backend API:  http://localhost:8000/api/trips (PID: ${bpid:-active}) | Лог: logs/backend.log"
   else
     echo "  [STOPPED] Backend API:  порт 8000 свободен"
   fi
 
-  if curl -sf "http://127.0.0.1:5173" >/dev/null 2>&1; then
+  if curl -sf "http://localhost:5173" >/dev/null 2>&1; then
     local fpid=""
     if command -v lsof >/dev/null 2>&1; then
       fpid="$(lsof -ti :5173 2>/dev/null | tr '\n' ' ' || true)"
