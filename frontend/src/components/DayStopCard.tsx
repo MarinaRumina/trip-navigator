@@ -8,7 +8,7 @@
  * - Клик в любом свободном месте карточки (по названию, фону, строке времени) выбирает точку, подсвечивает в списке и приближает на карте.
  * - Поддержку перетаскивания (Drag-and-Drop) для изменения порядка точек дня.
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Car,
@@ -26,6 +26,7 @@ import {
   LayerCategory,
   Place,
   PlaceLayer,
+  RouteSegmentGroup,
   RouteStopETA,
   TransportMode,
 } from "../types";
@@ -37,6 +38,7 @@ import {
   PlaceRatingPriceBadges,
   TransportModeToggle,
 } from "./PlaceLayerSelector";
+import { PlaceGroupBadges } from "./RouteGroupBar";
 
 export interface DayStopCardProps {
   place: Place;
@@ -45,6 +47,10 @@ export interface DayStopCardProps {
   previewPlaceId: number | null;
   isHighlighted: boolean;
   isLegSelected: boolean;
+  isSelectedInMulti?: boolean;
+  isMultiSelectMode?: boolean;
+  memberGroups?: RouteSegmentGroup[];
+  allDayGroups?: RouteSegmentGroup[];
   alternativeLabel?: string | null;
   layers?: PlaceLayer[];
   precedingWaypoints?: NavCoord[];
@@ -71,6 +77,15 @@ export interface DayStopCardProps {
   onOpenPlaceModal: (place: Place) => void;
   onFocusPlace: (place: Place) => void;
   onSelectLeg: (stopPlaceId: number) => void;
+  onCardSelectClick?: (
+    place: Place,
+    modifiers: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
+  ) => void;
+  onCardLongPress?: (place: Place) => void;
+  onSelectGroup?: (groupId: number) => void;
+  onAddPlaceToGroup?: (groupId: number, placeId: number) => Promise<void>;
+  onRemovePlaceFromGroup?: (groupId: number, placeId: number) => Promise<void>;
+  onCreateGroupFromSinglePlace?: (place: Place) => Promise<void>;
   isDragOver?: boolean;
   onDragStartCard?: (placeId: number) => void;
   onDragOverCard?: (e: React.DragEvent, placeId: number) => void;
@@ -93,6 +108,10 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   previewPlaceId,
   isHighlighted,
   isLegSelected,
+  isSelectedInMulti = false,
+  isMultiSelectMode = false,
+  memberGroups = [],
+  allDayGroups = [],
   alternativeLabel,
   layers,
   precedingWaypoints,
@@ -112,6 +131,12 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   onOpenPlaceModal,
   onFocusPlace,
   onSelectLeg,
+  onCardSelectClick,
+  onCardLongPress,
+  onSelectGroup,
+  onAddPlaceToGroup,
+  onRemovePlaceFromGroup,
+  onCreateGroupFromSinglePlace,
   isDragOver = false,
   onDragStartCard,
   onDragOverCard,
@@ -126,6 +151,24 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   );
   const [isRenaming, setIsRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(place.name);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleStartLongPress = () => {
+    clearLongPressTimer();
+    longPressTriggeredRef.current = false;
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      onCardLongPress?.(place);
+    }, 400);
+  };
 
   useEffect(() => {
     setNameDraft(place.name);
@@ -179,17 +222,35 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         onDropOnCard?.(place.id);
       }}
       onDragEnd={() => onDragEndCard?.()}
-      onClick={() => onFocusPlace(place)}
+      onPointerDown={handleStartLongPress}
+      onPointerUp={clearLongPressTimer}
+      onPointerLeave={clearLongPressTimer}
+      onTouchMove={clearLongPressTimer}
+      onClick={(e) => {
+        if (longPressTriggeredRef.current) {
+          longPressTriggeredRef.current = false;
+          return;
+        }
+        if (e.ctrlKey || e.metaKey || e.shiftKey || isMultiSelectMode) {
+          onCardSelectClick?.(place, {
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            shiftKey: e.shiftKey,
+          });
+          return;
+        }
+        onFocusPlace(place);
+      }}
       className={`rounded-xl border p-2.5 transition-all cursor-pointer flex flex-col gap-1.5 ${
         isDragOver
           ? "border-primary border-dashed ring-2 ring-primary bg-surface"
-          : isHighlighted
+          : isSelectedInMulti || isHighlighted
           ? "border-primary ring-2 ring-primary bg-surface"
           : "border-border"
       } ${
         isPostponedAway || place.status === "skipped"
           ? "bg-surface opacity-55"
-          : isHighlighted
+          : isSelectedInMulti || isHighlighted
           ? "bg-surface"
           : "bg-card"
       }`}
@@ -350,6 +411,16 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           />
         </div>
 
+        <PlaceGroupBadges
+          place={place}
+          memberGroups={memberGroups}
+          allDayGroups={allDayGroups}
+          onSelectGroup={onSelectGroup}
+          onAddPlaceToGroup={onAddPlaceToGroup}
+          onRemovePlaceFromGroup={onRemovePlaceFromGroup}
+          onCreateGroupFromSinglePlace={onCreateGroupFromSinglePlace}
+        />
+
         {alternativeLabel && (
           <button
             type="button"
@@ -438,7 +509,10 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           </button>
         </div>
 
-        {etaInfo && etaInfo.drive_from_prev_min > 0 && (
+        {etaInfo &&
+          (etaInfo.drive_from_prev_min > 0 ||
+            etaInfo.distance_from_prev_km > 0 ||
+            Boolean(etaInfo.prev_place_id)) && (
           <button
             type="button"
             onClick={(e) => {

@@ -20,6 +20,8 @@ export interface MapViewportControllerProps {
   previewCoords?: [number, number] | null;
   selectedLegStopId?: number | null;
   selectedLegCoords: [number, number][] | null;
+  selectedGroupId?: number | null;
+  selectedGroupCoords?: [number, number][] | null;
   onMapClick: (lat: number, lng: number) => void;
 }
 
@@ -39,6 +41,8 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
   previewCoords = null,
   selectedLegStopId = null,
   selectedLegCoords,
+  selectedGroupId = null,
+  selectedGroupCoords = null,
   onMapClick,
 }) => {
   const map = useMap();
@@ -135,6 +139,25 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, selectedLegStopId]);
+
+  // Масштабирование по выбранной группе участков маршрута
+  useEffect(() => {
+    if (
+      !map ||
+      selectedGroupId === null ||
+      !selectedGroupCoords ||
+      selectedGroupCoords.length < 2 ||
+      typeof map.fitBounds !== "function"
+    ) {
+      return;
+    }
+    try {
+      map.fitBounds(selectedGroupCoords, { padding: [44, 44], maxZoom: 14 });
+    } catch {
+      /* игнорируем в JSDOM-окружении */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, selectedGroupId]);
 
   return null;
 };

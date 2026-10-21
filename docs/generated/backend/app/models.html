@@ -483,6 +483,39 @@
                 </ul>
 
             </li>
+            <li>
+                    <a class="class" href="#RouteSegmentGroup">RouteSegmentGroup</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RouteSegmentGroup.__init__">RouteSegmentGroup</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.id">id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.day_number">day_number</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.title">title</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.color">color</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.place_ids_json">place_ids_json</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.is_collapsed">is_collapsed</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.created_at">created_at</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteSegmentGroup.updated_at">updated_at</a>
+                        </li>
+                </ul>
+
+            </li>
     </ul>
 
 
@@ -747,6 +780,26 @@
 </span><span id="L-234"><a href="#L-234"><span class="linenos">234</span></a>    <span class="n">coord_key</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span><span id="L-235"><a href="#L-235"><span class="linenos">235</span></a>    <span class="n">elevation_m</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Float</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
 </span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a>    <span class="n">updated_at</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span><span id="L-237"><a href="#L-237"><span class="linenos">237</span></a>
+</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a>
+</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteSegmentGroup</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a><span class="w">    </span><span class="sd">"""Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек.</span>
+</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>
+</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a><span class="sd">    Хранит упорядоченный список ID точек (`place_ids_json`), что позволяет одной и той же</span>
+</span><span id="L-243"><a href="#L-243"><span class="linenos">243</span></a><span class="sd">    граничной (стыковочной) точке `C` одновременно завершать Группу 1 (`[A, B, C]`)</span>
+</span><span id="L-244"><a href="#L-244"><span class="linenos">244</span></a><span class="sd">    и начинать следующую последовательную Группу 2 (`[C, D, E]`).</span>
+</span><span id="L-245"><a href="#L-245"><span class="linenos">245</span></a><span class="sd">    """</span>
+</span><span id="L-246"><a href="#L-246"><span class="linenos">246</span></a>
+</span><span id="L-247"><a href="#L-247"><span class="linenos">247</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"route_segment_groups"</span>
+</span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a>
+</span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a>    <span class="n">day_number</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>    <span class="n">title</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a>    <span class="n">color</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"#3b82f6"</span><span class="p">)</span>
+</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a>    <span class="n">place_ids_json</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"[]"</span><span class="p">)</span>
+</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a>    <span class="n">is_collapsed</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Boolean</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="L-255"><a href="#L-255"><span class="linenos">255</span></a>    <span class="n">created_at</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a>    <span class="n">updated_at</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">,</span> <span class="n">onupdate</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -2847,6 +2900,166 @@ for example, any mapped columns or relationships.</p>
         
     </div>
     <a class="headerlink" href="#ElevationCache.updated_at"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="RouteSegmentGroup">
+                            <input id="RouteSegmentGroup-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">RouteSegmentGroup</span><wbr>(<span class="base">sqlalchemy.orm.decl_api._DynamicAttributesType</span>, <span class="base">sqlalchemy.inspection.Inspectable[sqlalchemy.orm.mapper.Mapper[typing.Any]]</span>):
+
+                <label class="view-source-button" for="RouteSegmentGroup-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteSegmentGroup-240"><a href="#RouteSegmentGroup-240"><span class="linenos">240</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteSegmentGroup</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+</span><span id="RouteSegmentGroup-241"><a href="#RouteSegmentGroup-241"><span class="linenos">241</span></a><span class="w">    </span><span class="sd">"""Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек.</span>
+</span><span id="RouteSegmentGroup-242"><a href="#RouteSegmentGroup-242"><span class="linenos">242</span></a>
+</span><span id="RouteSegmentGroup-243"><a href="#RouteSegmentGroup-243"><span class="linenos">243</span></a><span class="sd">    Хранит упорядоченный список ID точек (`place_ids_json`), что позволяет одной и той же</span>
+</span><span id="RouteSegmentGroup-244"><a href="#RouteSegmentGroup-244"><span class="linenos">244</span></a><span class="sd">    граничной (стыковочной) точке `C` одновременно завершать Группу 1 (`[A, B, C]`)</span>
+</span><span id="RouteSegmentGroup-245"><a href="#RouteSegmentGroup-245"><span class="linenos">245</span></a><span class="sd">    и начинать следующую последовательную Группу 2 (`[C, D, E]`).</span>
+</span><span id="RouteSegmentGroup-246"><a href="#RouteSegmentGroup-246"><span class="linenos">246</span></a><span class="sd">    """</span>
+</span><span id="RouteSegmentGroup-247"><a href="#RouteSegmentGroup-247"><span class="linenos">247</span></a>
+</span><span id="RouteSegmentGroup-248"><a href="#RouteSegmentGroup-248"><span class="linenos">248</span></a>    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"route_segment_groups"</span>
+</span><span id="RouteSegmentGroup-249"><a href="#RouteSegmentGroup-249"><span class="linenos">249</span></a>
+</span><span id="RouteSegmentGroup-250"><a href="#RouteSegmentGroup-250"><span class="linenos">250</span></a>    <span class="nb">id</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup-251"><a href="#RouteSegmentGroup-251"><span class="linenos">251</span></a>    <span class="n">day_number</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup-252"><a href="#RouteSegmentGroup-252"><span class="linenos">252</span></a>    <span class="n">title</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup-253"><a href="#RouteSegmentGroup-253"><span class="linenos">253</span></a>    <span class="n">color</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">String</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"#3b82f6"</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup-254"><a href="#RouteSegmentGroup-254"><span class="linenos">254</span></a>    <span class="n">place_ids_json</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"[]"</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup-255"><a href="#RouteSegmentGroup-255"><span class="linenos">255</span></a>    <span class="n">is_collapsed</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">Boolean</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup-256"><a href="#RouteSegmentGroup-256"><span class="linenos">256</span></a>    <span class="n">created_at</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup-257"><a href="#RouteSegmentGroup-257"><span class="linenos">257</span></a>    <span class="n">updated_at</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">utc_now</span><span class="p">,</span> <span class="n">onupdate</span><span class="o">=</span><span class="n">utc_now</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек.</p>
+
+<p>Хранит упорядоченный список ID точек (<code><a href="#RouteSegmentGroup.place_ids_json">place_ids_json</a></code>), что позволяет одной и той же
+граничной (стыковочной) точке <code>C</code> одновременно завершать Группу 1 (<code>[A, B, C]</code>)
+и начинать следующую последовательную Группу 2 (<code>[C, D, E]</code>).</p>
+</div>
+
+
+                            <div id="RouteSegmentGroup.__init__" class="classattr">
+                                        <input id="RouteSegmentGroup.__init__-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="name">RouteSegmentGroup</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">**</span><span class="n">kwargs</span></span>)</span>
+
+                <label class="view-source-button" for="RouteSegmentGroup.__init__-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.__init__"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteSegmentGroup.__init__-2"><a href="#RouteSegmentGroup.__init__-2"><span class="linenos">2</span></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+</span><span id="RouteSegmentGroup.__init__-3"><a href="#RouteSegmentGroup.__init__-3"><span class="linenos">3</span></a>    <span class="n">new_state</span> <span class="o">=</span> <span class="n">class_manager</span><span class="o">.</span><span class="n">_new_state_if_none</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup.__init__-4"><a href="#RouteSegmentGroup.__init__-4"><span class="linenos">4</span></a>    <span class="k">if</span> <span class="n">new_state</span><span class="p">:</span>
+</span><span id="RouteSegmentGroup.__init__-5"><a href="#RouteSegmentGroup.__init__-5"><span class="linenos">5</span></a>        <span class="k">return</span> <span class="n">new_state</span><span class="o">.</span><span class="n">_initialize_instance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</span><span id="RouteSegmentGroup.__init__-6"><a href="#RouteSegmentGroup.__init__-6"><span class="linenos">6</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="RouteSegmentGroup.__init__-7"><a href="#RouteSegmentGroup.__init__-7"><span class="linenos">7</span></a>        <span class="k">return</span> <span class="n">original_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>A simple constructor that allows initialization from kwargs.</p>
+
+<p>Sets attributes on the constructed instance using the names and
+values in <code>kwargs</code>.</p>
+
+<p>Only keys that are present as
+attributes of the instance's class are allowed. These could be,
+for example, any mapped columns or relationships.</p>
+</div>
+
+
+                            </div>
+                            <div id="RouteSegmentGroup.id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">id</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.id"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteSegmentGroup.day_number" class="classattr">
+                                <div class="attr variable">
+            <span class="name">day_number</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.day_number"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteSegmentGroup.title" class="classattr">
+                                <div class="attr variable">
+            <span class="name">title</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.title"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteSegmentGroup.color" class="classattr">
+                                <div class="attr variable">
+            <span class="name">color</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.color"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteSegmentGroup.place_ids_json" class="classattr">
+                                <div class="attr variable">
+            <span class="name">place_ids_json</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.place_ids_json"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteSegmentGroup.is_collapsed" class="classattr">
+                                <div class="attr variable">
+            <span class="name">is_collapsed</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.is_collapsed"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteSegmentGroup.created_at" class="classattr">
+                                <div class="attr variable">
+            <span class="name">created_at</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.created_at"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteSegmentGroup.updated_at" class="classattr">
+                                <div class="attr variable">
+            <span class="name">updated_at</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteSegmentGroup.updated_at"></a>
     
     
 

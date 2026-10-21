@@ -12,7 +12,15 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { Check, Loader2, MapPin, Navigation, Plus, X } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  MapPin,
+  Navigation,
+  Plus,
+  Route,
+  X,
+} from "lucide-react";
 import { suggestPlaceInsertions } from "../api";
 import { TranslationDictionary } from "../i18n/translations";
 import {
@@ -65,6 +73,11 @@ export interface MapPreviewOverlayProps {
     targetSortOrder?: number,
     layerCategory?: LayerCategory
   ) => Promise<void>;
+  onAddShapingWaypoint?: (
+    name: string,
+    lat: number,
+    lng: number
+  ) => Promise<void>;
   t: TranslationDictionary;
 }
 
@@ -83,6 +96,7 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
   onCreateCustomLayer,
   onClosePin,
   onConfirmAddPlace,
+  onAddShapingWaypoint,
   t,
 }) => {
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -243,6 +257,31 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
     }
   };
 
+  const handleQuickShapingWaypoint = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (
+      !onAddShapingWaypoint ||
+      isSubmitting ||
+      submittedCoordKeyRef.current === coordKey
+    ) {
+      return;
+    }
+    setIsSubmitting(true);
+    submittedCoordKeyRef.current = coordKey;
+    try {
+      const finalName =
+        previewPin.name && !previewPin.name.startsWith("Точка на карте")
+          ? `Трасса: ${previewPin.name}`
+          : `Точка трассы (${previewPin.lat.toFixed(3)}, ${previewPin.lng.toFixed(
+              3
+            )})`;
+      await onAddShapingWaypoint(finalName, previewPin.lat, previewPin.lng);
+      onClosePin();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const navLinks = buildNavigationLinks(previewPin.lat, previewPin.lng);
   const isAllDaysMode = activeDay === null || nearMeMode;
 
@@ -277,6 +316,19 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 relative">
+          {onAddShapingWaypoint && activeDay !== null && !nearMeMode && (
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleQuickShapingWaypoint}
+              title="Встроить транзитную точку трассы (0 мин осмотра) и пустить маршрут через эту дорогу"
+              className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-primary/50 rounded-lg px-2 py-1 font-semibold disabled:opacity-50"
+            >
+              <Route className="w-3.5 h-3.5 shrink-0" />
+              <span>+ Через эту дорогу</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={isSubmitting}

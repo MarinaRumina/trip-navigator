@@ -291,6 +291,88 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
         assert new_layer_resp.json()["title_ru"] == "Винные погреба"
         assert new_layer_resp.json()["is_system"] is False
 
+        # Группировка участков маршрута (RouteSegmentGroup) с поддержкой общих граничных точек [A, B, C] и [C, D]
+        p_c = await client.post(
+            "/api/trips/slovakia-2026/places",
+            json={
+                "name": "Бецков Стыковочная",
+                "lat": 48.7911,
+                "lng": 17.8981,
+                "day_number": 2,
+                "sort_order": 3,
+                "is_active_in_route": True,
+            },
+        )
+        p_d = await client.post(
+            "/api/trips/slovakia-2026/places",
+            json={
+                "name": "Бойнице Финал",
+                "lat": 48.7799,
+                "lng": 18.5775,
+                "day_number": 2,
+                "sort_order": 4,
+                "is_active_in_route": True,
+            },
+        )
+        id_c = p_c.json()["id"]
+        id_d = p_d.json()["id"]
+
+        grp1_resp = await client.post(
+            "/api/trips/slovakia-2026/route-groups",
+            json={
+                "day_number": 2,
+                "title": "Участок 1 (до Бецкова)",
+                "color": "#3b82f6",
+                "place_ids": [id_b, id_a, id_c],
+            },
+        )
+        assert grp1_resp.status_code == 200
+        grp1_id = grp1_resp.json()["id"]
+        assert id_c in grp1_resp.json()["place_ids"]
+
+        # Вторая группа включает ту же граничную точку id_c!
+        grp2_resp = await client.post(
+            "/api/trips/slovakia-2026/route-groups",
+            json={
+                "day_number": 2,
+                "title": "Участок 2 (от Бецкова до Бойнице)",
+                "color": "#10b981",
+                "place_ids": [id_c],
+            },
+        )
+        assert grp2_resp.status_code == 200
+        grp2_id = grp2_resp.json()["id"]
+
+        # Добавляем id_d во вторую группу через PATCH (add_place_id)
+        patch_grp2 = await client.patch(
+            f"/api/trips/slovakia-2026/route-groups/{grp2_id}",
+            json={"add_place_id": id_d, "is_collapsed": True},
+        )
+        assert patch_grp2.status_code == 200
+        assert patch_grp2.json()["place_ids"] == [id_c, id_d]
+        assert patch_grp2.json()["is_collapsed"] is True
+
+        # Проверяем, что точка id_c одновременно числится в обеих группах
+        list_grps = await client.get("/api/trips/slovakia-2026/route-groups?day_number=2")
+        assert list_grps.status_code == 200
+        assert len(list_grps.json()) == 2
+        assert id_c in list_grps.json()[0]["place_ids"]
+        assert id_c in list_grps.json()[1]["place_ids"]
+
+        # Удаление точки из конкретной группы (remove_place_id) и разгруппировка
+        rem_from_grp1 = await client.patch(
+            f"/api/trips/slovakia-2026/route-groups/{grp1_id}",
+            json={"remove_place_id": id_a},
+        )
+        assert id_a not in rem_from_grp1.json()["place_ids"]
+
+        del_grp = await client.delete(
+            f"/api/trips/slovakia-2026/route-groups/{grp1_id}"
+        )
+        assert del_grp.status_code == 200
+        assert del_grp.json()["status"] == "deleted"
+
+
 
 
 @pytest.mark.asyncio

@@ -7,16 +7,18 @@
  * - Обратный геокодинг координат клика через Nominatim (`/reverse`) с категорией объекта без залипания текста поиска.
  * - Снятие выделения с маршрута при клике в произвольную точку карты и плавное приближение к месту клика.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
 import {
   CircleMarker,
   MapContainer,
+  Marker,
   Polyline,
   Popup,
   TileLayer,
   Tooltip,
 } from "react-leaflet";
-import { BookOpen, Car, Footprints, MapPin, X } from "lucide-react";
+import { BookOpen, Car, Footprints, Layers, MapPin, Route, X } from "lucide-react";
 import { reverseGeocodePoint } from "../api";
 import { TranslationDictionary } from "../i18n/translations";
 import {
@@ -24,6 +26,7 @@ import {
   LayerCategory,
   Place,
   PlaceLayer,
+  RouteSegmentGroup,
   RouteStopETA,
   TransportMode,
 } from "../types";
@@ -56,6 +59,23 @@ export interface MapViewProps {
   onFocusPlace?: (place: Place) => void;
   onSelectLeg?: (stopPlaceId: number | null) => void;
   onClearSelection?: () => void;
+  routeGroups?: RouteSegmentGroup[];
+  selectedPlaceIds?: number[];
+  selectedGroupId?: number | null;
+  isMultiSelectMode?: boolean;
+  onSelectGroup?: (groupId: number | null) => void;
+  onSelectPlaceMulti?: (
+    place: Place,
+    modifiers: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
+  ) => void;
+  onLongPressPlace?: (place: Place) => void;
+  onInsertShapingWaypoint?: (
+    lat: number,
+    lng: number,
+    prevPlaceId: number | null,
+    nextPlaceId: number | null,
+    customName?: string
+  ) => Promise<void>;
   consensus: ConsensusLocation | null;
   onManualFixGps: (lat: number, lng: number) => Promise<void>;
   onAddUnplannedPlace: (
@@ -94,6 +114,14 @@ export const MapView: React.FC<MapViewProps> = ({
   onFocusPlace,
   onSelectLeg,
   onClearSelection,
+  routeGroups = [],
+  selectedPlaceIds = [],
+  selectedGroupId = null,
+  isMultiSelectMode = false,
+  onSelectGroup,
+  onSelectPlaceMulti,
+  onLongPressPlace,
+  onInsertShapingWaypoint,
   consensus,
   onManualFixGps,
   onAddUnplannedPlace,
@@ -121,6 +149,23 @@ export const MapView: React.FC<MapViewProps> = ({
   const [fixingGpsMode, setFixingGpsMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewPin, setPreviewPin] = useState<PreviewPinState | null>(null);
+  const lastSelectedLegRef = useRef<{
+    prevPlaceId: number | null;
+    nextPlaceId: number | null;
+  } | null>(null);
+  const markerLongPressTimerRef = useRef<number | null>(null);
+  const markerLongPressFiredRef = useRef(false);
+
+  const shapingNodeIcon = useMemo(
+    () =>
+      L.divIcon({
+        className: "shaping-point-icon",
+        html: `<div style="width:18px;height:18px;border-radius:9999px;background:#f59e0b;border:3px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.45);cursor:grab;" title="Потяните на нужную дорогу"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      }),
+    []
+  );
 
   // Автоматическая очистка previewPin при переключении табов дней
   useEffect(() => {
@@ -262,6 +307,57 @@ export const MapView: React.FC<MapViewProps> = ({
     [routeStops, selectedLegStopId]
   );
 
+  useEffect(() => {
+    if (selectedLegStop) {
+      lastSelectedLegRef.current = {
+        prevPlaceId: selectedLegStop.prev_place_id ?? null,
+        nextPlaceId: selectedLegStop.place_id,
+      };
+    }
+  }, [selectedLegStop]);
+
+  const dayGroups = useMemo(
+    () =>
+      activeDay !== null
+        ? routeGroups.filter((g) => g.day_number === activeDay)
+        : [],
+    [routeGroups, activeDay]
+  );
+
+  const selectedGroupObj = useMemo(
+    () => dayGroups.find((g) => g.id === selectedGroupId) || null,
+    [dayGroups, selectedGroupId]
+  );
+
+  // Набор ID точек, входящих в выделенную группу или мульти-выбор (>= 2 точек)
+  const highlightedRangePlaceIds = useMemo(() => {
+    const targetIds = selectedGroupObj
+      ? selectedGroupObj.place_ids
+      : selectedPlaceIds.length >= 2
+      ? selectedPlaceIds
+      : [];
+    if (targetIds.length < 2) {
+      return new Set<number>(targetIds);
+    }
+    const targetSet = new Set<number>(targetIds);
+    const orderedDayStops = routeStops.map((s) => s.place_id);
+    let minIdx = Infinity;
+    let maxIdx = -1;
+    orderedDayStops.forEach((pid, idx) => {
+      if (targetSet.has(pid)) {
+        if (idx < minIdx) minIdx = idx;
+        if (idx > maxIdx) maxIdx = idx;
+      }
+    });
+    const res = new Set<number>(targetIds);
+    if (minIdx !== Infinity && maxIdx >= minIdx) {
+      for (let i = minIdx; i <= maxIdx; i++) {
+        res.add(orderedDayStops[i]);
+      }
+    }
+    return res;
+  }, [selectedGroupObj, selectedPlaceIds, routeStops]);
+
   const legEndpointIds = useMemo(() => {
     const ids = new Set<number>();
     if (selectedLegStop) {
@@ -275,6 +371,84 @@ export const MapView: React.FC<MapViewProps> = ({
     () =>
       routeStops.filter((s) => s.leg_coords && s.leg_coords.length >= 2),
     [routeStops]
+  );
+
+  // Определяем, в какие группы входит текущий выбранный сегмент дороги (A -> B)
+  const selectedLegGroups = useMemo(() => {
+    if (!selectedLegStop) return [];
+    return dayGroups.filter((grp) => {
+      if (grp.place_ids.length < 2) return false;
+      const grpSet = new Set(grp.place_ids);
+      const orderedIds = routeStops.map((s) => s.place_id);
+      let minIdx = Infinity;
+      let maxIdx = -1;
+      orderedIds.forEach((pid, idx) => {
+        if (grpSet.has(pid)) {
+          if (idx < minIdx) minIdx = idx;
+          if (idx > maxIdx) maxIdx = idx;
+        }
+      });
+      const stopIdx = orderedIds.indexOf(selectedLegStop.place_id);
+      const prevIdx = selectedLegStop.prev_place_id
+        ? orderedIds.indexOf(selectedLegStop.prev_place_id)
+        : -1;
+      if (
+        minIdx !== Infinity &&
+        stopIdx > minIdx &&
+        stopIdx <= maxIdx &&
+        prevIdx >= minIdx
+      ) {
+        return true;
+      }
+      return (
+        grpSet.has(selectedLegStop.place_id) &&
+        Boolean(
+          selectedLegStop.prev_place_id &&
+            grpSet.has(selectedLegStop.prev_place_id)
+        )
+      );
+    });
+  }, [selectedLegStop, dayGroups, routeStops]);
+
+  const selectedGroupCoords = useMemo(() => {
+    if (highlightedRangePlaceIds.size < 2) return null;
+    const coords: [number, number][] = [];
+    legsWithCoords.forEach((stop) => {
+      if (
+        stop.prev_place_id &&
+        highlightedRangePlaceIds.has(stop.prev_place_id) &&
+        highlightedRangePlaceIds.has(stop.place_id) &&
+        stop.leg_coords
+      ) {
+        coords.push(...stop.leg_coords);
+      }
+    });
+    if (coords.length < 2) {
+      dayBoundsPlaces
+        .filter((p) => highlightedRangePlaceIds.has(p.id))
+        .forEach((p) => coords.push([p.lat, p.lng]));
+    }
+    return coords.length >= 2 ? coords : null;
+  }, [highlightedRangePlaceIds, legsWithCoords, dayBoundsPlaces]);
+
+  const selectedLegMidpoint = useMemo<[number, number] | null>(() => {
+    if (
+      !selectedLegStop ||
+      !selectedLegStop.leg_coords ||
+      selectedLegStop.leg_coords.length < 2
+    ) {
+      return null;
+    }
+    const midIdx = Math.floor(selectedLegStop.leg_coords.length / 2);
+    return selectedLegStop.leg_coords[midIdx];
+  }, [selectedLegStop]);
+
+  const selectedLegPrevPlace = useMemo(
+    () =>
+      selectedLegStop?.prev_place_id
+        ? places.find((p) => p.id === selectedLegStop.prev_place_id) || null
+        : null,
+    [places, selectedLegStop]
   );
 
   return (
@@ -310,8 +484,86 @@ export const MapView: React.FC<MapViewProps> = ({
             onCreateCustomLayer={onCreateCustomLayer}
             onClosePin={() => setPreviewPin(null)}
             onConfirmAddPlace={onAddUnplannedPlace}
+            onAddShapingWaypoint={
+              onInsertShapingWaypoint
+                ? async (name, lat, lng) => {
+                    const prevId =
+                      selectedLegStop?.prev_place_id ??
+                      lastSelectedLegRef.current?.prevPlaceId ??
+                      null;
+                    const nextId =
+                      selectedLegStop?.place_id ??
+                      lastSelectedLegRef.current?.nextPlaceId ??
+                      null;
+                    await onInsertShapingWaypoint(
+                      lat,
+                      lng,
+                      prevId,
+                      nextId,
+                      name
+                    );
+                  }
+                : undefined
+            }
             t={t}
           />
+        )}
+
+        {selectedLegStop && !previewPin && (
+          <div
+            role="region"
+            aria-label="Выбранный участок дороги"
+            className="absolute top-3 inset-x-0 mx-auto z-[995] max-w-xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-primary rounded-2xl shadow-lg px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {selectedLegStop.transport_mode === "walking" ? (
+                <Footprints className="w-3.5 h-3.5 text-green-500 shrink-0" />
+              ) : (
+                <Car className="w-3.5 h-3.5 text-primary shrink-0" />
+              )}
+              <span className="font-bold text-foreground truncate">
+                {selectedLegPrevPlace ? `${selectedLegPrevPlace.name} → ` : ""}
+                {selectedLegStop.name}
+              </span>
+              <span className="text-muted-foreground font-semibold shrink-0">
+                +{selectedLegStop.drive_from_prev_min} мин (
+                {selectedLegStop.distance_from_prev_km} км)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                Потяните оранжевый узелок на нужную дорогу
+              </span>
+              {selectedLegGroups.map((grp) => (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectLeg?.(null);
+                    onSelectGroup?.(grp.id);
+                  }}
+                  title={`Выделить на карте весь участок группы «${grp.title}»`}
+                  className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1 font-semibold"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: grp.color }}
+                  />
+                  <Layers className="w-3 h-3 text-primary shrink-0" />
+                  <span>Вся группа</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-label="Снять выделение сегмента"
+                onClick={() => onSelectLeg?.(null)}
+                className="bg-surface hover:bg-muted text-muted-foreground hover:text-foreground border border-border rounded-lg p-1"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
 
         <MapContainer
@@ -337,51 +589,90 @@ export const MapView: React.FC<MapViewProps> = ({
             }
             selectedLegStopId={selectedLegStopId}
             selectedLegCoords={selectedLegStop?.leg_coords || null}
+            selectedGroupId={selectedGroupId}
+            selectedGroupCoords={selectedGroupCoords}
             onMapClick={handleMapClick}
           />
 
           {legsWithCoords.length > 0
             ? legsWithCoords.map((stop) => {
                 const isSelected = selectedLegStopId === stop.place_id;
+                const isGroupHighlighted =
+                  Boolean(stop.prev_place_id) &&
+                  highlightedRangePlaceIds.has(stop.prev_place_id!) &&
+                  highlightedRangePlaceIds.has(stop.place_id);
                 const isWalkingLeg = stop.transport_mode === "walking";
+                const activeColor = isSelected
+                  ? "#f59e0b"
+                  : isGroupHighlighted
+                  ? selectedGroupObj?.color || "#f59e0b"
+                  : isWalkingLeg
+                  ? "#10b981"
+                  : "#2563eb";
+                const handleLegClick = (e: L.LeafletMouseEvent) => {
+                  e.originalEvent?.stopPropagation?.();
+                  if (L?.DomEvent?.stopPropagation) {
+                    L.DomEvent.stopPropagation(e);
+                  }
+                  setPreviewPin(null);
+                  onSelectGroup?.(null);
+                  onSelectLeg?.(isSelected ? null : stop.place_id);
+                };
                 return (
-                  <Polyline
-                    key={`leg-${stop.place_id}`}
-                    positions={stop.leg_coords!}
-                    eventHandlers={{
-                      click: () => {
-                        setPreviewPin(null);
-                        onSelectLeg?.(isSelected ? null : stop.place_id);
-                      },
-                    }}
-                    pathOptions={{
-                      color: isSelected
-                        ? "#f59e0b"
-                        : isWalkingLeg
-                        ? "#10b981"
-                        : "#2563eb",
-                      weight: isSelected ? 7 : 4,
-                      opacity: isSelected ? 1.0 : dimPrimaryRoute ? 0.4 : 0.85,
-                      dashArray: isWalkingLeg ? "6, 8" : undefined,
-                    }}
-                  >
-                    <Tooltip sticky>
-                      <span className="inline-flex items-center gap-1">
-                        {isWalkingLeg ? (
-                          <Footprints className="w-3.5 h-3.5 text-green-500 shrink-0" />
-                        ) : (
-                          <Car className="w-3.5 h-3.5 text-primary shrink-0" />
-                        )}
-                        <span>
-                          {isWalkingLeg ? "Пешком " : ""}+
-                          {stop.drive_from_prev_min} мин (
-                          {stop.distance_from_prev_km} км)
-                          {stop.slope_warning ? ` • ${stop.slope_warning}` : ""}{" "}
-                          — {stop.name}
+                  <React.Fragment key={`leg-wrap-${stop.place_id}`}>
+                    {/* Нижний широкий прозрачный слой-ловушка кликов (weight: 22, opacity: 0, interactive: true) */}
+                    <Polyline
+                      key={`leg-hit-${stop.place_id}`}
+                      positions={stop.leg_coords!}
+                      eventHandlers={{
+                        click: handleLegClick,
+                      }}
+                      pathOptions={{
+                        color: activeColor,
+                        weight: 22,
+                        opacity: 0,
+                        interactive: true,
+                      }}
+                    />
+                    {/* Верхний видимый слой сегмента дороги */}
+                    <Polyline
+                      key={`leg-${stop.place_id}`}
+                      positions={stop.leg_coords!}
+                      eventHandlers={{
+                        click: handleLegClick,
+                      }}
+                      pathOptions={{
+                        color: activeColor,
+                        weight: isSelected || isGroupHighlighted ? 7 : 4,
+                        opacity:
+                          isSelected || isGroupHighlighted
+                            ? 1.0
+                            : dimPrimaryRoute
+                            ? 0.4
+                            : 0.85,
+                        dashArray: isWalkingLeg ? "6, 8" : undefined,
+                      }}
+                    >
+                      <Tooltip sticky>
+                        <span className="inline-flex items-center gap-1">
+                          {isWalkingLeg ? (
+                            <Footprints className="w-3.5 h-3.5 text-green-500 shrink-0" />
+                          ) : (
+                            <Car className="w-3.5 h-3.5 text-primary shrink-0" />
+                          )}
+                          <span>
+                            {isWalkingLeg ? "Пешком " : ""}+
+                            {stop.drive_from_prev_min} мин (
+                            {stop.distance_from_prev_km} км)
+                            {stop.slope_warning
+                              ? ` • ${stop.slope_warning}`
+                              : ""}{" "}
+                            — {stop.name}
+                          </span>
                         </span>
-                      </span>
-                    </Tooltip>
-                  </Polyline>
+                      </Tooltip>
+                    </Polyline>
+                  </React.Fragment>
                 );
               })
             : routeGeometry.length > 1 && (
@@ -394,6 +685,41 @@ export const MapView: React.FC<MapViewProps> = ({
                   }}
                 />
               )}
+
+          {/* Перетаскиваемый маркер-узелок (Shaping Point) на середине выбранного сегмента дороги */}
+          {selectedLegStop && selectedLegMidpoint && onInsertShapingWaypoint && (
+            <Marker
+              position={selectedLegMidpoint}
+              draggable={true}
+              icon={shapingNodeIcon}
+              eventHandlers={{
+                click: (e) => {
+                  e.originalEvent?.stopPropagation?.();
+                },
+                dragend: (e) => {
+                  const marker = e.target as L.Marker;
+                  const pos = marker.getLatLng();
+                  if (pos) {
+                    void onInsertShapingWaypoint(
+                      Number(pos.lat.toFixed(5)),
+                      Number(pos.lng.toFixed(5)),
+                      selectedLegStop.prev_place_id ?? null,
+                      selectedLegStop.place_id
+                    );
+                  }
+                },
+              }}
+            >
+              <Tooltip direction="top">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold">
+                  <Route className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>
+                    Перетяните узелок на нужную дорогу (добавит точку трассы)
+                  </span>
+                </span>
+              </Tooltip>
+            </Marker>
+          )}
 
           {previewPin && (
             <CircleMarker
@@ -480,7 +806,10 @@ export const MapView: React.FC<MapViewProps> = ({
               (pl.layer_category === "main" ||
                 pl.layer_category === "attraction");
             const isHighlighted =
-              focusedPlaceId === pl.id || legEndpointIds.has(pl.id);
+              focusedPlaceId === pl.id ||
+              legEndpointIds.has(pl.id) ||
+              highlightedRangePlaceIds.has(pl.id) ||
+              selectedPlaceIds.includes(pl.id);
             const baseColor = getLayerColorHex(pl.layer_category, layers);
             return (
               <CircleMarker
@@ -488,8 +817,48 @@ export const MapView: React.FC<MapViewProps> = ({
                 center={[pl.lat, pl.lng]}
                 radius={isHighlighted ? 12 : 8}
                 eventHandlers={{
-                  click: () => {
+                  mousedown: () => {
+                    if (!onLongPressPlace) return;
+                    markerLongPressFiredRef.current = false;
+                    if (markerLongPressTimerRef.current) {
+                      window.clearTimeout(markerLongPressTimerRef.current);
+                    }
+                    markerLongPressTimerRef.current = window.setTimeout(() => {
+                      markerLongPressFiredRef.current = true;
+                      onLongPressPlace(pl);
+                    }, 400);
+                  },
+                  mouseup: () => {
+                    if (markerLongPressTimerRef.current) {
+                      window.clearTimeout(markerLongPressTimerRef.current);
+                      markerLongPressTimerRef.current = null;
+                    }
+                  },
+                  click: (e: L.LeafletMouseEvent) => {
+                    e.originalEvent?.stopPropagation?.();
+                    if (L?.DomEvent?.stopPropagation) {
+                      L.DomEvent.stopPropagation(e);
+                    }
+                    if (markerLongPressFiredRef.current) {
+                      markerLongPressFiredRef.current = false;
+                      return;
+                    }
                     setPreviewPin(null);
+                    const orig = e.originalEvent;
+                    if (
+                      onSelectPlaceMulti &&
+                      (orig?.ctrlKey ||
+                        orig?.metaKey ||
+                        orig?.shiftKey ||
+                        isMultiSelectMode)
+                    ) {
+                      onSelectPlaceMulti(pl, {
+                        ctrlKey: Boolean(orig?.ctrlKey),
+                        metaKey: Boolean(orig?.metaKey),
+                        shiftKey: Boolean(orig?.shiftKey),
+                      });
+                      return;
+                    }
                     onFocusPlace?.(pl);
                   },
                 }}

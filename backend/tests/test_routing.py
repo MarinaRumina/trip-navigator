@@ -366,10 +366,10 @@ async def test_walking_elevation_and_day8_airport_deadline():
         airport_stop = next(s for s in res.stops if s.place_id == airport.id)
 
         assert castle_stop.transport_mode == "walking"
-        assert castle_stop.return_to_car_min >= 1
-        assert "Возврат на парковку к машине" in (castle_stop.return_to_car_warning or "")
-        # Выезд в аэропорт начинается строго с парковки, где была оставлена машина!
-        assert airport_stop.prev_place_id == park.id
+        assert castle_stop.return_to_car_min == 0
+        assert castle_stop.return_to_car_warning is None
+        # Маршрут идет строго последовательно от точки к точке (castle -> airport)
+        assert airport_stop.prev_place_id == castle.id
         assert airport_stop.has_conflict is True
         assert airport_stop.conflict_type == "airport_deadline"
         assert "14:30" in (airport_stop.conflict_reason or "")
@@ -377,28 +377,8 @@ async def test_walking_elevation_and_day8_airport_deadline():
 
 
 @pytest.mark.asyncio
-async def test_law_of_car_conservation_prevents_intercity_walk_and_activates_parking():
-    """Проверяет Закон сохранения автомобиля: авто-активацию парковки перед замком, запрет пеших переходов > 2 км и возврат к машине."""
-    from app.services.context_routing import parse_context_routing_rules, select_corridor_via_points
-    from app.config import get_trip_dir
-
-    trip_dir = get_trip_dir("slovakia-2026")
-    (trip_dir / "context.md").write_text(
-        "1.1 Приоритет маршрутизации: Живописность > Скорость (avoid_highways: true).\n"
-        "Предпочитать региональные трассы (`507`, `504`, `61`, `9`) вместо автобана D1.\n",
-        encoding="utf-8",
-    )
-    rules = parse_context_routing_rules(trip_dir, day_number=1)
-    assert rules["avoid_highways"] is True
-    assert "507" in rules["prefer_roads"]
-
-    # Между Пьештяни и Бецковом выбираются промежуточные точки вдоль живописного коридора Вага (507)
-    from app.services.kml_importer import haversine_meters
-    vias = select_corridor_via_points(
-        48.5841, 17.8339, 48.7911, 17.8981, rules["prefer_roads"], haversine_fn=haversine_meters
-    )
-    assert len(vias) >= 1
-
+async def test_deterministic_routing_includes_close_stops_and_3km_walk_rule():
+    """Проверяет детерминированный роутер: честное включение близких точек (< 500 м), отсутствие петель и правило walking <= 3 км."""
     with create_session_for_trip("slovakia-2026") as db:
         city = Place(
             slug="d1_piestany",
@@ -412,71 +392,94 @@ async def test_law_of_car_conservation_prevents_intercity_walk_and_activates_par
             is_active_in_route=True,
             planned_duration_min=30,
         )
-        # Парковка 1.4а сначала выключена (is_active_in_route=False), а замок 1.4 помечен как walking (25 км от Пьештяни!)
-        beckov_park = Place(
-            slug="d1_beckov_park",
-            name="1.4а. Парковка под замком Бецков",
-            lat=48.7895,
-            lng=17.8975,
-            day_number=1,
-            sort_order=2,
-            layer_category="parking",
-            transport_mode="driving",
-            is_active_in_route=False,
-            planned_duration_min=0,
-        )
         beckov_castle = Place(
             slug="d1_beckov_castle",
             name="1.4. Замок Бецков (Hrad Beckov)",
             lat=48.7911,
             lng=17.8981,
             day_number=1,
-            sort_order=3,
+            sort_order=2,
             layer_category="viewpoint",
+            # Выбран walking, но расстояние от Пьештяни ~23 км (> 3 км) -> обязан построиться как driving!
             transport_mode="walking",
             is_active_in_route=True,
             planned_duration_min=20,
         )
-        next_park = Place(
-            slug="d1_cachtice_park",
-            name="1.5a. Парковка у замка Чахтице",
-            lat=48.7250,
-            lng=17.7610,
+        cemetery_park = Place(
+            slug="d1_beckov_cemetery_park",
+            name="1.4б. Парковка возле кладбища",
+            lat=48.7921,
+            lng=17.8992,
             day_number=1,
-            sort_order=4,
+            sort_order=3,
             layer_category="parking",
+            # Близкая точка (< 200 м от замка Бецков) с is_active_in_route=True ОБЯЗАНА быть в маршруте!
             transport_mode="driving",
             is_active_in_route=True,
             planned_duration_min=0,
         )
-        db.add_all([city, beckov_park, beckov_castle, next_park])
-        db.commit()
-        beckov_castle.linked_place_id = beckov_park.id
-        beckov_park.linked_place_id = beckov_castle.id
+        window_view = Place(
+            slug="d1_beckov_window",
+            name="1.4в. Окно в прошлое Бецков",
+            lat=48.7925,
+            lng=17.8998,
+            day_number=1,
+            sort_order=4,
+            layer_category="viewpoint",
+            # Расстояние от 1.4б < 3 км и выбран walking -> сегмент строится как walking!
+            transport_mode="walking",
+            is_active_in_route=True,
+            planned_duration_min=15,
+        )
+        next_stop = Place(
+            slug="d1_trencin",
+            name="1.5. Тренчинский замок",
+            lat=48.8945,
+            lng=18.0450,
+            day_number=1,
+            sort_order=5,
+            layer_category="attraction",
+            transport_mode="driving",
+            is_active_in_route=True,
+            planned_duration_min=60,
+        )
+        db.add_all([city, beckov_castle, cemetery_park, window_view, next_stop])
         db.commit()
 
         res = await calculate_day_route(db=db, day_number=1, start_time="10:00")
-        # Парковка 1.4а автоматически вставлена в маршрут перед замком 1.4!
         stop_ids = [s.place_id for s in res.stops]
-        assert stop_ids == [city.id, beckov_park.id, beckov_castle.id, next_park.id]
+        assert stop_ids == [
+            city.id,
+            beckov_castle.id,
+            cemetery_park.id,
+            window_view.id,
+            next_stop.id,
+        ]
 
-        park_stop = res.stops[1]
-        castle_stop = res.stops[2]
-        cachtice_stop = res.stops[3]
+        s_castle = res.stops[1]
+        s_cemetery = res.stops[2]
+        s_window = res.stops[3]
+        s_trencin = res.stops[4]
 
-        # Переезд Пьештяни -> Парковка Бецкова выполняется НА АВТО (driving), а не пешком 511 минут!
-        assert park_stop.transport_mode == "driving"
-        assert park_stop.drive_from_prev_min < 60
+        # 1) Расстояние Пьештяни -> Замок Бецков > 3 км, поэтому даже при transport_mode="walking" сегмент строится как driving
+        assert s_castle.transport_mode == "driving"
+        assert s_castle.prev_place_id == city.id
 
-        # Переход Парковка Бецкова -> Замок Бецков выполняется ПЕШКОМ (walking) + включает возврат к машине
-        assert castle_stop.transport_mode == "walking"
-        assert castle_stop.drive_from_prev_min <= 15
-        assert castle_stop.return_to_car_min >= 1
-        assert "Возврат на парковку к машине" in (castle_stop.return_to_car_warning or "")
+        # 2) Близкая точка 1.4б (< 200 м) НЕ игнорируется и имеет ненулевой сегмент от замка Бецков
+        assert s_cemetery.prev_place_id == beckov_castle.id
+        assert s_cemetery.drive_from_prev_min >= 1
+        assert s_cemetery.distance_from_prev_km > 0
 
-        # Выезд к следующей точке (Парковка Чахтице) стартует от Парковки Бецкова (beckov_park.id)
-        assert cachtice_stop.prev_place_id == beckov_park.id
-        assert cachtice_stop.transport_mode == "driving"
+        # 3) Точка 1.4в с transport_mode="walking" и дистанцией < 3 км имеет режим walking и 0 виртуальных возвратов
+        assert s_window.prev_place_id == cemetery_park.id
+        assert s_window.transport_mode == "walking"
+        assert s_window.return_to_car_min == 0
+        assert s_window.return_to_car_warning is None
+
+        # 4) Следующая точка 1.5 стартует строго от предыдущей точки (1.4в), без прыжка назад к далекой парковке
+        assert s_trencin.prev_place_id == window_view.id
+        assert s_trencin.transport_mode == "driving"
+
 
 
 

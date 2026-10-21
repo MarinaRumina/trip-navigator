@@ -10,6 +10,7 @@ import {
   BedDouble,
   BookOpen,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -27,6 +28,7 @@ import {
   LayerCategory,
   Place,
   PlaceLayer,
+  RouteSegmentGroup,
   RouteStopETA,
   TransportMode,
 } from "../types";
@@ -34,6 +36,11 @@ import { NavCoord } from "../utils/navigationLinks";
 import { BranchPresetBar } from "./BranchPresetBar";
 import { DayStopCard } from "./DayStopCard";
 import { PlaceRatingPriceBadges } from "./PlaceLayerSelector";
+import {
+  ROUTE_GROUP_COLORS,
+  RouteGroupHeader,
+  RouteMultiSelectBar,
+} from "./RouteGroupBar";
 
 const BASE_NUM_REGEX = /^\s*(\d+\.\d+)\s*([a-zA-Zа-яА-ЯёЁ])?(?:\.|\b)/;
 
@@ -87,6 +94,27 @@ export interface DayTimelineSheetProps {
   selectedLegStopId?: number | null;
   onFocusPlace?: (place: Place) => void;
   onSelectLeg?: (stopPlaceId: number | null) => void;
+  routeGroups?: RouteSegmentGroup[];
+  selectedPlaceIds?: number[];
+  selectedGroupId?: number | null;
+  isMultiSelectMode?: boolean;
+  onToggleMultiSelectMode?: () => void;
+  onSelectPlaceMulti?: (
+    place: Place,
+    modifiers: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
+  ) => void;
+  onLongPressPlace?: (place: Place) => void;
+  onClearMultiSelect?: () => void;
+  onSelectGroup?: (groupId: number | null) => void;
+  onCreateRouteGroup?: (
+    title: string,
+    color: string,
+    placeIds: number[]
+  ) => Promise<void>;
+  onAddPlacesToGroup?: (groupId: number, placeIds: number[]) => Promise<void>;
+  onRemovePlaceFromGroup?: (groupId: number, placeId: number) => Promise<void>;
+  onToggleCollapseGroup?: (group: RouteSegmentGroup) => Promise<void>;
+  onDeleteRouteGroup?: (group: RouteSegmentGroup) => Promise<void>;
   hotelLinks: HotelLinksResponse | null;
   onLoadHotelLinks: () => Promise<void>;
   t: TranslationDictionary;
@@ -125,6 +153,20 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   selectedLegStopId = null,
   onFocusPlace,
   onSelectLeg,
+  routeGroups = [],
+  selectedPlaceIds = [],
+  selectedGroupId = null,
+  isMultiSelectMode = false,
+  onToggleMultiSelectMode,
+  onSelectPlaceMulti,
+  onLongPressPlace,
+  onClearMultiSelect,
+  onSelectGroup,
+  onCreateRouteGroup,
+  onAddPlacesToGroup,
+  onRemovePlaceFromGroup,
+  onToggleCollapseGroup,
+  onDeleteRouteGroup,
   hotelLinks,
   onLoadHotelLinks,
   t,
@@ -133,6 +175,26 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   const [draggedPlaceId, setDraggedPlaceId] = useState<number | null>(null);
   const [dragOverPlaceId, setDragOverPlaceId] = useState<number | null>(null);
   const cardRefs = useRef<Record<number, HTMLDivElement | null>>({});
+
+  const dayGroups = useMemo(
+    () => routeGroups.filter((g) => g.day_number === activeDay),
+    [routeGroups, activeDay]
+  );
+
+  const selectedSet = useMemo(
+    () => new Set<number>(selectedPlaceIds),
+    [selectedPlaceIds]
+  );
+
+  const activeGroupObj = useMemo(
+    () => dayGroups.find((g) => g.id === selectedGroupId) || null,
+    [dayGroups, selectedGroupId]
+  );
+
+  const activeGroupPlaceIds = useMemo(
+    () => new Set<number>(activeGroupObj ? activeGroupObj.place_ids : []),
+    [activeGroupObj]
+  );
 
 
   const stopEtaMap = new Map<number, RouteStopETA>();
@@ -209,6 +271,11 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
     (p) => p.status !== "skipped" || showSkipped
   );
   const skippedPlaces = dayPlaces.filter((p) => p.status === "skipped");
+
+  const selectedPlacesOrdered = useMemo(
+    () => visiblePlaces.filter((p) => selectedSet.has(p.id)),
+    [visiblePlaces, selectedSet]
+  );
 
   const handleDropOnCard = async (targetPlaceId: number) => {
     setDragOverPlaceId(null);
@@ -298,15 +365,47 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onLoadHotelLinks}
-          className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-        >
-          <BedDouble className="w-3.5 h-3.5 text-primary" />
-          <span>{t.findEveningHotel}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onToggleMultiSelectMode && (
+            <button
+              type="button"
+              onClick={onToggleMultiSelectMode}
+              aria-label="Режим выбора точек"
+              className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                isMultiSelectMode
+                  ? "bg-accent text-primary-foreground border-primary"
+                  : "bg-card hover:bg-muted text-foreground border-border"
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+              <span>☑️ Выбор</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onLoadHotelLinks}
+            className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+          >
+            <BedDouble className="w-3.5 h-3.5 text-primary" />
+            <span>{t.findEveningHotel}</span>
+          </button>
+        </div>
       </div>
+
+      {selectedPlacesOrdered.length >= 2 &&
+        onCreateRouteGroup &&
+        onAddPlacesToGroup &&
+        onClearMultiSelect && (
+          <RouteMultiSelectBar
+            selectedPlaces={selectedPlacesOrdered}
+            routeStops={routeResult?.stops || []}
+            dayGroups={dayGroups}
+            onCreateGroup={onCreateRouteGroup}
+            onAddPlacesToGroup={onAddPlacesToGroup}
+            onClearSelection={onClearMultiSelect}
+          />
+        )}
 
       {airportDeadlineWarning && (
         <div
@@ -400,6 +499,21 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             showBranchBar = true;
           }
 
+          // Группы участков маршрута, начинающиеся на этой точке (включая стыковочные точки)
+          const groupsStartingHere = dayGroups.filter((grp) => {
+            const orderedInVis = visiblePlaces.filter((vp) =>
+              grp.place_ids.includes(vp.id)
+            );
+            return orderedInVis.length > 0 && orderedInVis[0].id === place.id;
+          });
+
+          const memberGroups = dayGroups.filter((grp) =>
+            grp.place_ids.includes(place.id)
+          );
+          const isCollapsedInsideGroup =
+            memberGroups.length > 0 &&
+            memberGroups.every((grp) => grp.is_collapsed);
+
           // Собираем транзитные точки слоя waypoint перед целевой точкой для передачи в Google Maps
           const precedingWaypoints: NavCoord[] = [];
           for (let j = idx - 1; j >= 0; j--) {
@@ -431,6 +545,38 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
 
           return (
             <React.Fragment key={place.id}>
+              {groupsStartingHere.map((grp) => {
+                const grpPlaces = visiblePlaces.filter((vp) =>
+                  grp.place_ids.includes(vp.id)
+                );
+                return (
+                  <RouteGroupHeader
+                    key={`grp-hdr-${grp.id}`}
+                    group={grp}
+                    groupPlaces={grpPlaces}
+                    routeStops={routeResult?.stops || []}
+                    isSelected={selectedGroupId === grp.id}
+                    onSelectGroup={(gid) =>
+                      onSelectGroup?.(selectedGroupId === gid ? null : gid)
+                    }
+                    onToggleCollapse={async (g) => {
+                      await onToggleCollapseGroup?.(g);
+                    }}
+                    onDeleteGroup={async (g) => {
+                      await onDeleteRouteGroup?.(g);
+                    }}
+                    onDropPlaceOnGroup={
+                      draggedPlaceId !== null && onAddPlacesToGroup
+                        ? async (gid) => {
+                            await onAddPlacesToGroup(gid, [draggedPlaceId]);
+                            setDraggedPlaceId(null);
+                          }
+                        : undefined
+                    }
+                  />
+                );
+              })}
+
               {showBranchBar && bGroup && onApplyBranchPreset && (
                 <BranchPresetBar
                   branchGroup={bGroup}
@@ -440,58 +586,91 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                   }
                 />
               )}
-              <DayStopCard
-                place={place}
-                activeDay={activeDay}
-                etaInfo={stopEtaMap.get(place.id)}
-                previewPlaceId={previewPlaceId}
-                isHighlighted={
-                  focusedPlaceId === place.id || legEndpointIds.has(place.id)
-                }
-                isLegSelected={selectedLegStopId === place.id}
-                isDragOver={
-                  dragOverPlaceId === place.id && draggedPlaceId !== place.id
-                }
-                alternativeLabel={altInfo.label}
-                layers={layers}
-                precedingWaypoints={precedingWaypoints}
-                linkedParkingPlace={linkedParkingPlace}
-                originCoord={originCoord}
-                cardRef={(el) => {
-                  cardRefs.current[place.id] = el;
-                }}
-                onFocusPlace={(pl) => onFocusPlace?.(pl)}
-                onSelectLeg={(pid) =>
-                  onSelectLeg?.(selectedLegStopId === pid ? null : pid)
-                }
-                onTogglePlaceActive={onTogglePlaceActive}
-                onSwitchAlternative={
-                  onSwitchAlternative
-                    ? (pl) => onSwitchAlternative(pl, altInfo.siblings)
-                    : undefined
-                }
-                onChangeDuration={onChangeDuration}
-                onChangeLayer={onChangeLayer}
-                onCreateCustomLayer={onCreateCustomLayer}
-                onChangeTransportMode={onChangeTransportMode}
-                onRenamePlace={onRenamePlace}
-                onDeletePlace={onDeletePlace}
-                onDragStartCard={(pid) => setDraggedPlaceId(pid)}
-                onDragOverCard={(e, pid) => {
-                  e.preventDefault();
-                  if (dragOverPlaceId !== pid) setDragOverPlaceId(pid);
-                }}
-                onDropOnCard={handleDropOnCard}
-                onDragEndCard={() => {
-                  setDraggedPlaceId(null);
-                  setDragOverPlaceId(null);
-                }}
-                onForceKeepPlace={onForceKeepPlace}
-                onSkipPlace={onSkipPlace}
-                onPostponePlace={onPostponePlace}
-                onOpenPlaceModal={onOpenPlaceModal}
-                t={t}
-              />
+
+              {!isCollapsedInsideGroup && (
+                <DayStopCard
+                  place={place}
+                  activeDay={activeDay}
+                  etaInfo={stopEtaMap.get(place.id)}
+                  previewPlaceId={previewPlaceId}
+                  isHighlighted={
+                    focusedPlaceId === place.id ||
+                    legEndpointIds.has(place.id) ||
+                    selectedSet.has(place.id) ||
+                    activeGroupPlaceIds.has(place.id)
+                  }
+                  isLegSelected={selectedLegStopId === place.id}
+                  isSelectedInMulti={selectedSet.has(place.id)}
+                  isMultiSelectMode={isMultiSelectMode}
+                  memberGroups={memberGroups}
+                  allDayGroups={dayGroups}
+                  isDragOver={
+                    dragOverPlaceId === place.id && draggedPlaceId !== place.id
+                  }
+                  alternativeLabel={altInfo.label}
+                  layers={layers}
+                  precedingWaypoints={precedingWaypoints}
+                  linkedParkingPlace={linkedParkingPlace}
+                  originCoord={originCoord}
+                  cardRef={(el) => {
+                    cardRefs.current[place.id] = el;
+                  }}
+                  onFocusPlace={(pl) => onFocusPlace?.(pl)}
+                  onSelectLeg={(pid) =>
+                    onSelectLeg?.(selectedLegStopId === pid ? null : pid)
+                  }
+                  onCardSelectClick={onSelectPlaceMulti}
+                  onCardLongPress={onLongPressPlace}
+                  onSelectGroup={(gid) =>
+                    onSelectGroup?.(selectedGroupId === gid ? null : gid)
+                  }
+                  onAddPlaceToGroup={
+                    onAddPlacesToGroup
+                      ? (gid, pid) => onAddPlacesToGroup(gid, [pid])
+                      : undefined
+                  }
+                  onRemovePlaceFromGroup={onRemovePlaceFromGroup}
+                  onCreateGroupFromSinglePlace={
+                    onCreateRouteGroup
+                      ? (pl) =>
+                          onCreateRouteGroup(
+                            `Участок ${dayGroups.length + 1}`,
+                            ROUTE_GROUP_COLORS[
+                              dayGroups.length % ROUTE_GROUP_COLORS.length
+                            ],
+                            [pl.id]
+                          )
+                      : undefined
+                  }
+                  onTogglePlaceActive={onTogglePlaceActive}
+                  onSwitchAlternative={
+                    onSwitchAlternative
+                      ? (pl) => onSwitchAlternative(pl, altInfo.siblings)
+                      : undefined
+                  }
+                  onChangeDuration={onChangeDuration}
+                  onChangeLayer={onChangeLayer}
+                  onCreateCustomLayer={onCreateCustomLayer}
+                  onChangeTransportMode={onChangeTransportMode}
+                  onRenamePlace={onRenamePlace}
+                  onDeletePlace={onDeletePlace}
+                  onDragStartCard={(pid) => setDraggedPlaceId(pid)}
+                  onDragOverCard={(e, pid) => {
+                    e.preventDefault();
+                    if (dragOverPlaceId !== pid) setDragOverPlaceId(pid);
+                  }}
+                  onDropOnCard={handleDropOnCard}
+                  onDragEndCard={() => {
+                    setDraggedPlaceId(null);
+                    setDragOverPlaceId(null);
+                  }}
+                  onForceKeepPlace={onForceKeepPlace}
+                  onSkipPlace={onSkipPlace}
+                  onPostponePlace={onPostponePlace}
+                  onOpenPlaceModal={onOpenPlaceModal}
+                  t={t}
+                />
+              )}
             </React.Fragment>
           );
         })}

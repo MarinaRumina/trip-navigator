@@ -266,3 +266,16 @@ export interface ActionToastItem {
   persistent?: boolean;
 }
 
+/** Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек. */
+export interface RouteSegmentGroup {
+  id: number;
+  day_number: number;
+  title: string;
+  color: string;
+  place_ids: number[];
+  is_collapsed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+

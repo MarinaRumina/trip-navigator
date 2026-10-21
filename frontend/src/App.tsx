@@ -12,19 +12,24 @@ import {
   createNewTrip,
   createPlace,
   createPlaceLayer,
+  createRouteGroup,
   deletePlace,
+  deleteRouteGroup,
   discardUnconfirmedStop,
   enrichPlacesWithAI,
   fetchEveningHotelLinks,
   fetchExpenses,
   fetchPlaceLayers,
   fetchPlaces,
+  fetchRouteGroups,
   fetchTrips,
   importKmlFile,
   promoteUnconfirmedStop,
   reorderDayPlaces,
+  reverseGeocodePoint,
   saveParkingLocation,
   updatePlace,
+  updateRouteGroup,
 } from "./api";
 
 import {
@@ -51,6 +56,7 @@ import {
   ParticipantName,
   Place,
   PlaceLayer,
+  RouteSegmentGroup,
   TransportMode,
   TripSettings,
   UnconfirmedStop,
@@ -97,6 +103,10 @@ export const App: React.FC = () => {
   const [selectedLegStopId, setSelectedLegStopId] = useState<number | null>(
     null
   );
+  const [routeGroups, setRouteGroups] = useState<RouteSegmentGroup[]>([]);
+  const [selectedPlaceIds, setSelectedPlaceIds] = useState<number[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [actionToasts, setActionToasts] = useState<ActionToastItem[]>([]);
@@ -124,17 +134,22 @@ export const App: React.FC = () => {
 
   const refreshTripData = useCallback(async () => {
     try {
-      const [tripsData, placesData, expData, layersData] = await Promise.all([
-        fetchTrips(),
-        fetchPlaces(activeTripSlug),
-        fetchExpenses(activeTripSlug),
-        fetchPlaceLayers(activeTripSlug).catch(() => DEFAULT_PLACE_LAYERS),
-      ]);
+      const [tripsData, placesData, expData, layersData, groupsData] =
+        await Promise.all([
+          fetchTrips(),
+          fetchPlaces(activeTripSlug),
+          fetchExpenses(activeTripSlug),
+          fetchPlaceLayers(activeTripSlug).catch(() => DEFAULT_PLACE_LAYERS),
+          fetchRouteGroups(activeTripSlug).catch(() => []),
+        ]);
       if (tripsData.length > 0) setTrips(tripsData);
       setPlaces(placesData);
       setTotalSpentEur(expData.total_base_eur || 0);
       if (layersData && layersData.length > 0) {
         setPlaceLayers(layersData);
+      }
+      if (Array.isArray(groupsData)) {
+        setRouteGroups(groupsData);
       }
     } catch {
       /* offline or initial test render */
@@ -621,6 +636,197 @@ export const App: React.FC = () => {
     setHotelLinks(links);
   };
 
+  /**
+   * Мульти-выбор точек маршрута (Ctrl/Cmd + клик, Shift + клик по диапазону или тап в режиме [☑️ Выбор]).
+   */
+  const handleSelectPlaceMulti = (
+    place: Place,
+    modifiers: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
+  ) => {
+    setSelectedGroupId(null);
+    setSelectedLegStopId(null);
+    if (modifiers.shiftKey && selectedPlaceIds.length > 0 && activeDay !== null) {
+      const dayOrdered = places
+        .filter((p) => p.day_number === activeDay && p.status !== "skipped")
+        .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+      const anchorId = selectedPlaceIds[0];
+      const anchorIdx = dayOrdered.findIndex((p) => p.id === anchorId);
+      const targetIdx = dayOrdered.findIndex((p) => p.id === place.id);
+      if (anchorIdx !== -1 && targetIdx !== -1) {
+        const start = Math.min(anchorIdx, targetIdx);
+        const end = Math.max(anchorIdx, targetIdx);
+        const rangeIds = dayOrdered.slice(start, end + 1).map((p) => p.id);
+        setSelectedPlaceIds(
+          Array.from(new Set([...selectedPlaceIds, ...rangeIds]))
+        );
+        return;
+      }
+    }
+    setSelectedPlaceIds((prev) =>
+      prev.includes(place.id)
+        ? prev.filter((id) => id !== place.id)
+        : [...prev, place.id]
+    );
+  };
+
+  const handleLongPressPlace = (place: Place) => {
+    setIsMultiSelectMode(true);
+    setSelectedGroupId(null);
+    setSelectedLegStopId(null);
+    setSelectedPlaceIds((prev) =>
+      prev.includes(place.id) ? prev : [...prev, place.id]
+    );
+    pushActionToast("Включен режим мульти-выбора точек");
+  };
+
+  const handleCreateRouteGroup = async (
+    title: string,
+    color: string,
+    placeIds: number[]
+  ) => {
+    const dayToUse = activeDay || 1;
+    const created = await createRouteGroup(activeTripSlug, {
+      day_number: dayToUse,
+      title,
+      color,
+      place_ids: placeIds,
+    });
+    setRouteGroups((prev) => [...prev, created]);
+    setSelectedPlaceIds([]);
+    setIsMultiSelectMode(false);
+    setSelectedGroupId(created.id);
+    pushActionToast(`Создана группа «${created.title}» (${placeIds.length} т.)`);
+  };
+
+  const handleAddPlacesToGroup = async (
+    groupId: number,
+    placeIdsToAdd: number[]
+  ) => {
+    const targetGrp = routeGroups.find((g) => g.id === groupId);
+    if (!targetGrp) return;
+    const combinedSet = new Set([...targetGrp.place_ids, ...placeIdsToAdd]);
+    const dayOrderedIds = places
+      .filter((p) => p.day_number === targetGrp.day_number)
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+      .map((p) => p.id)
+      .filter((id) => combinedSet.has(id));
+    const finalIds =
+      dayOrderedIds.length > 0 ? dayOrderedIds : Array.from(combinedSet);
+    const updated = await updateRouteGroup(activeTripSlug, groupId, {
+      place_ids: finalIds,
+    });
+    setRouteGroups((prev) =>
+      prev.map((g) => (g.id === updated.id ? updated : g))
+    );
+    setSelectedPlaceIds([]);
+    setIsMultiSelectMode(false);
+    setSelectedGroupId(updated.id);
+    pushActionToast(`Точки добавлены в группу «${updated.title}»`);
+  };
+
+  const handleRemovePlaceFromGroup = async (
+    groupId: number,
+    placeId: number
+  ) => {
+    const updated = await updateRouteGroup(activeTripSlug, groupId, {
+      remove_place_id: placeId,
+    });
+    setRouteGroups((prev) =>
+      prev.map((g) => (g.id === updated.id ? updated : g))
+    );
+    pushActionToast(`Точка убрана из группы «${updated.title}»`);
+  };
+
+  const handleToggleCollapseGroup = async (group: RouteSegmentGroup) => {
+    const updated = await updateRouteGroup(activeTripSlug, group.id, {
+      is_collapsed: !group.is_collapsed,
+    });
+    setRouteGroups((prev) =>
+      prev.map((g) => (g.id === updated.id ? updated : g))
+    );
+  };
+
+  const handleDeleteRouteGroup = async (group: RouteSegmentGroup) => {
+    await deleteRouteGroup(activeTripSlug, group.id);
+    setRouteGroups((prev) => prev.filter((g) => g.id !== group.id));
+    if (selectedGroupId === group.id) {
+      setSelectedGroupId(null);
+    }
+    pushActionToast(`Группа «${group.title}» разгруппирована`);
+  };
+
+  /**
+   * Встраивает транзитную формирующую точку трассы (`waypoint`, `0 мин`, `pass_through`)
+   * при перетягивании маркера-узелка на выбранную дорогу или нажатии `+ Через эту дорогу`.
+   */
+  const handleInsertShapingWaypoint = async (
+    lat: number,
+    lng: number,
+    prevPlaceId: number | null,
+    nextPlaceId: number | null,
+    customName?: string
+  ) => {
+    const dayToUse = activeDay ?? 1;
+    const nextPlace =
+      nextPlaceId !== null ? places.find((p) => p.id === nextPlaceId) : null;
+    const targetSortOrder = nextPlace ? nextPlace.sort_order : undefined;
+
+    let finalName = customName || `Точка трассы (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
+    if (!customName) {
+      try {
+        const geoRes = await reverseGeocodePoint(activeTripSlug, lat, lng);
+        if (geoRes?.formatted_title || geoRes?.name) {
+          finalName = `Трасса: ${geoRes.formatted_title || geoRes.name}`;
+        }
+      } catch {
+        /* оставляем координатное имя при оффлайне */
+      }
+    }
+
+    const created = await createPlace(activeTripSlug, {
+      name: finalName,
+      lat,
+      lng,
+      day_number: dayToUse,
+      sort_order: targetSortOrder,
+      layer_category: "waypoint",
+      transport_mode: "pass_through",
+      planned_duration_min: 0,
+      is_active_in_route: true,
+      is_unplanned: true,
+      created_by: activeUser,
+      generate_ai_guide: false,
+    });
+
+    try {
+      const freshPlaces = await fetchPlaces(activeTripSlug);
+      setPlaces(freshPlaces);
+    } catch {
+      setPlaces((prev) => [...prev, created]);
+    }
+
+    // Если сегмент A -> B входил в группу, автоматически включаем новую транзитную точку в эту группу
+    if (prevPlaceId !== null && nextPlaceId !== null) {
+      const matchingGroups = routeGroups.filter(
+        (g) =>
+          g.day_number === dayToUse &&
+          g.place_ids.includes(prevPlaceId) &&
+          g.place_ids.includes(nextPlaceId)
+      );
+      for (const grp of matchingGroups) {
+        try {
+          await handleAddPlacesToGroup(grp.id, [created.id]);
+        } catch {
+          /* игнорируем ошибку синхронизации группы */
+        }
+      }
+    }
+
+    setSelectedLegStopId(null);
+    setFocusedPlaceId(created.id);
+    pushActionToast(`Маршрут перестроен через «${created.name}»`);
+  };
+
   return (
     <div
       dir={dir}
@@ -717,6 +923,9 @@ export const App: React.FC = () => {
             setNearMeMode(Boolean(nearMe));
             setFocusedPlaceId(null);
             setSelectedLegStopId(null);
+            setSelectedGroupId(null);
+            setSelectedPlaceIds([]);
+            setIsMultiSelectMode(false);
           }}
           routeGeometry={routeResult?.geometry_coords || []}
           routeStops={routeResult?.stops || []}
@@ -725,15 +934,33 @@ export const App: React.FC = () => {
           onFocusPlace={(pl) => {
             setFocusedPlaceId(pl.id);
             setSelectedLegStopId(null);
+            setSelectedGroupId(null);
           }}
           onSelectLeg={(stopId) => {
             setSelectedLegStopId(stopId);
-            if (stopId) setFocusedPlaceId(stopId);
+            if (stopId) {
+              setFocusedPlaceId(stopId);
+              setSelectedGroupId(null);
+            }
           }}
           onClearSelection={() => {
             setFocusedPlaceId(null);
             setSelectedLegStopId(null);
+            setSelectedGroupId(null);
           }}
+          routeGroups={routeGroups}
+          selectedPlaceIds={selectedPlaceIds}
+          selectedGroupId={selectedGroupId}
+          isMultiSelectMode={isMultiSelectMode}
+          onSelectGroup={(gid) => {
+            setSelectedGroupId(gid);
+            if (gid !== null) {
+              setSelectedLegStopId(null);
+            }
+          }}
+          onSelectPlaceMulti={handleSelectPlaceMulti}
+          onLongPressPlace={handleLongPressPlace}
+          onInsertShapingWaypoint={handleInsertShapingWaypoint}
           consensus={geo.consensus}
           onManualFixGps={geo.manualOverridePosition}
           onAddUnplannedPlace={handleAddUnplannedPlace}
@@ -772,11 +999,43 @@ export const App: React.FC = () => {
             onFocusPlace={(pl) => {
               setFocusedPlaceId(pl.id);
               setSelectedLegStopId(null);
+              setSelectedGroupId(null);
             }}
             onSelectLeg={(stopId) => {
               setSelectedLegStopId(stopId);
-              if (stopId) setFocusedPlaceId(stopId);
+              if (stopId) {
+                setFocusedPlaceId(stopId);
+                setSelectedGroupId(null);
+              }
             }}
+            routeGroups={routeGroups}
+            selectedPlaceIds={selectedPlaceIds}
+            selectedGroupId={selectedGroupId}
+            isMultiSelectMode={isMultiSelectMode}
+            onToggleMultiSelectMode={() => {
+              setIsMultiSelectMode((prev) => {
+                const next = !prev;
+                if (!next) setSelectedPlaceIds([]);
+                return next;
+              });
+            }}
+            onSelectPlaceMulti={handleSelectPlaceMulti}
+            onLongPressPlace={handleLongPressPlace}
+            onClearMultiSelect={() => {
+              setSelectedPlaceIds([]);
+              setIsMultiSelectMode(false);
+            }}
+            onSelectGroup={(gid) => {
+              setSelectedGroupId(gid);
+              if (gid !== null) {
+                setSelectedLegStopId(null);
+              }
+            }}
+            onCreateRouteGroup={handleCreateRouteGroup}
+            onAddPlacesToGroup={handleAddPlacesToGroup}
+            onRemovePlaceFromGroup={handleRemovePlaceFromGroup}
+            onToggleCollapseGroup={handleToggleCollapseGroup}
+            onDeleteRouteGroup={handleDeleteRouteGroup}
             hotelLinks={hotelLinks}
             onLoadHotelLinks={handleLoadHotelLinks}
             t={t}

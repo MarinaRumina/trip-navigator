@@ -4,7 +4,7 @@
  * и вычисления расстояния между GPS-координатами.
  */
 
-import { TransportMode } from "../types";
+import { Place, RouteStopETA, TransportMode } from "../types";
 
 export interface NavCoord {
   lat: number;
@@ -60,13 +60,17 @@ export function buildNavigationLinks(
   const originParam = walkOrigin
     ? `&origin=${walkOrigin.lat},${walkOrigin.lng}`
     : "";
+  const driveOriginParam =
+    options?.origin && !options?.parkingCoords
+      ? `&origin=${options.origin.lat},${options.origin.lng}`
+      : "";
 
   const isWalking = options?.transportMode === "walking";
   const walkingUrl = `https://www.google.com/maps/dir/?api=1${originParam}&destination=${lat},${lng}&travelmode=walking`;
 
   return {
     waze: `https://waze.com/ul?ll=${driveDestLat},${driveDestLng}&navigate=yes`,
-    googleDriving: `https://www.google.com/maps/dir/?api=1&destination=${driveDestLat},${driveDestLng}&travelmode=driving${waypointsParam}`,
+    googleDriving: `https://www.google.com/maps/dir/?api=1${driveOriginParam}&destination=${driveDestLat},${driveDestLng}&travelmode=driving${waypointsParam}`,
     googleWalking: walkingUrl,
     mapyCz: isWalking
       ? `https://mapy.cz/turisticka?x=${lng}&y=${lat}&z=17`
@@ -123,3 +127,88 @@ export function calculateDistanceMeters(
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
   return 2 * r * Math.asin(Math.sqrt(a));
 }
+
+export interface RouteSegmentStats {
+  pointCount: number;
+  driveMin: number;
+  distanceKm: number;
+  formattedSummary: string;
+}
+
+/**
+ * Рассчитывает суммарное время в пути и километраж выбранного участка маршрута или группы точек
+ * от первой до последней точки участка (например: `3 т. • 1 ч 12 м • 64 км`).
+ *
+ * @param orderedPlaces Упорядоченный список точек участка маршрута.
+ * @param routeStops Список рассчитанных сегментов дня из OSRM.
+ * @returns Суммарная статистика участка (`RouteSegmentStats`).
+ */
+export function computeRouteSegmentStats(
+  orderedPlaces: Place[],
+  routeStops: RouteStopETA[] = []
+): RouteSegmentStats {
+  const count = orderedPlaces.length;
+  if (count < 2) {
+    return {
+      pointCount: count,
+      driveMin: 0,
+      distanceKm: 0,
+      formattedSummary: `${count} т. • 0 м • 0 км`,
+    };
+  }
+
+  const firstPlace = orderedPlaces[0];
+  const lastPlace = orderedPlaces[count - 1];
+  const startIdx = routeStops.findIndex((s) => s.place_id === firstPlace.id);
+  const endIdx = routeStops.findIndex((s) => s.place_id === lastPlace.id);
+
+  let totalMin = 0;
+  let totalKm = 0;
+
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    for (let i = startIdx + 1; i <= endIdx; i++) {
+      totalMin += routeStops[i].drive_from_prev_min || 0;
+      totalKm += routeStops[i].distance_from_prev_km || 0;
+    }
+  } else {
+    const stopMap = new Map<number, RouteStopETA>();
+    for (const s of routeStops) stopMap.set(s.place_id, s);
+
+    for (let j = 1; j < orderedPlaces.length; j++) {
+      const prev = orderedPlaces[j - 1];
+      const curr = orderedPlaces[j];
+      const eta = stopMap.get(curr.id);
+      if (eta && eta.prev_place_id === prev.id) {
+        totalMin += eta.drive_from_prev_min || 0;
+        totalKm += eta.distance_from_prev_km || 0;
+      } else {
+        const rawM = calculateDistanceMeters(
+          prev.lat,
+          prev.lng,
+          curr.lat,
+          curr.lng
+        );
+        if (rawM > 1) {
+          const km = Number(((rawM / 1000) * 1.28).toFixed(2));
+          const min = Math.max(1, Math.round((km / 50) * 60));
+          totalMin += min;
+          totalKm += km;
+        }
+      }
+    }
+  }
+
+  const roundedKm = Number(totalKm.toFixed(1));
+  const timeStr =
+    totalMin >= 60
+      ? `${Math.floor(totalMin / 60)} ч ${totalMin % 60} м`
+      : `${totalMin} м`;
+
+  return {
+    pointCount: count,
+    driveMin: totalMin,
+    distanceKm: roundedKm,
+    formattedSummary: `${count} т. • ${timeStr} • ${roundedKm} км`,
+  };
+}
+

@@ -49,10 +49,12 @@ from app.services.kml_importer import slugify
 from app.services.place_context import build_place_guide_prompt
 from app.services.place_layers import get_layer_by_slug, seed_place_layers
 from app.services.place_metadata import enrich_place_metadata, parse_ai_guide_metadata
+from app.routers.route_groups import route_groups_router, sync_route_groups_for_day
 
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/places", tags=["Places"])
 layers_router = APIRouter(prefix="/api/trips/{trip_slug}/layers", tags=["Place Layers"])
+__all__ = ["layers_router", "route_groups_router", "router", "serialize_place"]
 
 
 @layers_router.get("", response_model=list[PlaceLayerResponse])
@@ -480,6 +482,7 @@ def delete_place(
     db.flush()
     if removed_day and removed_day > 0:
         normalize_day_sort_orders(db, removed_day)
+    sync_route_groups_for_day(db, deleted_place_id=place_id)
     db.commit()
 
     log_audit(

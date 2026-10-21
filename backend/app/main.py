@@ -191,6 +191,7 @@ app.add_middleware(
 app.include_router(trips.router)
 app.include_router(places.router)
 app.include_router(places.layers_router)
+app.include_router(places.route_groups_router)
 app.include_router(routing.router)
 app.include_router(geo.router)
 app.include_router(expenses.router)

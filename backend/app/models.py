@@ -234,3 +234,24 @@ class ElevationCache(Base):
     coord_key = Column(String, unique=True, index=True, nullable=False)
     elevation_m = Column(Float, nullable=False, default=0.0)
     updated_at = Column(DateTime, nullable=False, default=utc_now)
+
+
+class RouteSegmentGroup(Base):
+    """Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек.
+
+    Хранит упорядоченный список ID точек (`place_ids_json`), что позволяет одной и той же
+    граничной (стыковочной) точке `C` одновременно завершать Группу 1 (`[A, B, C]`)
+    и начинать следующую последовательную Группу 2 (`[C, D, E]`).
+    """
+
+    __tablename__ = "route_segment_groups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    day_number = Column(Integer, nullable=False, index=True, default=1)
+    title = Column(String, nullable=False)
+    color = Column(String, nullable=False, default="#3b82f6")
+    place_ids_json = Column(Text, nullable=False, default="[]")
+    is_collapsed = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+

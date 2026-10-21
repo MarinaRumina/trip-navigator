@@ -9,6 +9,7 @@ import { getDirectionForLocale, TRANSLATIONS } from "../i18n/translations";
 import {
   buildNavigationLinks,
   calculateDistanceMeters,
+  computeRouteSegmentStats,
   stripMarkdownForSpeech,
 } from "../utils/navigationLinks";
 import { isLocalDev } from "../utils/env";
@@ -30,6 +31,83 @@ export function testBuildNavigationLinksScenario(): void {
   expect(links.walkingFromParkingUrl).toContain("origin=48.7795,18.577");
   expect(links.walkingFromParkingUrl).toContain("travelmode=walking");
   expect(links.mapyCz).toContain("turisticka?x=18.5775&y=48.7799");
+
+  const segmentLinks = buildNavigationLinks(48.8945, 18.0444, {
+    origin: { lat: 48.1486, lng: 17.1077 },
+    waypoints: [{ lat: 48.7556, lng: 17.8992 }],
+  });
+  expect(segmentLinks.googleDriving).toContain("origin=48.1486,17.1077");
+
+  const stats = computeRouteSegmentStats(
+    [
+      { id: 1, lat: 48.1486, lng: 17.1077 } as never,
+      { id: 2, lat: 48.7556, lng: 17.8992 } as never,
+      { id: 3, lat: 48.8945, lng: 18.0444 } as never,
+    ],
+    [
+      {
+        place_id: 1,
+        name: "A",
+        eta: "09:00",
+        etd: "09:30",
+        planned_duration_min: 30,
+        drive_from_prev_min: 0,
+        distance_from_prev_km: 0,
+        lat: 48.1486,
+        lng: 17.1077,
+        sunset_time: "16:45",
+        close_time: null,
+        requires_daylight: false,
+        has_conflict: false,
+        conflict_type: null,
+        conflict_reason: null,
+        recommended_postpone_day: null,
+        recommended_postpone_detour_km: null,
+      },
+      {
+        place_id: 2,
+        name: "B",
+        eta: "10:15",
+        etd: "11:00",
+        planned_duration_min: 45,
+        drive_from_prev_min: 45,
+        distance_from_prev_km: 38.4,
+        lat: 48.7556,
+        lng: 17.8992,
+        sunset_time: "16:45",
+        close_time: null,
+        requires_daylight: false,
+        has_conflict: false,
+        conflict_type: null,
+        conflict_reason: null,
+        recommended_postpone_day: null,
+        recommended_postpone_detour_km: null,
+      },
+      {
+        place_id: 3,
+        name: "C",
+        eta: "11:27",
+        etd: "12:30",
+        planned_duration_min: 60,
+        drive_from_prev_min: 27,
+        distance_from_prev_km: 25.6,
+        lat: 48.8945,
+        lng: 18.0444,
+        sunset_time: "16:45",
+        close_time: null,
+        requires_daylight: false,
+        has_conflict: false,
+        conflict_type: null,
+        conflict_reason: null,
+        recommended_postpone_day: null,
+        recommended_postpone_detour_km: null,
+      },
+    ]
+  );
+  expect(stats.pointCount).toBe(3);
+  expect(stats.driveMin).toBe(72);
+  expect(stats.distanceKm).toBe(64);
+  expect(stats.formattedSummary).toBe("3 т. • 1 ч 12 м • 64 км");
 }
 
 /**

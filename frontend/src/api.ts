@@ -13,6 +13,7 @@ import {
   InsertionCandidate,
   Place,
   PlaceLayer,
+  RouteSegmentGroup,
   TransportMode,
   TripSettings,
   TripStatsReport,
@@ -485,4 +486,72 @@ export async function enrichPlacesWithAI(
     body: JSON.stringify(payload),
   });
 }
+
+/** Получает список групп участков маршрута (`RouteSegmentGroup`) для поездки или дня. */
+export async function fetchRouteGroups(
+  tripSlug: string,
+  dayNumber?: number
+): Promise<RouteSegmentGroup[]> {
+  const qs = dayNumber !== undefined ? `?day_number=${dayNumber}` : "";
+  return requestJson<RouteSegmentGroup[]>(
+    `/api/trips/${tripSlug}/route-groups${qs}`
+  );
+}
+
+/** Создает новую группу участков маршрута из выбранных `place_ids`. */
+export async function createRouteGroup(
+  tripSlug: string,
+  payload: {
+    day_number: number;
+    title: string;
+    color?: string;
+    place_ids: number[];
+    is_collapsed?: boolean;
+    created_by?: string;
+  }
+): Promise<RouteSegmentGroup> {
+  return requestJson<RouteSegmentGroup>(`/api/trips/${tripSlug}/route-groups`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Обновляет группу участков маршрута (название, цвет, сворачивание, добавление/удаление точки). */
+export async function updateRouteGroup(
+  tripSlug: string,
+  groupId: number,
+  payload: {
+    title?: string;
+    color?: string;
+    place_ids?: number[];
+    add_place_id?: number;
+    remove_place_id?: number;
+    is_collapsed?: boolean;
+    updated_by?: string;
+  }
+): Promise<RouteSegmentGroup> {
+  return requestJson<RouteSegmentGroup>(
+    `/api/trips/${tripSlug}/route-groups/${groupId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** Разгруппировывает (удаляет) группу участков маршрута, сохраняя сами точки. */
+export async function deleteRouteGroup(
+  tripSlug: string,
+  groupId: number,
+  deletedBy: string = "Марина"
+): Promise<{ status: string; id: number; title: string }> {
+  const params = new URLSearchParams({ deleted_by: deletedBy });
+  return requestJson(
+    `/api/trips/${tripSlug}/route-groups/${groupId}?${params}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
 

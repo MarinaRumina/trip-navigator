@@ -66,6 +66,20 @@ def _ensure_schema_migrations(engine: Engine) -> None:
                 if col_name not in place_cols:
                     conn.execute(text(ddl))
 
+        # Очистка устаревших эвристических записей кэша маршрутов (обходы коридоров и нулевые сегменты)
+        cache_rows = conn.execute(text("PRAGMA table_info(route_leg_cache);")).fetchall()
+        if cache_rows:
+            conn.execute(
+                text(
+                    "DELETE FROM route_leg_cache "
+                    "WHERE leg_key LIKE :p1 "
+                    "OR leg_key LIKE :p2 "
+                    "OR drive_min <= 0;"
+                ),
+                {"p1": "%:scenic_corridor", "p2": "%:avoid_motorway"},
+            )
+
+
 
 def get_engine_for_trip(trip_slug: str) -> Engine:
     """Возвращает или создает SQLAlchemy Engine для указанной поездки в режиме WAL.

@@ -403,3 +403,42 @@ class EnrichPlacesAIResponse(BaseModel):
     updated_count: int = 0
     model_used: Optional[str] = None
     places: list[PlaceResponse] = Field(default_factory=list)
+
+
+class RouteSegmentGroupCreateRequest(BaseModel):
+    """Запрос на создание новой группы участков маршрута (`RouteSegmentGroup`) внутри дня."""
+
+    day_number: int = Field(1, ge=0, le=30)
+    title: str = Field(..., min_length=1)
+    color: str = "#3b82f6"
+    place_ids: list[int] = Field(default_factory=list)
+    is_collapsed: bool = False
+    created_by: str = "Марина"
+
+
+class RouteSegmentGroupUpdateRequest(BaseModel):
+    """Запрос на обновление названия, цвета, состояния сворачивания или списка точек группы."""
+
+    title: Optional[str] = None
+    color: Optional[str] = None
+    place_ids: Optional[list[int]] = None
+    add_place_id: Optional[int] = None
+    remove_place_id: Optional[int] = None
+    is_collapsed: Optional[bool] = None
+    updated_by: str = "Марина"
+
+
+class RouteSegmentGroupResponse(BaseModel):
+    """Представление группы участков маршрута (`RouteSegmentGroup`) для фронтенда."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    day_number: int
+    title: str
+    color: str
+    place_ids: list[int] = Field(default_factory=list)
+    is_collapsed: bool = False
+    created_at: datetime
+    updated_at: datetime
+

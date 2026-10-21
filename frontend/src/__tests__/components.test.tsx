@@ -397,6 +397,32 @@ export function testDayTimelineConflictResolutionScenario(): void {
       onOpenPlaceModal={onOpenPlaceModal}
       onFocusPlace={onFocusPlace}
       onSelectLeg={onSelectLeg}
+      routeGroups={[
+        {
+          id: 101,
+          day_number: 1,
+          title: "Участок до замка",
+          color: "#3b82f6",
+          place_ids: [1, 2],
+          is_collapsed: false,
+        },
+        {
+          id: 102,
+          day_number: 1,
+          title: "Замок и мост",
+          color: "#10b981",
+          place_ids: [2, 3],
+          is_collapsed: false,
+        },
+      ]}
+      selectedPlaceIds={[1, 2]}
+      isMultiSelectMode={false}
+      onToggleMultiSelectMode={vi.fn()}
+      onSelectPlaceMulti={vi.fn()}
+      onClearMultiSelect={vi.fn()}
+      onCreateRouteGroup={vi.fn().mockResolvedValue(undefined)}
+      onAddPlacesToGroup={vi.fn().mockResolvedValue(undefined)}
+      onRemovePlaceFromGroup={vi.fn().mockResolvedValue(undefined)}
       hotelLinks={null}
       onLoadHotelLinks={vi.fn()}
       t={TRANSLATIONS.ru}
@@ -409,6 +435,10 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(screen.getByText("↗ Подъем +42 м")).toBeInTheDocument();
   expect(screen.getByText("Вход ~15 €")).toBeInTheDocument();
   expect(screen.getByText("Пешком от парковки")).toBeInTheDocument();
+  expect(screen.getByText("☑️ Выбор")).toBeInTheDocument();
+  expect(screen.getAllByText("Участок до замка").length).toBeGreaterThanOrEqual(1);
+  expect(screen.getAllByText("Замок и мост").length).toBeGreaterThanOrEqual(1);
+  expect(screen.getAllByText("В навигатор ▾").length).toBeGreaterThanOrEqual(1);
 
   // Проверяем кнопку [✓ Принять в маршрут] в баннере What-If
   fireEvent.click(screen.getByText("✓ Принять в маршрут"));

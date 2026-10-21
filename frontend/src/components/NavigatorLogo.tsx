@@ -2,9 +2,9 @@
  * Атомарный модуль узнаваемых цветных SVG-логотипов и кнопок навигаторов
  * (`Waze`, `Google Maps`, `Mapy.cz`) для адаптивного отображения на мобильных и широких экранах.
  */
-import React from "react";
-import { Footprints } from "lucide-react";
-import { TransportMode } from "../types";
+import React, { useState } from "react";
+import { Footprints, Navigation } from "lucide-react";
+import { Place, TransportMode } from "../types";
 import { NavCoord, buildNavigationLinks } from "../utils/navigationLinks";
 
 /**
@@ -190,3 +190,96 @@ export const NavigatorLinksRow: React.FC<NavigatorLinksRowProps> = ({
     </div>
   );
 };
+
+export interface NavigatorDropdownButtonProps {
+  /** Упорядоченный список точек выбранного участка или группы (от первой до последней). */
+  places: Place[];
+  /** Текст на кнопке открытия меню (по умолчанию `В навигатор ▾`). */
+  label?: string;
+}
+
+/**
+ * Переиспользуемое выпадающее меню выбора навигатора (`Waze`, `Google Maps`, `Mapy.cz`) с цветными SVG-логотипами.
+ * Передает в навигатор весь выбранный участок / всю группу целиком от первой до последней точки со всеми промежуточными точками (`waypoints`).
+ *
+ * @param props Свойства `NavigatorDropdownButtonProps`.
+ * @returns JSX-элемент компактной кнопки с выпадающим списком навигаторов.
+ */
+export const NavigatorDropdownButton: React.FC<NavigatorDropdownButtonProps> = ({
+  places,
+  label = "В навигатор ▾",
+}) => {
+  const [open, setOpen] = useState(false);
+
+  if (places.length === 0) return null;
+
+  const firstPlace = places[0];
+  const lastPlace = places[places.length - 1];
+  const intermediateWaypoints: NavCoord[] =
+    places.length > 2
+      ? places.slice(1, -1).map((p) => ({ lat: p.lat, lng: p.lng }))
+      : [];
+
+  const navLinks = buildNavigationLinks(lastPlace.lat, lastPlace.lng, {
+    origin:
+      places.length >= 2 ? { lat: firstPlace.lat, lng: firstPlace.lng } : null,
+    waypoints: intermediateWaypoints,
+    transportMode: "driving",
+  });
+
+  return (
+    <div className="relative inline-block" onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2 py-1 text-[11px] font-semibold"
+      >
+        <Navigation className="w-3 h-3 shrink-0" />
+        <span>{label}</span>
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Выбор навигатора"
+          className="absolute top-full mt-1 end-0 z-[1050] w-44 bg-card border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1 text-xs"
+        >
+          <a
+            href={navLinks.waze}
+            target="_blank"
+            rel="noreferrer"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+          >
+            <WazeLogoSvg className="w-4 h-4" />
+            <span>Waze</span>
+          </a>
+          <a
+            href={navLinks.googleDriving}
+            target="_blank"
+            rel="noreferrer"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+          >
+            <GoogleMapsLogoSvg className="w-4 h-4" />
+            <span>Google Maps</span>
+          </a>
+          <a
+            href={navLinks.mapyCz}
+            target="_blank"
+            rel="noreferrer"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground font-medium text-start"
+          >
+            <MapyCzLogoSvg className="w-4 h-4" />
+            <span>Mapy.cz</span>
+          </a>
+        </div>
+      )}
+    </div>
+  );
+};
+

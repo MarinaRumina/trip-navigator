@@ -15,6 +15,7 @@ from app.config import DEFAULT_START_DATE
 from app.database import get_db, log_audit
 from app.models import Place, TripSettings, utc_now
 from app.routers.places import serialize_place
+from app.routers.route_groups import sync_route_groups_for_day
 from app.schemas import (
     CalculateRouteRequest,
     CalculateRouteResponse,
@@ -201,6 +202,7 @@ def reorder_day_places_endpoint(
             pl.sort_order = next_order
             next_order += 1
 
+    sync_route_groups_for_day(db, day_number=day_number)
     db.commit()
     log_audit(
         db,
