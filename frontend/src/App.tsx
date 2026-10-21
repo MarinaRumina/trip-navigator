@@ -269,18 +269,41 @@ export const App: React.FC = () => {
     pushActionToast(`Порядок точек в Дне ${dayNumber} обновлен`);
   };
 
-  const handleTogglePlaceActive = async (place: Place, active: boolean) => {
-    const updated = await updatePlace(activeTripSlug, place.id, {
-      is_active_in_route: active,
-      updated_by: activeUser,
-    });
-    setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-    if (active) {
+  const handleTogglePlaceActive = async (
+    place: Place,
+    _requestedActive?: boolean
+  ) => {
+    const currentlyChecked = Boolean(
+      place.is_active_in_route || previewPlaceId === place.id
+    );
+    if (currentlyChecked) {
+      if (previewPlaceId === place.id) {
+        setPreviewPlaceId(null);
+      }
+      if (place.is_active_in_route) {
+        const updated = await updatePlace(activeTripSlug, place.id, {
+          is_active_in_route: false,
+          updated_by: activeUser,
+        });
+        setPlaces((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p))
+        );
+      }
+      pushActionToast(`Точка «${place.name}» отключена из маршрута`);
+    } else {
+      if (previewPlaceId === place.id) {
+        setPreviewPlaceId(null);
+      }
+      const updated = await updatePlace(activeTripSlug, place.id, {
+        is_active_in_route: true,
+        updated_by: activeUser,
+      });
+      setPlaces((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
       setFocusedPlaceId(updated.id);
       setSelectedLegStopId(null);
       pushActionToast(`Точка «${place.name}» включена в маршрут`);
-    } else {
-      pushActionToast(`Точка «${place.name}» отключена из маршрута`);
     }
   };
 
@@ -288,6 +311,16 @@ export const App: React.FC = () => {
     place: Place,
     siblingPlaces: Place[]
   ) => {
+    const currentlyChecked = Boolean(
+      place.is_active_in_route || previewPlaceId === place.id
+    );
+    if (currentlyChecked) {
+      await handleTogglePlaceActive(place, false);
+      return;
+    }
+    if (previewPlaceId !== null) {
+      setPreviewPlaceId(null);
+    }
     const activeSiblings = siblingPlaces.filter((s) => s.is_active_in_route);
     const updatedList = await Promise.all([
       updatePlace(activeTripSlug, place.id, {
@@ -303,6 +336,9 @@ export const App: React.FC = () => {
     ]);
     const updMap = new Map(updatedList.map((u) => [u.id, u]));
     setPlaces((prev) => prev.map((p) => updMap.get(p.id) || p));
+    setFocusedPlaceId(place.id);
+    setSelectedLegStopId(null);
+    pushActionToast(`Выбрана альтернатива «${place.name}»`);
   };
 
   const handleChangePlaceDuration = async (
@@ -496,6 +532,7 @@ export const App: React.FC = () => {
           onManualFixGps={geo.manualOverridePosition}
           onAddUnplannedPlace={handleAddUnplannedPlace}
           onOpenPlaceModal={setSelectedPlace}
+          previewPlaceId={previewPlaceId}
           onTryInRoute={(pid) => setPreviewPlaceId(pid)}
           t={t}
         />

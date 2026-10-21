@@ -63,7 +63,8 @@ export interface MapViewProps {
     targetSortOrder?: number
   ) => Promise<void>;
   onOpenPlaceModal: (place: Place) => void;
-  onTryInRoute: (placeId: number) => void;
+  previewPlaceId?: number | null;
+  onTryInRoute: (placeId: number | null) => void;
   t: TranslationDictionary;
 }
 
@@ -90,6 +91,7 @@ export const MapView: React.FC<MapViewProps> = ({
   onManualFixGps,
   onAddUnplannedPlace,
   onOpenPlaceModal,
+  previewPlaceId = null,
   onTryInRoute,
   t,
 }) => {
@@ -480,10 +482,20 @@ export const MapView: React.FC<MapViewProps> = ({
                       {!pl.is_active_in_route && activeDay !== null && (
                         <button
                           type="button"
-                          onClick={() => onTryInRoute(pl.id)}
-                          className="underline text-green-500 font-semibold"
+                          onClick={() =>
+                            onTryInRoute(
+                              previewPlaceId === pl.id ? null : pl.id
+                            )
+                          }
+                          className={`underline font-semibold ${
+                            previewPlaceId === pl.id
+                              ? "text-amber-500"
+                              : "text-green-500"
+                          }`}
                         >
-                          {t.tryInRoute}
+                          {previewPlaceId === pl.id
+                            ? t.removeFromPreview
+                            : t.tryInRoute}
                         </button>
                       )}
                     </div>

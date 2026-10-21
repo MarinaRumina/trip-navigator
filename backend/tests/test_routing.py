@@ -248,3 +248,57 @@ def test_smart_geo_insertion_between_nearest_stops_and_across_days():
         assert top_cands[0].day_number == 1
         assert top_cands[0].sort_order == 2
 
+
+@pytest.mark.asyncio
+async def test_what_if_inserts_optional_place_in_middle_by_sort_order_not_at_end():
+    """Проверяет, что в режиме What-If опциональная точка (`1.7б`) встает между `1.6` и `1.8`, а не в конец дня."""
+    with create_session_for_trip("slovakia-2026") as db:
+        p16 = Place(
+            slug="d1_16_trencin",
+            name="1.6. Центр Тренчина",
+            lat=48.8960,
+            lng=18.0453,
+            day_number=1,
+            sort_order=11,
+            layer_category="main",
+            is_active_in_route=True,
+            planned_duration_min=45,
+        )
+        p17b = Place(
+            slug="d1_17b_bridge_view",
+            name="1.7б. [ОПЦ / ФОТО-СТОП] Вид с моста на Тренчинский замок",
+            lat=48.8976,
+            lng=18.0379,
+            day_number=1,
+            sort_order=13,
+            layer_category="optional",
+            is_active_in_route=False,
+            planned_duration_min=20,
+        )
+        p111 = Place(
+            slug="d1_111_bojnice_dinner",
+            name="1.11. [УЖИН И НОЧЕВКА] Бойнице",
+            lat=48.7795,
+            lng=18.5812,
+            day_number=1,
+            sort_order=19,
+            layer_category="hotel",
+            is_active_in_route=True,
+            planned_duration_min=60,
+        )
+        db.add_all([p16, p17b, p111])
+        db.commit()
+
+        res = await calculate_day_route(
+            db=db,
+            day_number=1,
+            start_time="14:00",
+            preview_place_id=p17b.id,
+        )
+        assert [s.place_id for s in res.stops] == [p16.id, p17b.id, p111.id]
+        stop_17b = res.stops[1]
+        assert stop_17b.prev_place_id == p16.id
+        assert stop_17b.drive_from_prev_min <= 5
+        assert res.detour_delta_km < 5.0
+
+

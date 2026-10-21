@@ -356,42 +356,51 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             <span>Опции, колыбы и развлечения ({t.tryInRoute}):</span>
           </div>
           <div className="flex flex-col gap-1.5">
-            {extraCandidates.slice(0, 8).map((cand) => (
-              <div
-                key={cand.id}
-                className="flex items-center justify-between gap-2 bg-surface border border-border rounded-lg px-2.5 py-1.5 text-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => onFocusPlace?.(cand)}
-                  className="font-medium text-foreground hover:text-primary text-start"
+            {extraCandidates.map((cand) => {
+              const isPreviewed = previewPlaceId === cand.id;
+              return (
+                <div
+                  key={cand.id}
+                  className={`flex items-center justify-between gap-2 bg-surface border rounded-lg px-2.5 py-1.5 text-xs ${
+                    isPreviewed ? "border-primary ring-1 ring-primary" : "border-border"
+                  }`}
                 >
-                  {cand.name}
-                </button>
-                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => onOpenPlaceModal(cand)}
-                    className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 font-medium"
+                    onClick={() => onFocusPlace?.(cand)}
+                    className="font-medium text-foreground hover:text-primary text-start truncate"
                   >
-                    <BookOpen className="w-3 h-3 text-primary" />
-                    <span>Гид</span>
+                    {cand.name}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSetPreviewPlaceId(
-                        previewPlaceId === cand.id ? null : cand.id
-                      )
-                    }
-                    className="flex items-center gap-1 bg-card hover:bg-muted text-primary border border-border rounded px-2 py-0.5 font-semibold"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>{t.tryInRoute}</span>
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenPlaceModal(cand)}
+                      className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded px-1.5 py-0.5 font-medium"
+                    >
+                      <BookOpen className="w-3 h-3 text-primary" />
+                      <span>Гид</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSetPreviewPlaceId(isPreviewed ? null : cand.id)
+                      }
+                      className={`flex items-center gap-1 border rounded px-2 py-0.5 font-semibold transition-colors ${
+                        isPreviewed
+                          ? "bg-accent text-primary-foreground border-primary"
+                          : "bg-card hover:bg-muted text-primary border-border"
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>
+                        {isPreviewed ? t.removeFromPreview : t.tryInRoute}
+                      </span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

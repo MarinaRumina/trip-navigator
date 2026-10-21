@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 31 модульный и интеграционный тест на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 32 модульных и интеграционных теста на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 12 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -67,12 +67,13 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 17. [`test_summarize_gemini_skip_reason`](../backend/tests/test_gemini_agent.py#L244-L250) — проверяет извлечение точного HTTP-кода и причины отказа Google API (`ACCESS_TOKEN_TYPE_UNSUPPORTED`) для диагностического бейджа `model_used`.
 18. [`test_last_working_gemini_model_cache_and_thinking_budget_zero`](../backend/tests/test_gemini_agent.py#L254-L280) — проверяет кэширование рабочей модели Gemini в `_LAST_WORKING_GEMINI_MODEL` и установку `thinking_budget=0` / `max_output_tokens=1200`.
 
-### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (5 тестов)
+### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (6 тестов)
 16. [`test_time_parsing_helpers`](../backend/tests/test_routing.py#L27-L31) — проверяет перевод времени `HH:MM` в минуты от полуночи и обратно.
 17. [`test_calculate_sunset_winter_time_switch`](../backend/tests/test_routing.py#L34-L40) — проверяет астрономический расчет заката через `astral` до и после перехода Европы на зимнее время (24.10.2026 vs 25.10.2026).
 18. [`test_always_adds_planned_duration_and_day_start_origin`](../backend/tests/test_routing.py#L44-L102) — проверяет, что каждая активная точка с `planned_duration_min > 0` прибавляет свое время к `ETA` (`ETD = ETA + planned_duration_min`), далекий GPS ($> 150$ км) игнорируется, а `Day 2` стартует от финальной точки `Day 1`.
 19. [`test_calculate_day_route_and_conflicts_and_what_if`](../backend/tests/test_routing.py#L106-L168) — проверяет каскадный расчет `ETA`/`ETD`, детекцию конфликта закрытия/заката, расчет крюка `detour_delta_min` в режиме «Примерить в маршрут» и рекомендацию лучшего дня для переноса.
 20. [`test_smart_geo_insertion_between_nearest_stops_and_across_days`](../backend/tests/test_routing.py#L171-L245) — проверяет умную гео-вставку новой точки между ближайшими пунктами маршрута по минимальному крюку $\Delta d$, выбор лучших дней (`suggest_insertions_across_days`) и SQLite-кэш сегментов OSRM (`RouteLegCache`).
+21. [`test_what_if_inserts_optional_place_in_middle_by_sort_order_not_at_end`](../backend/tests/test_routing.py#L253-L299) — проверяет, что в режиме `What-If` (`preview_place_id`) опциональная точка (`1.7б`) встраивается ровно между соседними точками дня (`1.6` и `1.11`) по своему `sort_order`, а не в самый конец маршрута.
 
 ### 2.5. [`backend/tests/test_geo_tracker.py`](../backend/tests/test_geo_tracker.py) (4 теста)
 21. [`test_multi_device_consensus_and_manual_override`](../backend/tests/test_geo_tracker.py#L22-L46) — проверяет выбор телефона с наилучшей точностью `accuracy_meters` среди участников и приоритет ручной поправки (`is_manual_override=True`).

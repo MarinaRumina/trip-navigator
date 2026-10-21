@@ -99,6 +99,9 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   const isPostponedAway =
     place.postponed_from_day === activeDay && place.day_number !== activeDay;
   const currentDuration = place.planned_duration_min ?? 60;
+  const isCurrentlyChecked = Boolean(
+    place.is_active_in_route || place.id === previewPlaceId
+  );
 
   const handleStepDuration = (delta: number) => {
     const nextVal = Math.max(0, currentDuration + delta);
@@ -166,9 +169,9 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           <input
             type="checkbox"
             aria-label={`Включить ${place.name} в маршрут`}
-            checked={place.is_active_in_route || place.id === previewPlaceId}
+            checked={isCurrentlyChecked}
             onClick={(e) => e.stopPropagation()}
-            onChange={(e) => onTogglePlaceActive(place, e.target.checked)}
+            onChange={() => onTogglePlaceActive(place, !isCurrentlyChecked)}
             className="h-4 w-4 rounded border-border shrink-0"
           />
         )}
@@ -279,15 +282,15 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              if (onSwitchAlternative) {
-                onSwitchAlternative(place);
+              if (isCurrentlyChecked || !onSwitchAlternative) {
+                onTogglePlaceActive(place, !isCurrentlyChecked);
               } else {
-                onTogglePlaceActive(place, !place.is_active_in_route);
+                onSwitchAlternative(place);
               }
             }}
-            title="Взаимоисключающий вариант: нажмите, чтобы переключить маршрут на эту альтернативу"
+            title="Взаимоисключающий вариант: нажмите, чтобы переключить маршрут на эту альтернативу или отключить её"
             className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold border transition-colors ${
-              place.is_active_in_route
+              isCurrentlyChecked
                 ? "bg-accent text-primary-foreground border-primary"
                 : "bg-surface hover:bg-muted text-primary border-border"
             }`}

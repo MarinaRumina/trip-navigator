@@ -290,6 +290,8 @@ export function testDayTimelineConflictResolutionScenario(): void {
   const onOpenPlaceModal = vi.fn();
   const onChangeDuration = vi.fn().mockResolvedValue(undefined);
   const onSwitchAlternative = vi.fn().mockResolvedValue(undefined);
+  const onTogglePlaceActive = vi.fn().mockResolvedValue(undefined);
+  const onSetPreviewPlaceId = vi.fn();
 
   const altPlaceA: Place = {
     ...MOCK_PLACE,
@@ -305,11 +307,19 @@ export function testDayTimelineConflictResolutionScenario(): void {
     is_active_in_route: true,
     planned_duration_min: 120,
   };
+  const optionalPlace: Place = {
+    ...MOCK_PLACE,
+    id: 3,
+    name: "1.7б. [ОПЦ / ФОТО-СТОП] Вид с моста на Тренчинский замок",
+    layer_category: "optional",
+    is_active_in_route: false,
+    planned_duration_min: 20,
+  };
 
   render(
     <DayTimelineSheet
       activeDay={1}
-      places={[altPlaceA, altPlaceB]}
+      places={[altPlaceA, altPlaceB, optionalPlace]}
       routeResult={{
         day_number: 1,
         date_str: "2026-10-24",
@@ -341,9 +351,9 @@ export function testDayTimelineConflictResolutionScenario(): void {
           },
         ],
       }}
-      previewPlaceId={2}
-      onSetPreviewPlaceId={vi.fn()}
-      onTogglePlaceActive={vi.fn()}
+      previewPlaceId={3}
+      onSetPreviewPlaceId={onSetPreviewPlaceId}
+      onTogglePlaceActive={onTogglePlaceActive}
       onSwitchAlternative={onSwitchAlternative}
       onChangeDuration={onChangeDuration}
       onForceKeepPlace={onForceKeep}
@@ -364,6 +374,19 @@ export function testDayTimelineConflictResolutionScenario(): void {
 
   expect(screen.getByText(/Не успеваем до закрытия/)).toBeInTheDocument();
   expect(screen.getByText(/\+25 мин крюк/)).toBeInTheDocument();
+
+  // Проверяем, что у примеренной точки 1.7б чекбокс отмечен и клик снимает галочку (передает false)
+  const optCheckbox = screen.getByLabelText(
+    "Включить 1.7б. [ОПЦ / ФОТО-СТОП] Вид с моста на Тренчинский замок в маршрут"
+  ) as HTMLInputElement;
+  expect(optCheckbox.checked).toBe(true);
+  fireEvent.click(optCheckbox);
+  expect(onTogglePlaceActive).toHaveBeenCalledWith(optionalPlace, false);
+
+  // В блоке опций внизу кнопка для примеренной точки меняется на "Убрать из примерки (✕)"
+  const removePreviewBtn = screen.getByText(TRANSLATIONS.ru.removeFromPreview);
+  fireEvent.click(removePreviewBtn);
+  expect(onSetPreviewPlaceId).toHaveBeenCalledWith(null);
 
   // Проверяем бейджик взаимоисключающих альтернатив Альтернатива 1.9
   const altButtons = screen.getAllByText(/Альтернатива 1\.9/);

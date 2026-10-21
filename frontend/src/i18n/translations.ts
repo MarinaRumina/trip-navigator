@@ -24,6 +24,7 @@ export interface TranslationDictionary {
   dimPrimaryRoute: string;
   fixGpsPosition: string;
   tryInRoute: string;
+  removeFromPreview: string;
   showSkipped: string;
   findEveningHotel: string;
   unplannedStopsBanner: string;
@@ -61,6 +62,7 @@ export const TRANSLATIONS: Record<SupportedLocale, TranslationDictionary> = {
     dimPrimaryRoute: "Приглушить основной план (40%)",
     fixGpsPosition: "Поправить геопозицию",
     tryInRoute: "Примерить в маршрут",
+    removeFromPreview: "Убрать из примерки (✕)",
     showSkipped: "Показать пропущенные (Skipped)",
     findEveningHotel: "Поиск ночлега на вечер",
     unplannedStopsBanner: "Замечены незапланированные остановки",
@@ -96,6 +98,7 @@ export const TRANSLATIONS: Record<SupportedLocale, TranslationDictionary> = {
     dimPrimaryRoute: "עמעום מסלול ראשי (40%)",
     fixGpsPosition: "תיקון מיקום GPS",
     tryInRoute: "נסה במסלול (What-If)",
+    removeFromPreview: "הסר מהדמיה (✕)",
     showSkipped: "הצג מקומות שדולגו (Skipped)",
     findEveningHotel: "חיפוש מלון לערב",
     unplannedStopsBanner: "זוהו עצירות לא מתוכננות",

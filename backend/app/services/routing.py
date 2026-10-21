@@ -275,6 +275,78 @@ def resolve_day_origin(
     return None, None
 
 
+def _insert_preview_place_into_route(
+    base_stops: list[Place],
+    preview_place: Place,
+    day_number: int,
+    origin_coord: tuple[float, float] | None = None,
+) -> list[Place]:
+    """Встраивает примеряемую точку `preview_place` (What-If) на правильную позицию в маршруте дня.
+
+    Правила вставки:
+    1. Никогда не добавляет точку слепо в конец списка, если она находится внутри маршрута!
+    2. Если `preview_place.day_number == day_number` и её `sort_order` попадает внутрь диапазона
+       активных точек дня (`sort_order <= max_active_sort_order`), точка ставится строго
+       по своему `sort_order` (например, опция `1.7б` встает ровно между `1.6` и `1.8`).
+    3. Если точка из резерва (`day_number != day_number`) или её `sort_order` в самом конце,
+       выбирается позиция с минимальным дополнительным дорожным крюком
+       `dist(A, New) + dist(New, B) - dist(A, B)`.
+    """
+    if not base_stops:
+        return [preview_place]
+
+    max_active_order = max(p.sort_order for p in base_stops)
+    if (
+        preview_place.day_number == day_number
+        and preview_place.sort_order is not None
+        and preview_place.sort_order <= max_active_order
+    ):
+        combined = list(base_stops) + [preview_place]
+        combined.sort(key=lambda p: (p.sort_order, p.id))
+        return combined
+
+    # Географически оптимальная вставка по минимальному крюку среди всех позиций 0..len(base_stops)
+    best_idx = len(base_stops)
+    best_detour_m = float("inf")
+
+    for insert_idx in range(len(base_stops) + 1):
+        if insert_idx == 0:
+            if origin_coord is not None:
+                prev_lat, prev_lng = origin_coord
+                next_p = base_stops[0]
+                detour_m = (
+                    haversine_meters(prev_lat, prev_lng, preview_place.lat, preview_place.lng)
+                    + haversine_meters(preview_place.lat, preview_place.lng, next_p.lat, next_p.lng)
+                    - haversine_meters(prev_lat, prev_lng, next_p.lat, next_p.lng)
+                )
+            else:
+                next_p = base_stops[0]
+                detour_m = haversine_meters(
+                    preview_place.lat, preview_place.lng, next_p.lat, next_p.lng
+                )
+        elif insert_idx == len(base_stops):
+            prev_p = base_stops[-1]
+            detour_m = haversine_meters(
+                prev_p.lat, prev_p.lng, preview_place.lat, preview_place.lng
+            )
+        else:
+            prev_p = base_stops[insert_idx - 1]
+            next_p = base_stops[insert_idx]
+            detour_m = (
+                haversine_meters(prev_p.lat, prev_p.lng, preview_place.lat, preview_place.lng)
+                + haversine_meters(preview_place.lat, preview_place.lng, next_p.lat, next_p.lng)
+                - haversine_meters(prev_p.lat, prev_p.lng, next_p.lat, next_p.lng)
+            )
+
+        if detour_m < best_detour_m:
+            best_detour_m = detour_m
+            best_idx = insert_idx
+
+    result = list(base_stops)
+    result.insert(best_idx, preview_place)
+    return result
+
+
 async def calculate_day_route(
     db: Session,
     day_number: int,
@@ -300,13 +372,29 @@ async def calculate_day_route(
         if active_place_ids is not None
         else [p for p in day_places if p.is_active_in_route]
     )
+
+    preliminary_first = base_stops[0] if base_stops else None
+    preliminary_origin, _ = resolve_day_origin(
+        db,
+        day_number,
+        target_date,
+        preliminary_first,
+        start_lat,
+        start_lng,
+    )
+
     stops_to_route = list(base_stops)
     if preview_place_id is not None and all(
         p.id != preview_place_id for p in stops_to_route
     ):
         preview_place = db.query(Place).filter(Place.id == preview_place_id).first()
         if preview_place:
-            stops_to_route.append(preview_place)
+            stops_to_route = _insert_preview_place_into_route(
+                base_stops,
+                preview_place,
+                day_number,
+                origin_coord=preliminary_origin,
+            )
 
     origin_coord, origin_place = resolve_day_origin(
         db,
