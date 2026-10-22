@@ -42,6 +42,7 @@ import {
 import { NavCoord } from "../utils/navigationLinks";
 import { BranchPresetBar } from "./BranchPresetBar";
 import { DayStopCard } from "./DayStopCard";
+import { SHOW_WHATSAPP_SHARE } from "./MorningBriefingModal";
 import { PlaceRatingPriceBadges } from "./PlaceLayerSelector";
 import {
   cleanPlaceTitle,
@@ -473,7 +474,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
               {routeResult ? `${routeResult.total_drive_min} мин в пути` : "—"} (
               {routeResult ? `${routeResult.total_distance_km} км` : "0 км"})
             </span>
-            <span className="flex items-center gap-1 text-amber-500 font-medium">
+            <span className="flex items-center gap-1 text-amber-800 dark:text-amber-300 font-semibold">
               <Sunset className="w-3.5 h-3.5" />
               Закат: {routeResult?.sunset_time || "16:45"}
             </span>
@@ -486,7 +487,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
               type="button"
               onClick={onOpenMorningBriefing}
               data-testid="day-header-briefing-btn"
-              title="Открыть утреннюю сводку погоды и маршрута дня"
+              title="Открыть сводку погоды и маршрута дня"
               className="flex items-center gap-1 bg-card hover:bg-muted text-primary border border-primary/40 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
             >
               <CloudSun className="w-3.5 h-3.5 shrink-0" />
@@ -494,7 +495,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             </button>
           )}
 
-          {onShareDayWhatsApp && (
+          {SHOW_WHATSAPP_SHARE && onShareDayWhatsApp && (
             <button
               type="button"
               onClick={onShareDayWhatsApp}
@@ -1025,7 +1026,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
               <button
                 type="button"
                 onClick={() => onRestoreSkippedPlace(sp)}
-                className="flex items-center gap-1 bg-card hover:bg-muted text-green-500 border border-border rounded px-2 py-1 font-semibold"
+                className="flex items-center gap-1 text-emerald-900 dark:text-emerald-200 bg-emerald-100/90 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-200/80 dark:hover:bg-emerald-900/70 rounded px-2 py-1 font-semibold"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Вернуть</span>

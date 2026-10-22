@@ -1,12 +1,13 @@
-"""Сервис генерации утренней сводки дня и автоматической/ручной отправки в Telegram и WhatsApp.
+"""Сервис генерации сводки погоды и маршрута дня, настройки Telegram-бота и авто-рассылки.
 
 Обеспечивает:
-- Формирование чистого структурированных текста утренней сводки погоды и маршрута дня
-  с таймингами (`ETA — ETD`), километражем, предупреждениями и прямыми ссылками на навигацию.
-- Генерацию ссылок шаринга в 1 клик (`https://wa.me/?text=...` и `https://t.me/share/url?...`).
-- Прямую отправку сводки через Telegram Bot API (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`)
-  и опциональный вебхук `WHATSAPP_WEBHOOK_URL`.
-- Фоновый планировщик утренней рассылки по расписанию `MORNING_BRIEFING_TIME` (по умолчанию `"08:00"`).
+- Формирование чистого структурированного текста сводки погоды и маршрута дня
+  с таймингами (`ETA — ETD`), километражем, честной силой осадков (`мм/ч`) и прямыми ссылками.
+- Защиту от ошибки `400 Bad Request (nginx)` при открытии `https://t.me/share/url?...`
+  за счет компактного текста (`<= 1500` символов без длинных дублирующихся URL).
+- Автоматическое определение `TELEGRAM_CHAT_ID` в 1 клик через `getUpdates` Telegram Bot API.
+- Сохранение настроек Telegram-бота в `TripSettings` / `.env` и прямую отправку в семейный чат.
+- Фоновый планировщик ежедневной утренней рассылки по расписанию `MORNING_BRIEFING_TIME`.
 """
 
 import asyncio
@@ -17,6 +18,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.config import (
+    BASE_PROJECT_DIR,
     DEFAULT_START_DATE,
     DEFAULT_TRIP_SLUG,
     MORNING_BRIEFING_TIME,
@@ -31,12 +33,16 @@ from app.schemas import (
     DayWeatherResponse,
     MorningBriefingResponse,
     SendBriefingResponse,
+    TelegramConfigResponse,
+    TelegramDetectChatResponse,
 )
 from app.services.routing import SLOVAKIA_TZ, calculate_day_route, get_trip_day_date
 from app.services.weather_service import get_day_weather_forecast
 
 # Хранит даты ('YYYY-MM-DD'), за которые автоматическая утренняя рассылка уже была отправлена
 _SENT_BRIEFING_DATES: set[str] = set()
+
+MAX_TELEGRAM_SHARE_TEXT_LEN = 1500
 
 
 def format_temp_signed(temp_c: int) -> str:
@@ -46,12 +52,41 @@ def format_temp_signed(temp_c: int) -> str:
     return f"{temp_c}°C"
 
 
+def build_compact_telegram_share_text(
+    share_text: str,
+    max_len: int = MAX_TELEGRAM_SHARE_TEXT_LEN,
+) -> str:
+    """Формирует компактную версию текста сводки (`<= 1500` символов) для URL `https://t.me/share/url`.
+
+    Удаляет длинные строки `Навигация: https://www.google.com/maps/...`, которые при URL-кодировании
+    кириллицы приводят к превышению лимита длины заголовка URI в nginx (`400 Bad Request`).
+
+    Args:
+        share_text (str): Полный текст сводки дня.
+        max_len (int): Максимальная длина строки (по умолчанию 1500 символов).
+
+    Returns:
+        str: Компактный текст сводки без длинных URL, гарантированно не длиннее `max_len`.
+    """
+    filtered_lines: list[str] = []
+    for line in (share_text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Навигация: http"):
+            continue
+        filtered_lines.append(line)
+
+    compact = "\n".join(filtered_lines).strip()
+    if len(compact) <= max_len:
+        return compact
+    return compact[: max(0, max_len - 4)].rstrip() + "\n..."
+
+
 def build_morning_briefing_text(
     trip_name: str,
     route_res: CalculateRouteResponse,
     weather_res: DayWeatherResponse,
 ) -> tuple[str, list[str]]:
-    """Формирует структурированный текст утренней сводки дня для чтения и отправки в мессенджеры.
+    """Формирует структурированный текст сводки погоды и маршрута дня для чтения и отправки.
 
     Args:
         trip_name (str): Название поездки (например, `'Словакия 2026'`).
@@ -63,11 +98,17 @@ def build_morning_briefing_text(
     """
     weather_by_id = {w.place_id: w for w in weather_res.stops}
     warnings: list[str] = []
+    mode_caption = (
+        f"Погода сегодня ({weather_res.date_str})"
+        if weather_res.date_mode == "today"
+        else f"Прогноз на дату маршрута ({weather_res.date_str})"
+    )
 
     lines: list[str] = [
-        f"Утренняя сводка: {trip_name} — День {route_res.day_number} ({route_res.date_str})",
+        f"Сводка погоды: {trip_name} — День {route_res.day_number}",
+        f"Режим: {mode_caption}",
         f"Маршрут: {len(route_res.stops)} точек • {route_res.total_distance_km} км • {route_res.total_drive_min} мин в пути",
-        f"Закат: {route_res.sunset_time}",
+        f"Закат: {weather_res.sunset_time or route_res.sunset_time}",
         "",
         "Погода по маршруту:",
         (
@@ -75,17 +116,17 @@ def build_morning_briefing_text(
             f"День: {format_temp_signed(weather_res.afternoon_temp_c)} | "
             f"Вечер: {format_temp_signed(weather_res.evening_temp_c)}"
         ),
-        f"• {weather_res.elevation_delta_note} (осадки до {weather_res.max_precip_prob_pct}%)",
+        f"• {weather_res.elevation_delta_note}",
         "",
-        "План остановок на сегодня:",
+        "План остановок по часам прибытия (ETA):",
     ]
 
     for idx, stop in enumerate(route_res.stops, start=1):
         w = weather_by_id.get(stop.place_id)
         w_str = ""
         if w:
-            precip_part = f", {w.precip_prob_pct}% осадки" if w.precip_prob_pct >= 30 else ""
-            w_str = f" [{format_temp_signed(w.temp_c)} • {w.condition_label}{precip_part}]"
+            detail_label = w.precip_intensity_label or w.condition_label
+            w_str = f" [{format_temp_signed(w.temp_c)} • {detail_label}]"
             if w.rain_warning:
                 warnings.append(f"{stop.name}: {w.rain_warning}")
 
@@ -115,31 +156,40 @@ async def build_morning_briefing(
     db: Session,
     day_number: int,
     start_time: str = "09:00",
+    date_mode: str = "trip_date",
 ) -> MorningBriefingResponse:
-    """Собирает полную утреннюю сводку дня (маршрут + погода + ссылки для WhatsApp и Telegram).
+    """Собирает полную сводку погоды и маршрута дня (маршрут + погода + ссылки для Telegram и WhatsApp).
 
     Args:
         db (Session): Сессия базы данных поездки.
         day_number (int): Номер дня маршрута (1..8).
         start_time (str): Время старта маршрута `'HH:MM'`.
+        date_mode (str): Режим даты прогноза (`'trip_date'` или `'today'`).
 
     Returns:
-        MorningBriefingResponse: Полная модель утренней сводки дня.
+        MorningBriefingResponse: Полная модель сводки погоды и маршрута дня.
     """
     settings = db.query(TripSettings).first()
     trip_name = settings.name if settings else "Словакия 2026"
     route_res = await calculate_day_route(db=db, day_number=day_number, start_time=start_time)
-    weather_res = await get_day_weather_forecast(db=db, day_number=day_number, start_time=start_time)
+    weather_res = await get_day_weather_forecast(
+        db=db, day_number=day_number, start_time=start_time, date_mode=date_mode
+    )
 
     share_text, warnings = build_morning_briefing_text(trip_name, route_res, weather_res)
-    encoded_text = quote(share_text)
-    whatsapp_url = f"https://wa.me/?text={encoded_text}"
-    telegram_url = f"https://t.me/share/url?url={quote('https://maps.google.com')}&text={encoded_text}"
+    compact_tg_text = build_compact_telegram_share_text(share_text, MAX_TELEGRAM_SHARE_TEXT_LEN)
+    whatsapp_url = f"https://wa.me/?text={quote(share_text)}"
+    telegram_url = (
+        f"https://t.me/share/url?url={quote('https://maps.google.com')}"
+        f"&text={quote(compact_tg_text)}"
+    )
 
     return MorningBriefingResponse(
         day_number=day_number,
-        date_str=route_res.date_str,
-        sunset_time=route_res.sunset_time,
+        date_str=weather_res.date_str,
+        trip_date_str=weather_res.trip_date_str or route_res.date_str,
+        date_mode=weather_res.date_mode,
+        sunset_time=weather_res.sunset_time or route_res.sunset_time,
         total_drive_min=route_res.total_drive_min,
         total_distance_km=route_res.total_distance_km,
         weather=weather_res,
@@ -150,27 +200,199 @@ async def build_morning_briefing(
     )
 
 
+def get_telegram_config_state(db: Session) -> TelegramConfigResponse:
+    """Читает текущие настройки Telegram-бота и времени рассылки из `TripSettings` или `.env`.
+
+    Args:
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        TelegramConfigResponse: Текущий токен, `chat_id`, время рассылки и флаг `configured`.
+    """
+    settings = db.query(TripSettings).first()
+    db_token = (getattr(settings, "telegram_bot_token", "") or "").strip() if settings else ""
+    db_chat_id = (getattr(settings, "telegram_chat_id", "") or "").strip() if settings else ""
+    db_time = (getattr(settings, "morning_briefing_time", "") or "").strip() if settings else ""
+
+    token = db_token or os.getenv("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN).strip()
+    chat_id = db_chat_id or os.getenv("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID).strip()
+    briefing_time = db_time or os.getenv("MORNING_BRIEFING_TIME", MORNING_BRIEFING_TIME).strip() or "08:00"
+
+    return TelegramConfigResponse(
+        configured=bool(token and chat_id),
+        bot_token=token,
+        chat_id=chat_id,
+        morning_briefing_time=briefing_time,
+    )
+
+
+def _persist_env_vars(updates: dict[str, str]) -> None:
+    """Сохраняет переменные окружения в память процесса и в файл `backend/.env` (вне тестовой среды)."""
+    for k, v in updates.items():
+        os.environ[k] = v
+
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return
+
+    env_path = BASE_PROJECT_DIR / "backend" / ".env"
+    try:
+        existing_lines: list[str] = []
+        if env_path.exists():
+            existing_lines = env_path.read_text(encoding="utf-8").splitlines()
+        remaining = dict(updates)
+        new_lines: list[str] = []
+        for line in existing_lines:
+            stripped = line.strip()
+            if "=" in stripped and not stripped.startswith("#"):
+                key = stripped.split("=", 1)[0].strip()
+                if key in remaining:
+                    new_lines.append(f"{key}={remaining.pop(key)}")
+                    continue
+            new_lines.append(line)
+        for key, val in remaining.items():
+            new_lines.append(f"{key}={val}")
+        env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def save_telegram_config_state(
+    db: Session,
+    bot_token: str,
+    chat_id: str,
+    morning_briefing_time: str = "08:00",
+) -> TelegramConfigResponse:
+    """Сохраняет настройки Telegram-бота и времени утренней рассылки в `TripSettings` и `.env`.
+
+    Args:
+        db (Session): Сессия базы данных поездки.
+        bot_token (str): Токен бота от `@BotFather`.
+        chat_id (str): Идентификатор чата или семейной группы Telegram.
+        morning_briefing_time (str): Время ежедневной утренней рассылки в формате `'HH:MM'`.
+
+    Returns:
+        TelegramConfigResponse: Сохраненные настройки.
+    """
+    clean_token = (bot_token or "").strip()
+    clean_chat = (chat_id or "").strip()
+    clean_time = (morning_briefing_time or "08:00").strip() or "08:00"
+
+    settings = db.query(TripSettings).first()
+    if settings:
+        settings.telegram_bot_token = clean_token
+        settings.telegram_chat_id = clean_chat
+        settings.morning_briefing_time = clean_time
+        db.commit()
+
+    _persist_env_vars(
+        {
+            "TELEGRAM_BOT_TOKEN": clean_token,
+            "TELEGRAM_CHAT_ID": clean_chat,
+            "MORNING_BRIEFING_TIME": clean_time,
+        }
+    )
+
+    return TelegramConfigResponse(
+        configured=bool(clean_token and clean_chat),
+        bot_token=clean_token,
+        chat_id=clean_chat,
+        morning_briefing_time=clean_time,
+    )
+
+
+async def detect_telegram_chat_id(bot_token: str) -> TelegramDetectChatResponse:
+    """Автоматически определяет `chat_id` последнего чата/группы через `getUpdates` Telegram Bot API.
+
+    Args:
+        bot_token (str): Токен Telegram-бота от `@BotFather`.
+
+    Returns:
+        TelegramDetectChatResponse: Найденный `chat_id`, название чата и статус.
+    """
+    clean_token = (bot_token or "").strip()
+    if not clean_token:
+        return TelegramDetectChatResponse(
+            ok=False,
+            detail="Введите токен бота от @BotFather",
+        )
+
+    url = f"https://api.telegram.org/bot{clean_token}/getUpdates"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            payload = resp.json()
+    except Exception as exc:
+        return TelegramDetectChatResponse(
+            ok=False,
+            detail=f"Не удалось подключиться к Telegram Bot API: {exc}",
+        )
+
+    updates = payload.get("result") if isinstance(payload, dict) else None
+    if not isinstance(updates, list) or not updates:
+        return TelegramDetectChatResponse(
+            ok=False,
+            detail=(
+                "Сообщений пока не найдено. Напишите любое сообщение боту или добавьте его "
+                "в семейную группу и отправьте в группу сообщение, затем нажмите кнопку снова."
+            ),
+        )
+
+    for upd in reversed(updates):
+        if not isinstance(upd, dict):
+            continue
+        for key in ("message", "my_chat_member", "channel_post", "edited_message"):
+            obj = upd.get(key)
+            if isinstance(obj, dict) and isinstance(obj.get("chat"), dict):
+                chat = obj["chat"]
+                cid = chat.get("id")
+                if cid is not None:
+                    title = (
+                        chat.get("title")
+                        or chat.get("username")
+                        or " ".join(
+                            filter(None, [chat.get("first_name"), chat.get("last_name")])
+                        )
+                        or "Личный чат"
+                    )
+                    return TelegramDetectChatResponse(
+                        ok=True,
+                        chat_id=str(cid),
+                        chat_title=str(title),
+                        detail=f"Найден чат «{title}» (ID: {cid})",
+                    )
+
+    return TelegramDetectChatResponse(
+        ok=False,
+        detail="Не удалось извлечь Chat ID из обновлений бота. Отправьте боту новое сообщение.",
+    )
+
+
 async def dispatch_morning_briefing_notifications(
     db: Session,
     trip_slug: str,
     day_number: int,
     start_time: str = "09:00",
+    date_mode: str = "trip_date",
 ) -> SendBriefingResponse:
-    """Отправляет утреннюю сводку в Telegram Bot API и/или WhatsApp Webhook (если настроены в `.env`).
+    """Отправляет сводку погоды и маршрута в Telegram Bot API и/или WhatsApp Webhook.
 
     Args:
         db (Session): Сессия базы данных поездки.
         trip_slug (str): Идентификатор поездки.
         day_number (int): Номер дня маршрута.
         start_time (str): Время старта маршрута `'HH:MM'`.
+        date_mode (str): Режим даты (`'trip_date'` или `'today'`).
 
     Returns:
         SendBriefingResponse: Статус отправки и готовые ссылки для мессенджеров.
     """
-    briefing = await build_morning_briefing(db=db, day_number=day_number, start_time=start_time)
-
-    tg_token = os.getenv("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN).strip()
-    tg_chat_id = os.getenv("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID).strip()
+    briefing = await build_morning_briefing(
+        db=db, day_number=day_number, start_time=start_time, date_mode=date_mode
+    )
+    tg_cfg = get_telegram_config_state(db)
+    tg_token = tg_cfg.bot_token
+    tg_chat_id = tg_cfg.chat_id
     wa_webhook = os.getenv("WHATSAPP_WEBHOOK_URL", WHATSAPP_WEBHOOK_URL).strip()
 
     telegram_sent = False
@@ -187,11 +409,11 @@ async def dispatch_morning_briefing_notifications(
                 )
                 resp.raise_for_status()
                 telegram_sent = True
-                details.append("Отправлено в Telegram-чат через бота")
+                details.append(f"Отправлено в Telegram-чат ({tg_chat_id}) через бота")
         except Exception as exc:
             details.append(f"Ошибка Telegram Bot API: {exc}")
     else:
-        details.append("Сформирована ссылка для отправки в Telegram в 1 клик")
+        details.append("Сформирована компактная ссылка для отправки в Telegram")
 
     if wa_webhook:
         try:
@@ -239,12 +461,13 @@ async def run_scheduled_morning_briefing_if_due(
     if today_str in _SENT_BRIEFING_DATES:
         return False
 
-    target_hhmm = os.getenv("MORNING_BRIEFING_TIME", MORNING_BRIEFING_TIME).strip() or "08:00"
-    current_hhmm = current_dt.strftime("%H:%M")
-    if current_hhmm < target_hhmm:
-        return False
-
     with create_session_for_trip(trip_slug) as db:
+        tg_cfg = get_telegram_config_state(db)
+        target_hhmm = tg_cfg.morning_briefing_time or "08:00"
+        current_hhmm = current_dt.strftime("%H:%M")
+        if current_hhmm < target_hhmm:
+            return False
+
         settings = db.query(TripSettings).first()
         start_str = settings.start_date if settings else DEFAULT_START_DATE
         matched_day = 1
@@ -253,7 +476,7 @@ async def run_scheduled_morning_briefing_if_due(
                 matched_day = day_num
                 break
         await dispatch_morning_briefing_notifications(
-            db=db, trip_slug=trip_slug, day_number=matched_day
+            db=db, trip_slug=trip_slug, day_number=matched_day, date_mode="today"
         )
         _SENT_BRIEFING_DATES.add(today_str)
         return True

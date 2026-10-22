@@ -1,28 +1,39 @@
 /**
- * Модальное окно «Утренняя сводка дня» (`MorningBriefingModal`).
- * Отображает прогноз погоды на утро/день/вечер, перепады температур между долинами и горами,
- * время заката, список активных точек маршрута с временами старта, километражем и предупреждениями,
- * а также кнопки шаринга и отправки в WhatsApp и Telegram в 1 клик.
+ * Модальное окно «Сводка погоды» (`MorningBriefingModal`).
+ * Отображает прогноз погоды на утро/день/вечер (с переключателем «На дату маршрута» / «Погода сегодня»),
+ * перепады температур между долинами и горами, время заката, список активных точек маршрута
+ * с единой плашкой погоды (`WeatherBadge`), а также отправку и 1-клик настройку Telegram-бота.
  */
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Calendar,
   Clock,
   CloudSun,
   Loader2,
   MessageCircle,
   Send,
+  Settings,
+  Sparkles,
   Sun,
   Sunset,
   X,
 } from "lucide-react";
-import { fetchMorningBriefing, sendMorningBriefing } from "../api";
-import { DayPlan, MorningBriefingResponse, Place } from "../types";
 import {
-  WeatherBadge,
-  WeatherConditionIcon,
-  formatSignedTemp,
-} from "./WeatherBadge";
+  detectTelegramChat,
+  fetchMorningBriefing,
+  fetchTelegramConfig,
+  saveTelegramConfig,
+  sendMorningBriefing,
+} from "../api";
+import { DayPlan, MorningBriefingResponse, Place } from "../types";
+import { WeatherBadge, formatSignedTemp } from "./WeatherBadge";
+
+/** Флаг отображения кнопок шаринга в WhatsApp (скрыто по требованию, функции сохранены). */
+export const SHOW_WHATSAPP_SHARE = false;
+
+/** Максимальная длина текста для фолбэк-ссылки `https://t.me/share/url` во избежание 400 Bad Request (nginx). */
+export const MAX_TELEGRAM_SHARE_URL_TEXT_LEN = 1500;
 
 export interface MorningBriefingModalProps {
   tripSlug: string;
@@ -33,13 +44,44 @@ export interface MorningBriefingModalProps {
   onSelectPlace?: (place: Place) => void;
 }
 
+/** Форматирует дату `YYYY-MM-DD` в русский формат `ДД.ММ.ГГГГ` (например, `26.10.2026`). */
+export function formatDateRu(isoDate: string): string {
+  const parts = (isoDate || "").trim().split("-");
+  if (parts.length === 3) {
+    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+  return isoDate;
+}
+
 /**
- * Формирует резервный текст утренней сводки на клиенте (без единого эмодзи),
+ * Сокращает и очищает текст сводки до `<= 1500` символов (убирая дублирующиеся длинные URL Google Maps
+ * в каждой строке), чтобы ссылка `https://t.me/share/url` не вызывала ошибку `400 Bad Request (nginx)`.
+ *
+ * @param shareText Полный текст сводки погоды и маршрута дня.
+ * @param maxLen Максимальная длина текста (по умолчанию 1500 символов).
+ * @returns Компактный текст для параметра `text` в `t.me/share/url`.
+ */
+export function compactTextForTelegramShare(
+  shareText: string,
+  maxLen: number = MAX_TELEGRAM_SHARE_URL_TEXT_LEN
+): string {
+  const lines = (shareText || "")
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("Навигация: http"));
+  const joined = lines.join("\n").trim();
+  if (joined.length <= maxLen) {
+    return joined;
+  }
+  return `${joined.slice(0, Math.max(0, maxLen - 4)).trimEnd()}\n...`;
+}
+
+/**
+ * Формирует резервный текст сводки погоды и маршрута на клиенте (без единого эмодзи),
  * если ответ от сервера еще загружается или недоступен офлайн.
  *
  * @param dayPlan План текущего дня.
  * @param places Список точек дня.
- * @returns Чистый текст утренней сводки для отправки в мессенджеры.
+ * @returns Чистый текст сводки для отправки в мессенджеры.
  */
 export function buildClientFallbackBriefingText(
   dayPlan: DayPlan,
@@ -50,7 +92,7 @@ export function buildClientFallbackBriefingText(
     .sort((a, b) => a.sort_order - b.sort_order);
 
   const lines: string[] = [
-    `[Утренняя сводка] День ${dayPlan.day_number} (${dayPlan.date}): ${dayPlan.title}`,
+    `[Сводка погоды] День ${dayPlan.day_number} (${dayPlan.date}): ${dayPlan.title}`,
     `Регион: ${dayPlan.region}`,
     `Старт: ${dayPlan.start_time || "09:00"} | Закат: 16:45`,
     "",
@@ -58,11 +100,9 @@ export function buildClientFallbackBriefingText(
   ];
 
   active.forEach((p, idx) => {
-    const gmaps = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
     lines.push(
       `${idx + 1}. ${dayPlan.start_time || "09:00"} — ${p.name} (${p.planned_duration_min || 60} мин)`
     );
-    lines.push(`   Навигация: ${gmaps}`);
   });
 
   return lines.join("\n");
@@ -79,7 +119,8 @@ export function openWhatsAppBriefingShare(shareText: string): void {
 }
 
 /**
- * Открывает шаринг сводки в Telegram (`https://t.me/share/url?...`).
+ * Открывает шаринг сводки в Telegram (`https://t.me/share/url?...`) с гарантированным
+ * ограничением длины текста до 1500 символов во избежание ошибки `400 Bad Request (nginx)`.
  *
  * @param shareText Структурированный текст сводки дня.
  */
@@ -88,12 +129,17 @@ export function openTelegramBriefingShare(shareText: string): void {
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : "https://slovakia2026.local";
-  const url = `https://t.me/share/url?url=${encodeURIComponent(appUrl)}&text=${encodeURIComponent(shareText)}`;
+  const compactText = compactTextForTelegramShare(
+    shareText,
+    MAX_TELEGRAM_SHARE_URL_TEXT_LEN
+  );
+  const url = `https://t.me/share/url?url=${encodeURIComponent(appUrl)}&text=${encodeURIComponent(compactText)}`;
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
 /**
- * Компонент модального окна «Утренняя сводка дня» с поддержкой light-dismiss.
+ * Компонент модального окна «Сводка погоды» с переключателем даты (`trip_date` | `today`),
+ * настройкой Telegram-бота в 1 клик и поддержкой light-dismiss.
  *
  * @param props Свойства `MorningBriefingModalProps`.
  * @returns JSX-элемент модального окна или `null`, если окно закрыто.
@@ -106,6 +152,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
   onClose,
   onSelectPlace,
 }) => {
+  const [dateMode, setDateMode] = useState<"trip_date" | "today">("trip_date");
   const [briefing, setBriefing] = useState<MorningBriefingResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [sendingChannel, setSendingChannel] = useState<
@@ -114,6 +161,14 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
   const [sendStatusMessage, setSendStatusMessage] = useState<string | null>(
     null
   );
+
+  const [showTelegramConfig, setShowTelegramConfig] = useState(false);
+  const [botTokenDraft, setBotTokenDraft] = useState("");
+  const [chatIdDraft, setChatIdDraft] = useState("");
+  const [morningTimeDraft, setMorningTimeDraft] = useState("08:00");
+  const [detectingChat, setDetectingChat] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+
   const dialogCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -121,7 +176,12 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     let cancelled = false;
     setLoading(true);
     setSendStatusMessage(null);
-    fetchMorningBriefing(tripSlug, dayPlan.day_number)
+    fetchMorningBriefing(
+      tripSlug,
+      dayPlan.day_number,
+      dayPlan.start_time || "09:00",
+      dateMode
+    )
       .then((res) => {
         if (!cancelled) setBriefing(res);
       })
@@ -132,20 +192,35 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
         if (!cancelled) setLoading(false);
       });
 
+    fetchTelegramConfig(tripSlug)
+      .then((cfg) => {
+        if (!cancelled && cfg) {
+          setBotTokenDraft(cfg.bot_token || "");
+          setChatIdDraft(cfg.chat_id || "");
+          setMorningTimeDraft(cfg.morning_briefing_time || "08:00");
+        }
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
-  }, [isOpen, tripSlug, dayPlan.day_number]);
+  }, [isOpen, tripSlug, dayPlan.day_number, dayPlan.start_time, dateMode]);
 
   if (!isOpen) return null;
 
   const effectiveShareText =
     briefing?.share_text || buildClientFallbackBriefingText(dayPlan, places);
   const weather = briefing?.weather;
+  const routeDateIso = briefing?.trip_date_str || dayPlan.date;
+  const routeDateFormatted = formatDateRu(routeDateIso);
+  const activeForecastDateFormatted = formatDateRu(
+    briefing?.date_str ||
+      (dateMode === "today"
+        ? new Date().toISOString().slice(0, 10)
+        : routeDateIso)
+  );
 
-  /**
-   * Обработчик закрытия по клику вне границ модальной карточки (light-dismiss fallback).
-   */
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!dialogCardRef.current) return;
     const rect = dialogCardRef.current.getBoundingClientRect();
@@ -168,16 +243,22 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     setSendStatusMessage(null);
     openWhatsAppBriefingShare(effectiveShareText);
     try {
-      const res = await sendMorningBriefing(tripSlug, dayPlan.day_number);
+      const res = await sendMorningBriefing(
+        tripSlug,
+        dayPlan.day_number,
+        "Марина",
+        dayPlan.start_time || "09:00",
+        dateMode
+      );
       if (res.whatsapp_webhook_sent) {
         setSendStatusMessage(
           "Сводка отправлена через WhatsApp Webhook и открыта в окне чата."
         );
       } else {
-        setSendStatusMessage("Открыто окно отправки утренней сводки в WhatsApp.");
+        setSendStatusMessage("Открыто окно отправки сводки в WhatsApp.");
       }
     } catch {
-      setSendStatusMessage("Открыто окно отправки утренней сводки в WhatsApp.");
+      setSendStatusMessage("Открыто окно отправки сводки в WhatsApp.");
     } finally {
       setSendingChannel(null);
     }
@@ -187,22 +268,83 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     setSendingChannel("telegram");
     setSendStatusMessage(null);
     try {
-      const res = await sendMorningBriefing(tripSlug, dayPlan.day_number);
+      const res = await sendMorningBriefing(
+        tripSlug,
+        dayPlan.day_number,
+        "Марина",
+        dayPlan.start_time || "09:00",
+        dateMode
+      );
       if (res.telegram_sent) {
         setSendStatusMessage(
-          "Утренняя сводка напрямую отправлена ботом в семейный чат Telegram!"
+          "Сводка погоды и маршрута напрямую отправлена ботом в семейный чат Telegram!"
         );
       } else {
         openTelegramBriefingShare(res.share_text || effectiveShareText);
         setSendStatusMessage(
-          "Открыто окно отправки сводки в Telegram (для авто-отправки ботом задайте TELEGRAM_BOT_TOKEN в .env)."
+          "Открыто окно отправки в Telegram (для прямой отправки в 1 клик нажмите шестеренку «Настроить Telegram-рассылку»)."
         );
       }
     } catch {
       openTelegramBriefingShare(effectiveShareText);
-      setSendStatusMessage("Открыто окно отправки утренней сводки в Telegram.");
+      setSendStatusMessage("Открыто окно отправки сводки в Telegram.");
     } finally {
       setSendingChannel(null);
+    }
+  };
+
+  const handleAutoDetectChatId = async () => {
+    if (!botTokenDraft.trim()) {
+      setSendStatusMessage(
+        "Сначала вставьте токен бота от @BotFather в поле выше."
+      );
+      return;
+    }
+    setDetectingChat(true);
+    setSendStatusMessage(null);
+    try {
+      const res = await detectTelegramChat(tripSlug, botTokenDraft.trim());
+      if (res.ok && res.chat_id) {
+        setChatIdDraft(res.chat_id);
+        setSendStatusMessage(
+          `Chat ID успешно определен: ${res.chat_id} (${res.chat_title})`
+        );
+      } else {
+        setSendStatusMessage(
+          res.detail || "Не удалось автоматически определить Chat ID."
+        );
+      }
+    } catch {
+      setSendStatusMessage("Ошибка при запросе getUpdates к Telegram Bot API.");
+    } finally {
+      setDetectingChat(false);
+    }
+  };
+
+  const handleSaveAndTestTelegram = async () => {
+    setSavingConfig(true);
+    setSendStatusMessage(null);
+    try {
+      const res = await saveTelegramConfig(tripSlug, {
+        bot_token: botTokenDraft.trim(),
+        chat_id: chatIdDraft.trim(),
+        morning_briefing_time: morningTimeDraft.trim() || "08:00",
+        day_number: dayPlan.day_number,
+        date_mode: dateMode,
+        send_test: true,
+      });
+      if (res.telegram_sent) {
+        setSendStatusMessage(
+          `Настройки сохранены! Тестовая сводка отправлена в Telegram-чат (${chatIdDraft.trim()}).`
+        );
+        setShowTelegramConfig(false);
+      } else {
+        setSendStatusMessage(res.detail || "Настройки сохранены.");
+      }
+    } catch {
+      setSendStatusMessage("Не удалось сохранить настройки Telegram-рассылки.");
+    } finally {
+      setSavingConfig(false);
     }
   };
 
@@ -210,7 +352,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Утренняя сводка дня"
+      aria-label="Сводка погоды"
       data-testid="morning-briefing-modal"
       onClick={handleBackdropClick}
       className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
@@ -225,13 +367,12 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
               <CloudSun className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-bold text-base text-foreground">
-                  Утренняя сводка дня
+                  Сводка погоды
                 </h3>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-card border border-border text-primary">
-                  День {dayPlan.day_number} •{" "}
-                  {briefing?.date_str || dayPlan.date}
+                  День {dayPlan.day_number} • {routeDateIso}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
@@ -243,11 +384,57 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть утреннюю сводку"
+            aria-label="Закрыть сводку погоды"
             className="p-1.5 rounded-lg bg-card hover:bg-muted border border-border"
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Переключатель даты прогноза: На дату маршрута vs Погода сегодня */}
+        <div className="px-4 py-2 bg-surface/60 border-b border-border flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 text-muted-foreground">
+            <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>
+              Показан прогноз на:{" "}
+              <strong className="text-foreground">
+                {dateMode === "today"
+                  ? `сегодня (${activeForecastDateFormatted})`
+                  : `дату маршрута (${routeDateFormatted})`}
+              </strong>
+            </span>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Режим даты прогноза погоды"
+            className="inline-flex items-center rounded-xl bg-card border border-border p-0.5 gap-0.5"
+          >
+            <button
+              type="button"
+              data-testid="weather-mode-trip-date-btn"
+              onClick={() => setDateMode("trip_date")}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                dateMode === "trip_date"
+                  ? "bg-accent text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              На дату маршрута ({routeDateFormatted})
+            </button>
+            <button
+              type="button"
+              data-testid="weather-mode-today-btn"
+              onClick={() => setDateMode("today")}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                dateMode === "today"
+                  ? "bg-accent text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Погода сегодня
+            </button>
+          </div>
         </div>
 
         <div className="p-4 overflow-y-auto flex-1 space-y-3 text-sm">
@@ -318,7 +505,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                 <div className="bg-surface border border-red-500/40 rounded-xl p-3 space-y-1.5">
                   <div className="text-xs font-bold text-red-500 flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>Погодные и дорожные предупреждения на сегодня</span>
+                    <span>Обратите внимание (осадки и тайминг)</span>
                   </div>
                   <ul className="space-y-1 text-xs text-foreground">
                     {briefing.warnings.map((w, idx) => (
@@ -373,14 +560,10 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center shrink-0">
                           <WeatherBadge
                             weather={stop}
                             showRainAdvisory={false}
-                          />
-                          <WeatherConditionIcon
-                            condition={stop.condition}
-                            className="w-3.5 h-3.5 hidden sm:inline-block"
                           />
                         </div>
                       </div>
@@ -389,6 +572,104 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                 </div>
               </div>
             </>
+          )}
+
+          {showTelegramConfig && (
+            <div
+              data-testid="telegram-config-panel"
+              className="bg-surface border border-primary/40 rounded-xl p-3 space-y-2.5 text-xs"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-foreground flex items-center gap-1.5">
+                  <Settings className="w-3.5 h-3.5 text-primary" />
+                  <span>Настройка Telegram-рассылки в семейный чат</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowTelegramConfig(false)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  Скрыть
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="space-y-1 block">
+                  <span className="text-[11px] text-muted-foreground font-medium">
+                    1. Токен бота (@BotFather)
+                  </span>
+                  <input
+                    type="text"
+                    value={botTokenDraft}
+                    onChange={(e) => setBotTokenDraft(e.target.value)}
+                    placeholder="123456789:AAH..."
+                    data-testid="telegram-bot-token-input"
+                    className="w-full bg-card text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                </label>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground font-medium block">
+                    2. Chat ID семейной группы / чата
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={chatIdDraft}
+                      onChange={(e) => setChatIdDraft(e.target.value)}
+                      placeholder="-100123456789"
+                      data-testid="telegram-chat-id-input"
+                      className="flex-1 min-w-0 bg-card text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={detectingChat}
+                      onClick={handleAutoDetectChatId}
+                      data-testid="telegram-detect-chat-btn"
+                      title="Напишите сообщение боту в группе и нажмите, чтобы подставить Chat ID автоматически"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-muted text-primary border border-primary/40 font-semibold shrink-0"
+                    >
+                      {detectingChat ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>Определить Chat ID автоматически</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end justify-between gap-2 pt-1">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground font-medium block">
+                    3. Время утренней авто-рассылки
+                  </span>
+                  <input
+                    type="time"
+                    value={morningTimeDraft}
+                    onChange={(e) => setMorningTimeDraft(e.target.value)}
+                    data-testid="telegram-morning-time-input"
+                    className="bg-card text-foreground border border-border rounded-lg px-2.5 py-1 text-xs"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={handleSaveAndTestTelegram}
+                  data-testid="telegram-save-test-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-primary-foreground text-xs font-semibold shadow-sm"
+                >
+                  {savingConfig ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>Сохранить и отправить тест</span>
+                </button>
+              </div>
+            </div>
           )}
 
           {sendStatusMessage && (
@@ -403,27 +684,29 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-border bg-surface">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={sendingChannel !== null}
-              onClick={handleShareWhatsApp}
-              data-testid="briefing-whatsapp-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-primary-foreground text-xs font-semibold shadow-sm"
-            >
-              {sendingChannel === "whatsapp" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <MessageCircle className="w-3.5 h-3.5" />
-              )}
-              <span>В WhatsApp</span>
-            </button>
+            {SHOW_WHATSAPP_SHARE && (
+              <button
+                type="button"
+                disabled={sendingChannel !== null}
+                onClick={handleShareWhatsApp}
+                data-testid="briefing-whatsapp-btn"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-primary-foreground text-xs font-semibold shadow-sm"
+              >
+                {sendingChannel === "whatsapp" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <MessageCircle className="w-3.5 h-3.5" />
+                )}
+                <span>В WhatsApp</span>
+              </button>
+            )}
 
             <button
               type="button"
               disabled={sendingChannel !== null}
               onClick={handleShareTelegram}
               data-testid="briefing-telegram-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card hover:bg-muted text-primary border border-primary/40 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-primary-foreground text-xs font-semibold shadow-sm"
             >
               {sendingChannel === "telegram" ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -431,6 +714,17 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                 <Send className="w-3.5 h-3.5" />
               )}
               <span>В Telegram</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowTelegramConfig((v) => !v)}
+              data-testid="briefing-telegram-settings-btn"
+              title="Настроить Telegram-рассылку (токен бота и авто-поиск Chat ID)"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-card hover:bg-muted text-foreground border border-border text-xs font-semibold"
+            >
+              <Settings className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>Настроить Telegram-рассылку</span>
             </button>
           </div>
 

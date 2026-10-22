@@ -14,7 +14,10 @@ import { HeaderBar } from "../components/HeaderBar";
 import { MapPreviewOverlay } from "../components/MapPreviewOverlay";
 import { MapToolbar } from "../components/MapToolbar";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
-import { MorningBriefingModal } from "../components/MorningBriefingModal";
+import {
+  MorningBriefingModal,
+  compactTextForTelegramShare,
+} from "../components/MorningBriefingModal";
 import { ParkingModal } from "../components/ParkingModal";
 import { PlaceCardModal } from "../components/PlaceCardModal";
 import {
@@ -192,7 +195,28 @@ vi.mock("../api", () => ({
     status: "sent",
     telegram_sent: true,
     whatsapp_webhook_sent: true,
-    share_text: "[Утренняя сводка] День 1 (2026-10-24)",
+    share_text: "[Сводка погоды] День 1 (2026-10-24)",
+    whatsapp_url: "https://wa.me/?text=test",
+    telegram_url: "https://t.me/share/url?text=test",
+    detail: "Отправлено",
+  }),
+  fetchTelegramConfig: vi.fn().mockResolvedValue({
+    configured: false,
+    bot_token: "",
+    chat_id: "",
+    morning_briefing_time: "08:00",
+  }),
+  detectTelegramChat: vi.fn().mockResolvedValue({
+    ok: true,
+    chat_id: "-100777888999",
+    chat_title: "Семья • Словакия 2026",
+    detail: "Найден чат",
+  }),
+  saveTelegramConfig: vi.fn().mockResolvedValue({
+    status: "ok",
+    telegram_sent: true,
+    whatsapp_webhook_sent: false,
+    share_text: "[Сводка погоды] День 1",
     whatsapp_url: "https://wa.me/?text=test",
     telegram_url: "https://t.me/share/url?text=test",
     detail: "Отправлено",
@@ -976,14 +1000,16 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
           eta: "13:00",
           etd: "14:00",
           hour: 13,
-          temp_c: 6,
-          precip_prob_pct: 80,
+          temp_c: 8,
+          precip_prob_pct: 65,
+          precip_mm: 1.8,
+          precip_intensity_label: "65% умеренный дождь (1.8 мм)",
           wind_speed_kmh: 15,
           condition: "rain",
-          condition_label: "дождь",
+          condition_label: "Умеренный дождь",
           is_outdoor: true,
           rain_warning:
-            "Ожидается дождь на открытой точке — рассмотрите крытую альтернативу или термы",
+            "Умеренный дождь (вероятность 65%, ~1.8 мм/ч) на открытой точке — рассмотрите крытую альтернативу или термы",
         }}
         activeUser="Марина"
         onClose={vi.fn()}
@@ -1027,19 +1053,20 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     expect(onSaveParkingWithTimer).toHaveBeenCalledWith("Парковка группы", 60);
   });
 
-  // 2. Утренняя сводка дня (MorningBriefingModal) и кнопки отправки в WhatsApp / Telegram
+  // 2. Модалка «Сводка погоды» (MorningBriefingModal), переключатель даты, скрытый WhatsApp и 1-клик настройка Telegram-бота
+  expect(screen.getByText("Сводка погоды")).toBeInTheDocument();
+  expect(screen.getByTestId("weather-mode-trip-date-btn")).toHaveTextContent(
+    "На дату маршрута (24.10.2026)"
+  );
+  expect(screen.getByTestId("weather-mode-today-btn")).toHaveTextContent(
+    "Погода сегодня"
+  );
+  // Кнопка WhatsApp скрыта флагом SHOW_WHATSAPP_SHARE = false
+  expect(screen.queryByTestId("briefing-whatsapp-btn")).toBeNull();
+
   await waitFor(() => {
     expect(
       screen.getByText(/В горах на 5°C прохладнее, чем в долине/)
-    ).toBeInTheDocument();
-  });
-  fireEvent.click(screen.getByTestId("briefing-whatsapp-btn"));
-  await waitFor(() => {
-    expect(windowOpenSpy).toHaveBeenCalled();
-    expect(
-      screen.getByText(
-        /Сводка отправлена через WhatsApp Webhook и открыта в окне чата/
-      )
     ).toBeInTheDocument();
   });
 
@@ -1047,21 +1074,56 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
   await waitFor(() => {
     expect(
       screen.getByText(
-        /Утренняя сводка напрямую отправлена ботом в семейный чат Telegram!/
+        /Сводка погоды и маршрута напрямую отправлена ботом в семейный чат Telegram!/
       )
     ).toBeInTheDocument();
   });
 
-  // 3. Погодный радар (+6°C • 80% дождь + плашка крытой альтернативы / терм) и бейджи WC + Кофе
+  // Открываем панель настройки Telegram-рассылки, определяем Chat ID автоматически и сохраняем
+  fireEvent.click(screen.getByTestId("briefing-telegram-settings-btn"));
+  const tokenInput = screen.getByTestId(
+    "telegram-bot-token-input"
+  ) as HTMLInputElement;
+  fireEvent.change(tokenInput, { target: { value: "999888:BOT_TOKEN" } });
+  fireEvent.click(screen.getByTestId("telegram-detect-chat-btn"));
+  await waitFor(() => {
+    const chatIdInput = screen.getByTestId(
+      "telegram-chat-id-input"
+    ) as HTMLInputElement;
+    expect(chatIdInput.value).toBe("-100777888999");
+  });
+  fireEvent.click(screen.getByTestId("telegram-save-test-btn"));
+  await waitFor(() => {
+    expect(
+      screen.getByText(/Настройки сохранены! Тестовая сводка отправлена/)
+    ).toBeInTheDocument();
+  });
+
+  // Проверяем защиту от ошибки 400 Bad Request (усечение текста до <= 1500 символов без длинных URL)
+  const rawLongText = Array.from(
+    { length: 40 },
+    (_, i) =>
+      `${i + 1}. 09:00 Точка ${i + 1}\n   Навигация: https://www.google.com/maps/dir/?api=1&destination=48.7,18.5`
+  ).join("\n");
+  const compacted = compactTextForTelegramShare(rawLongText, 1500);
+  expect(compacted.length).toBeLessThanOrEqual(1500);
+  expect(compacted).not.toContain("Навигация: http");
+
+  // 3. Погодный радар (+8°C • 65% умеренный дождь (1.8 мм) + плашка крытой альтернативы) и векторная иконка М|Ж (RestroomWcIcon)
   expect(screen.getByTestId("weather-badge-42")).toHaveTextContent(
-    "+6°C • 80% дождь"
+    "+8°C • 65% умеренный дождь (1.8 мм)"
   );
   expect(
     screen.getByTestId("weather-rain-advisory-42")
   ).toHaveTextContent("Дождь на открытой точке — крытая альтернатива / термы");
+  expect(screen.getAllByTestId("restroom-wc-icon").length).toBeGreaterThanOrEqual(
+    2
+  );
 
-  // 4. Кнопка [WC + Кофе по пути] в MapToolbar и выбор санитарной остановки в радиусе 5 км
-  expect(screen.getByTestId("wc-coffee-filter-btn")).toBeInTheDocument();
+  // 4. Кнопка [WC по пути] в MapToolbar и выбор санитарной остановки в радиусе 5 км
+  expect(screen.getByTestId("wc-coffee-filter-btn")).toHaveTextContent(
+    "WC по пути"
+  );
   expect(screen.getByTestId("wc-coffee-corridor-bar")).toHaveTextContent(
     "Salaš Krajinka"
   );

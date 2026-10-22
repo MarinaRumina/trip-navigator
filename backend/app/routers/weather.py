@@ -1,9 +1,12 @@
-"""Роутер FastAPI для живого погодного радара, утренней сводки дня и поиска пит-стопов «WC + Кофе».
+"""Роутер FastAPI для живого погодного радара, сводки погоды, Telegram-бота и пит-стопов «WC + Кофе».
 
 Содержит эндпоинты:
 - `GET /api/trips/{trip_slug}/days/{day_number}/weather` — почасовой прогноз погоды Open-Meteo по точкам дня.
-- `GET /api/trips/{trip_slug}/days/{day_number}/briefing` — полная утренняя сводка дня и ссылки шаринга.
+- `GET /api/trips/{trip_slug}/days/{day_number}/briefing` — полная сводка погоды и маршрута дня (`trip_date` | `today`).
 - `POST /api/trips/{trip_slug}/days/{day_number}/send-briefing` — отправка сводки в Telegram / WhatsApp.
+- `GET /api/trips/{trip_slug}/telegram/config` — чтение настроек Telegram-бота и времени утренней рассылки.
+- `POST /api/trips/{trip_slug}/telegram/detect-chat` — авто-определение `chat_id` семейного чата через `getUpdates`.
+- `POST /api/trips/{trip_slug}/telegram/config` — сохранение настроек Telegram-бота и тестовая отправка сводки.
 - `GET /api/trips/{trip_slug}/pitstops` — поиск проверенных санитарных остановок (`WC + Кофе`) в радиусе 5 км по пути.
 """
 
@@ -19,11 +22,18 @@ from app.schemas import (
     MorningBriefingResponse,
     PlaceResponse,
     SendBriefingResponse,
+    TelegramConfigResponse,
+    TelegramConfigUpdateRequest,
+    TelegramDetectChatRequest,
+    TelegramDetectChatResponse,
 )
 from app.services.kml_importer import haversine_meters
 from app.services.notifications import (
     build_morning_briefing,
+    detect_telegram_chat_id,
     dispatch_morning_briefing_notifications,
+    get_telegram_config_state,
+    save_telegram_config_state,
 )
 from app.services.place_metadata import infer_wc_and_coffee
 from app.services.weather_service import get_day_weather_forecast
@@ -36,6 +46,7 @@ async def get_day_weather_endpoint(
     trip_slug: str,
     day_number: int,
     start_time: str = "09:00",
+    date_mode: str = "trip_date",
     db: Session = Depends(get_db),
 ) -> DayWeatherResponse:
     """Возвращает живой почасовой прогноз погоды Open-Meteo для каждой точки маршрута дня на час её ETA.
@@ -44,13 +55,16 @@ async def get_day_weather_endpoint(
         trip_slug (str): Идентификатор поездки.
         day_number (int): Номер дня маршрута (1..8).
         start_time (str): Время старта маршрута `'HH:MM'`.
+        date_mode (str): Режим даты (`'trip_date'` — на дату поездки, `'today'` — погода сегодня).
         db (Session): Сессия базы данных поездки.
 
     Returns:
         DayWeatherResponse: Погода по точкам и дневная сводка температур.
     """
     _ = trip_slug
-    return await get_day_weather_forecast(db=db, day_number=day_number, start_time=start_time)
+    return await get_day_weather_forecast(
+        db=db, day_number=day_number, start_time=start_time, date_mode=date_mode
+    )
 
 
 @router.get("/days/{day_number}/briefing", response_model=MorningBriefingResponse)
@@ -58,21 +72,25 @@ async def get_morning_briefing_endpoint(
     trip_slug: str,
     day_number: int,
     start_time: str = "09:00",
+    date_mode: str = "trip_date",
     db: Session = Depends(get_db),
 ) -> MorningBriefingResponse:
-    """Формирует полную утреннюю сводку погоды и маршрута дня с текстом для WhatsApp и Telegram.
+    """Формирует полную сводку погоды и маршрута дня с текстом для Telegram и WhatsApp.
 
     Args:
         trip_slug (str): Идентификатор поездки.
         day_number (int): Номер дня маршрута.
         start_time (str): Время утреннего старта `'HH:MM'`.
+        date_mode (str): Режим даты (`'trip_date'` или `'today'`).
         db (Session): Сессия базы данных поездки.
 
     Returns:
         MorningBriefingResponse: Данные сводки дня и ссылки шаринга.
     """
     _ = trip_slug
-    return await build_morning_briefing(db=db, day_number=day_number, start_time=start_time)
+    return await build_morning_briefing(
+        db=db, day_number=day_number, start_time=start_time, date_mode=date_mode
+    )
 
 
 @router.post("/days/{day_number}/send-briefing", response_model=SendBriefingResponse)
@@ -82,12 +100,12 @@ async def send_morning_briefing_endpoint(
     payload: dict[str, Any] | None = None,
     db: Session = Depends(get_db),
 ) -> SendBriefingResponse:
-    """Отправляет утреннюю сводку дня в семейный чат через Telegram Bot API и/или WhatsApp Webhook.
+    """Отправляет сводку погоды и маршрута дня в семейный чат через Telegram Bot API и/или WhatsApp Webhook.
 
     Args:
         trip_slug (str): Идентификатор поездки.
         day_number (int): Номер дня маршрута.
-        payload (dict[str, Any] | None): Опциональные `start_time` и `user_name`.
+        payload (dict[str, Any] | None): Опциональные `start_time`, `date_mode` и `user_name`.
         db (Session): Сессия базы данных поездки.
 
     Returns:
@@ -95,17 +113,111 @@ async def send_morning_briefing_endpoint(
     """
     body = payload or {}
     start_time = str(body.get("start_time") or "09:00")
+    date_mode = str(body.get("date_mode") or "trip_date")
     user_name = str(body.get("user_name") or "Марина")
     res = await dispatch_morning_briefing_notifications(
-        db=db, trip_slug=trip_slug, day_number=day_number, start_time=start_time
+        db=db,
+        trip_slug=trip_slug,
+        day_number=day_number,
+        start_time=start_time,
+        date_mode=date_mode,
     )
     log_audit(
         db,
         user_name,
         "send_briefing",
-        f"Сформирована/отправлена утренняя сводка Дня {day_number}",
+        f"Сформирована/отправлена сводка погоды Дня {day_number}",
     )
     return res
+
+
+@router.get("/telegram/config", response_model=TelegramConfigResponse)
+def get_telegram_config_endpoint(
+    trip_slug: str,
+    db: Session = Depends(get_db),
+) -> TelegramConfigResponse:
+    """Возвращает текущие настройки Telegram-бота и времени утренней авто-рассылки для поездки.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        TelegramConfigResponse: Токен, `chat_id`, время рассылки и статус `configured`.
+    """
+    _ = trip_slug
+    return get_telegram_config_state(db)
+
+
+@router.post("/telegram/detect-chat", response_model=TelegramDetectChatResponse)
+async def detect_telegram_chat_endpoint(
+    trip_slug: str,
+    payload: TelegramDetectChatRequest,
+    db: Session = Depends(get_db),
+) -> TelegramDetectChatResponse:
+    """Автоматически определяет `chat_id` семейного чата через `getUpdates` Telegram Bot API.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        payload (TelegramDetectChatRequest): Токен Telegram-бота от `@BotFather`.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        TelegramDetectChatResponse: Найденный `chat_id`, название чата и статус.
+    """
+    _ = trip_slug
+    _ = db
+    return await detect_telegram_chat_id(payload.bot_token)
+
+
+@router.post("/telegram/config", response_model=SendBriefingResponse)
+async def save_telegram_config_endpoint(
+    trip_slug: str,
+    payload: TelegramConfigUpdateRequest,
+    db: Session = Depends(get_db),
+) -> SendBriefingResponse:
+    """Сохраняет настройки Telegram-бота в `TripSettings` / `.env` и при `send_test=True` отправляет сводку.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        payload (TelegramConfigUpdateRequest): Параметры бота, `chat_id`, времени рассылки и флаг теста.
+        db (Session): Сессия базы данных поездки.
+
+    Returns:
+        SendBriefingResponse: Статус сохранения и отправки тестовой сводки в Telegram.
+    """
+    cfg = save_telegram_config_state(
+        db=db,
+        bot_token=payload.bot_token,
+        chat_id=payload.chat_id,
+        morning_briefing_time=payload.morning_briefing_time,
+    )
+    log_audit(
+        db,
+        payload.user_name,
+        "configure_telegram",
+        f"Обновлены настройки Telegram-рассылки (chat_id={cfg.chat_id}, время={cfg.morning_briefing_time})",
+    )
+    if payload.send_test and cfg.configured:
+        return await dispatch_morning_briefing_notifications(
+            db=db,
+            trip_slug=trip_slug,
+            day_number=payload.day_number,
+            date_mode=payload.date_mode,
+        )
+
+    briefing = await build_morning_briefing(
+        db=db, day_number=payload.day_number, date_mode=payload.date_mode
+    )
+    return SendBriefingResponse(
+        status="ok",
+        telegram_sent=False,
+        whatsapp_webhook_sent=False,
+        share_text=briefing.share_text,
+        whatsapp_url=briefing.whatsapp_url,
+        telegram_url=briefing.telegram_url,
+        detail="Настройки Telegram-рассылки сохранены",
+    )
 
 
 @router.get("/pitstops", response_model=list[PlaceResponse])

@@ -28,7 +28,7 @@ def utc_now() -> datetime:
 
 
 class TripSettings(Base):
-    """Глобальные настройки конкретной поездки, включая даты и курсы валют."""
+    """Глобальные настройки конкретной поездки, включая даты, курсы валют и параметры Telegram-бота."""
 
     __tablename__ = "trip_settings"
 
@@ -43,6 +43,9 @@ class TripSettings(Base):
         nullable=False,
         default='{"EUR": 1.0, "USD": 1.08, "ILS": 4.0}',
     )
+    telegram_bot_token = Column(String, nullable=True, default="")
+    telegram_chat_id = Column(String, nullable=True, default="")
+    morning_briefing_time = Column(String, nullable=False, default="08:00")
 
 
 class PlaceLayer(Base):

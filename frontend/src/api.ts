@@ -17,6 +17,8 @@ import {
   PlaceLayer,
   RouteSegmentGroup,
   SendBriefingResponse,
+  TelegramConfigState,
+  TelegramDetectChatResult,
   TransportMode,
   TripSettings,
   TripStatsReport,
@@ -586,38 +588,96 @@ export async function deleteRouteGroup(
 export async function fetchDayWeather(
   tripSlug: string,
   dayNumber: number,
-  startTime: string = "09:00"
+  startTime: string = "09:00",
+  dateMode: "trip_date" | "today" = "trip_date"
 ): Promise<DayWeatherResponse> {
-  const params = new URLSearchParams({ start_time: startTime });
+  const params = new URLSearchParams({
+    start_time: startTime,
+    date_mode: dateMode,
+  });
   return requestJson<DayWeatherResponse>(
     `/api/trips/${tripSlug}/days/${dayNumber}/weather?${params}`
   );
 }
 
-/** Получает полную утреннюю сводку погоды и маршрута дня с готовым текстом для WhatsApp и Telegram. */
+/** Получает полную сводку погоды и маршрута дня с готовым текстом для WhatsApp и Telegram. */
 export async function fetchMorningBriefing(
   tripSlug: string,
   dayNumber: number,
-  startTime: string = "09:00"
+  startTime: string = "09:00",
+  dateMode: "trip_date" | "today" = "trip_date"
 ): Promise<MorningBriefingResponse> {
-  const params = new URLSearchParams({ start_time: startTime });
+  const params = new URLSearchParams({
+    start_time: startTime,
+    date_mode: dateMode,
+  });
   return requestJson<MorningBriefingResponse>(
     `/api/trips/${tripSlug}/days/${dayNumber}/briefing?${params}`
   );
 }
 
-/** Отправляет утреннюю сводку дня через Telegram Bot API / WhatsApp Webhook. */
+/** Отправляет сводку погоды и маршрута дня через Telegram Bot API / WhatsApp Webhook. */
 export async function sendMorningBriefing(
   tripSlug: string,
   dayNumber: number,
   userName: string = "Марина",
-  startTime: string = "09:00"
+  startTime: string = "09:00",
+  dateMode: "trip_date" | "today" = "trip_date"
 ): Promise<SendBriefingResponse> {
   return requestJson<SendBriefingResponse>(
     `/api/trips/${tripSlug}/days/${dayNumber}/send-briefing`,
     {
       method: "POST",
-      body: JSON.stringify({ user_name: userName, start_time: startTime }),
+      body: JSON.stringify({
+        user_name: userName,
+        start_time: startTime,
+        date_mode: dateMode,
+      }),
+    }
+  );
+}
+
+/** Загружает текущие настройки Telegram-бота и времени утренней рассылки. */
+export async function fetchTelegramConfig(
+  tripSlug: string
+): Promise<TelegramConfigState> {
+  return requestJson<TelegramConfigState>(
+    `/api/trips/${tripSlug}/telegram/config`
+  );
+}
+
+/** Автоматически определяет Chat ID семейного чата через `getUpdates` Telegram Bot API. */
+export async function detectTelegramChat(
+  tripSlug: string,
+  botToken: string
+): Promise<TelegramDetectChatResult> {
+  return requestJson<TelegramDetectChatResult>(
+    `/api/trips/${tripSlug}/telegram/detect-chat`,
+    {
+      method: "POST",
+      body: JSON.stringify({ bot_token: botToken }),
+    }
+  );
+}
+
+/** Сохраняет настройки Telegram-бота и отправляет тестовую сводку в семейный чат. */
+export async function saveTelegramConfig(
+  tripSlug: string,
+  payload: {
+    bot_token: string;
+    chat_id: string;
+    morning_briefing_time: string;
+    day_number: number;
+    date_mode?: "trip_date" | "today";
+    send_test?: boolean;
+    user_name?: string;
+  }
+): Promise<SendBriefingResponse> {
+  return requestJson<SendBriefingResponse>(
+    `/api/trips/${tripSlug}/telegram/config`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
     }
   );
 }

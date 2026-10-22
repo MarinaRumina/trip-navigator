@@ -1,13 +1,14 @@
 """Сервис живого погодного радара по точкам маршрута на базе бесплатного API Open-Meteo.
 
 Обеспечивает:
-- Запрос почасового прогноза (`temperature_2m`, `precipitation_probability`, `weather_code`, `wind_speed_10m`)
+- Запрос почасового прогноза (`temperature_2m`, `precipitation_probability`, `precipitation`, `weather_code`, `wind_speed_10m`)
   из Open-Meteo (`https://api.open-meteo.com/v1/forecast`).
 - Двухуровневое кэширование (в памяти процесса + таблица `WeatherCache` в SQLite) на 30 минут
   по округленным координатам `(round(lat, 2), round(lng, 2))` и дате `YYYY-MM-DD`.
-- Определение погоды строго на расчетный час прибытия (`ETA`) в каждую активную точку маршрута дня.
-- Автоматическое предупреждение при дожде/снеге на открытых природных точках с рекомендацией
-  крытой альтернативы или термального комплекса.
+- Определение погоды строго на расчетный час прибытия (`ETA`) в каждую активную точку маршрута дня
+  с поддержкой режимов `trip_date` (на дату поездки) и `today` (погода сегодня).
+- Честную классификацию интенсивности осадков (`слабый дождь`, `умеренный дождь`, `сильный ливень` в `мм/ч`)
+  без ложных тревог при низкой вероятности (`< 25%` и `< 0.2 мм/ч`).
 """
 
 from datetime import datetime
@@ -104,6 +105,81 @@ def map_wmo_weather_code(wmo_code: int) -> tuple[str, str]:
     return "cloudy", "Облачно"
 
 
+def classify_precipitation(
+    precip_prob_pct: int,
+    precip_mm: float,
+    wmo_code: int,
+    is_outdoor: bool = True,
+) -> tuple[str, str, str, str | None]:
+    """Классифицирует интенсивность осадков по вероятности (`%`), силе (`мм/ч`) и коду WMO.
+
+    Правила классификации:
+    1. Если `precip_prob_pct < 25` и `precip_mm < 0.2`: никаких предупреждений про дождь не выводится,
+       даже если WMO-код указывал на слабую морось (нормализуется в `'cloudy'`).
+    2. Если ожидаются осадки (`precip_prob_pct >= 25` или `precip_mm >= 0.2` при коде дождя/снега):
+       формируется подпись для бейджа с вероятностью и силой явления:
+       например, `'35% слабый дождь'`, `'65% умеренный дождь (1.8 мм)'` или `'85% сильный ливень (5.2 мм)'`.
+    3. Предупреждение `rain_warning` генерируется ТОЛЬКО при реальной непогоде
+       (`precip_prob_pct >= 45` или `precip_mm >= 1.0`) на открытой природной точке.
+
+    Args:
+        precip_prob_pct (int): Вероятность осадков в процентах (`0..100`).
+        precip_mm (float): Интенсивность осадков в миллиметрах в час (`мм/ч`).
+        wmo_code (int): Числовой код погоды WMO.
+        is_outdoor (bool): Признак открытой природной локации.
+
+    Returns:
+        tuple[str, str, str, str | None]: Кортеж
+        `(condition, condition_label, precip_intensity_label, rain_warning)`.
+    """
+    prob = max(0, min(100, int(precip_prob_pct)))
+    mm = max(0.0, round(float(precip_mm), 1))
+    cond_code, cond_label = map_wmo_weather_code(wmo_code)
+
+    if prob < 25 and mm < 0.2:
+        if cond_code in ("rain", "snow"):
+            return "cloudy", "Облачно", "", None
+        return cond_code, cond_label, "", None
+
+    is_precip_expected = prob >= 25 or (cond_code in ("rain", "snow") and mm >= 0.2)
+    if not is_precip_expected:
+        return cond_code, cond_label, "", None
+
+    is_snow = cond_code == "snow" or int(wmo_code) in (71, 73, 75, 77, 85, 86)
+    if is_snow:
+        cond_code = "snow"
+        if mm >= 2.5:
+            intensity_word = "сильный снегопад"
+        elif mm >= 0.8:
+            intensity_word = "умеренный снег"
+        else:
+            intensity_word = "слабый снег"
+    else:
+        cond_code = "rain"
+        if mm >= 4.0 or int(wmo_code) in (65, 82, 95, 96, 99):
+            intensity_word = "сильный ливень"
+        elif mm >= 1.0 or int(wmo_code) in (63, 81) or (mm >= 0.5 and prob >= 60):
+            intensity_word = "умеренный дождь"
+        else:
+            intensity_word = "слабый дождь"
+
+    cond_label = intensity_word[:1].upper() + intensity_word[1:]
+    if mm >= 0.5:
+        badge_precip_label = f"{prob}% {intensity_word} ({mm:.1f} мм)"
+    else:
+        badge_precip_label = f"{prob}% {intensity_word}"
+
+    rain_warn: str | None = None
+    if is_outdoor and (prob >= 45 or mm >= 1.0):
+        mm_suffix = f", ~{mm:.1f} мм/ч" if mm >= 0.2 else ""
+        rain_warn = (
+            f"{cond_label} (вероятность {prob}%{mm_suffix}) на открытой точке — "
+            f"рекомендуем плащ-дождевик или крытую альтернативу (пещера, замок, термы)"
+        )
+
+    return cond_code, cond_label, badge_precip_label, rain_warn
+
+
 def is_outdoor_natural_place(place: Place) -> bool:
     """Определяет, является ли точка открытой природной или панорамной локацией.
 
@@ -136,13 +212,14 @@ def _build_deterministic_hourly_fallback(
 
     Returns:
         dict[str, list[Any]]: Списки `temperature_2m`, `precipitation_probability`,
-        `weather_code`, `wind_speed_10m` на 24 часа.
+        `precipitation`, `weather_code`, `wind_speed_10m` на 24 часа.
     """
     elev = float(elevation_m) if elevation_m is not None else (900.0 if lat > 49.05 else 350.0)
     lapse_delta = -0.0065 * max(0.0, elev - 300.0)
     base_afternoon = 13.5 + lapse_delta - (lat - 48.5) * 2.2
     temps: list[float] = []
     precips: list[int] = []
+    precip_mms: list[float] = []
     codes: list[int] = []
     winds: list[float] = []
 
@@ -152,14 +229,17 @@ def _build_deterministic_hourly_fallback(
         t_val = round(base_afternoon + diurnal - 2.0, 1)
         temps.append(t_val)
         is_mountain_afternoon = elev >= 850.0 and 13 <= h <= 17 and coord_seed == 0
-        p_prob = 55 if is_mountain_afternoon else (20 if 12 <= h <= 18 else 10)
+        p_prob = 55 if is_mountain_afternoon else (15 if 12 <= h <= 18 else 10)
+        p_mm = 1.4 if is_mountain_afternoon else 0.0
         precips.append(p_prob)
+        precip_mms.append(p_mm)
         codes.append(61 if p_prob >= 50 else (2 if 10 <= h <= 17 else 1))
         winds.append(round(12.0 + (elev / 250.0), 1))
 
     return {
         "temperature_2m": temps,
         "precipitation_probability": precips,
+        "precipitation": precip_mms,
         "weather_code": codes,
         "wind_speed_10m": winds,
     }
@@ -207,7 +287,7 @@ async def fetch_open_meteo_hourly(
     r_lat, r_lng = round(float(lat), 2), round(float(lng), 2)
     url = (
         f"{OPEN_METEO_FORECAST_URL}?latitude={r_lat}&longitude={r_lng}"
-        f"&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m"
+        f"&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m"
         f"&timezone=auto&start_date={date_str}&end_date={date_str}"
     )
     hourly_data: dict[str, list[Any]] | None = None
@@ -223,6 +303,7 @@ async def fetch_open_meteo_hourly(
                     "precipitation_probability": list(
                         raw_hourly.get("precipitation_probability", [0] * 24)[:24]
                     ),
+                    "precipitation": list(raw_hourly.get("precipitation", [0.0] * 24)[:24]),
                     "weather_code": list(raw_hourly.get("weather_code", [1] * 24)[:24]),
                     "wind_speed_10m": list(raw_hourly.get("wind_speed_10m", [10.0] * 24)[:24]),
                 }
@@ -253,22 +334,32 @@ async def get_day_weather_forecast(
     db: Session,
     day_number: int,
     start_time: str = "09:00",
+    date_mode: str = "trip_date",
 ) -> DayWeatherResponse:
     """Формирует полный прогноз погоды по активным точкам маршрута дня строго на час их ETA.
+
+    Поддерживает два режима даты (`date_mode`):
+    - `'trip_date'` — прогноз на календарную дату дня маршрута (например, `2026-10-26`).
+    - `'today'` — живая погода сегодня в Словакии по тем же точкам маршрута дня.
 
     Args:
         db (Session): Сессия базы данных поездки.
         day_number (int): Номер дня маршрута (1..8).
         start_time (str): Время утреннего выезда `'HH:MM'`.
+        date_mode (str): Режим даты прогноза (`'trip_date'` или `'today'`).
 
     Returns:
         DayWeatherResponse: Погода по каждой остановке и сводка температур утро/день/вечер.
     """
     settings = db.query(TripSettings).first()
-    target_date = get_trip_day_date(
+    trip_date = get_trip_day_date(
         settings.start_date if settings else DEFAULT_START_DATE, day_number
     )
+    trip_date_str = trip_date.isoformat()
+    normalized_mode = "today" if str(date_mode).strip().lower() == "today" else "trip_date"
+    target_date = datetime.now(SLOVAKIA_TZ).date() if normalized_mode == "today" else trip_date
     date_str = target_date.isoformat()
+
     route_res = await calculate_day_route(db=db, day_number=day_number, start_time=start_time)
 
     place_map = {
@@ -293,18 +384,19 @@ async def get_day_weather_forecast(
 
         hourly = await fetch_open_meteo_hourly(db, stop.lat, stop.lng, date_str, elev)
         temp_c = round(float(hourly["temperature_2m"][eta_hour]))
-        precip_pct = int(hourly["precipitation_probability"][eta_hour] or 0)
+        precip_pct = int(hourly.get("precipitation_probability", [0] * 24)[eta_hour] or 0)
+        precip_list = hourly.get("precipitation") or [0.0] * 24
+        precip_mm = round(float(precip_list[eta_hour] or 0.0), 1)
         wmo = int(hourly["weather_code"][eta_hour] or 1)
         wind_kmh = round(float(hourly["wind_speed_10m"][eta_hour] or 0.0), 1)
-        cond_code, cond_label = map_wmo_weather_code(wmo)
         outdoor = is_outdoor_natural_place(pl) if pl else True
 
-        rain_warn: str | None = None
-        if outdoor and (cond_code in ("rain", "snow") or precip_pct >= 50):
-            rain_warn = (
-                f"Высокая вероятность осадков ({precip_pct}%) на открытой точке — "
-                f"рекомендуем плащ-дождевик или крытую альтернативу (пещера, замок, термы)"
-            )
+        cond_code, cond_label, precip_intensity_label, rain_warn = classify_precipitation(
+            precip_prob_pct=precip_pct,
+            precip_mm=precip_mm,
+            wmo_code=wmo,
+            is_outdoor=outdoor,
+        )
 
         stop_forecasts.append(
             StopWeatherSchema(
@@ -317,6 +409,8 @@ async def get_day_weather_forecast(
                 hour=eta_hour,
                 temp_c=temp_c,
                 precip_prob_pct=precip_pct,
+                precip_mm=precip_mm,
+                precip_intensity_label=precip_intensity_label,
                 wind_speed_kmh=wind_kmh,
                 condition=cond_code,
                 condition_label=cond_label,
@@ -329,6 +423,7 @@ async def get_day_weather_forecast(
         temps = [s.temp_c for s in stop_forecasts]
         min_t, max_t = min(temps), max(temps)
         max_p = max(s.precip_prob_pct for s in stop_forecasts)
+        max_mm = max(s.precip_mm for s in stop_forecasts)
         first_hourly = await fetch_open_meteo_hourly(
             db, stop_forecasts[0].lat, stop_forecasts[0].lng, date_str
         )
@@ -351,6 +446,7 @@ async def get_day_weather_forecast(
         min_t = min(morning_t, afternoon_t, evening_t)
         max_t = max(morning_t, afternoon_t, evening_t)
         max_p = int(max(ref_hourly["precipitation_probability"][9:19] or [0]))
+        max_mm = round(float(max((ref_hourly.get("precipitation") or [0.0] * 24)[9:19] or [0.0])), 1)
         dom_cond = "cloudy"
 
     if elevations and (max(elevations) - min(elevations) >= 350):
@@ -361,15 +457,18 @@ async def get_day_weather_forecast(
     else:
         elev_note = f"Температура в течение дня: от {min_t:+d}°C до {max_t:+d}°C"
 
-    sunset_hhmm = route_res.sunset_time or calculate_sunset_hhmm(48.9, 19.5, target_date)
+    sunset_hhmm = calculate_sunset_hhmm(48.9, 19.5, target_date)
 
     return DayWeatherResponse(
         day_number=day_number,
         date_str=date_str,
+        trip_date_str=trip_date_str,
+        date_mode=normalized_mode,
         sunset_time=sunset_hhmm,
         min_temp_c=min_t,
         max_temp_c=max_t,
         max_precip_prob_pct=max_p,
+        max_precip_mm=max_mm,
         dominant_condition=dom_cond,
         morning_temp_c=morning_t,
         afternoon_temp_c=afternoon_t,

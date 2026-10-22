@@ -458,66 +458,16 @@ class RouteSegmentGroupResponse(BaseModel):
     updated_at: datetime
 
 
-class StopWeatherSchema(BaseModel):
-    """Почасовой прогноз погоды Open-Meteo для конкретной точки маршрута на расчетный час прибытия (ETA)."""
+from app.weather_schemas import (  # noqa: E402, F401
+    DayWeatherResponse,
+    MorningBriefingResponse,
+    SendBriefingResponse,
+    StopWeatherSchema,
+    TelegramConfigResponse,
+    TelegramConfigUpdateRequest,
+    TelegramDetectChatRequest,
+    TelegramDetectChatResponse,
+)
 
-    place_id: int
-    name: str
-    lat: float
-    lng: float
-    eta: str
-    etd: str
-    hour: int
-    temp_c: int
-    precip_prob_pct: int
-    wind_speed_kmh: float
-    condition: str
-    condition_label: str
-    is_outdoor: bool = True
-    rain_warning: Optional[str] = None
-
-
-class DayWeatherResponse(BaseModel):
-    """Сводка погоды по точкам маршрута дня с температурами утром/днем/вечером и анализом перепадов высот."""
-
-    day_number: int
-    date_str: str
-    sunset_time: str
-    min_temp_c: int
-    max_temp_c: int
-    max_precip_prob_pct: int
-    dominant_condition: str
-    morning_temp_c: int
-    afternoon_temp_c: int
-    evening_temp_c: int
-    elevation_delta_note: str
-    stops: list[StopWeatherSchema] = Field(default_factory=list)
-
-
-class MorningBriefingResponse(BaseModel):
-    """Утренняя сводка погоды и маршрута дня с готовым текстом для WhatsApp и Telegram."""
-
-    day_number: int
-    date_str: str
-    sunset_time: str
-    total_drive_min: int
-    total_distance_km: float
-    weather: DayWeatherResponse
-    warnings: list[str] = Field(default_factory=list)
-    share_text: str
-    whatsapp_url: str
-    telegram_url: str
-
-
-class SendBriefingResponse(BaseModel):
-    """Результат отправки утренней сводки в Telegram Bot API и/или WhatsApp Webhook."""
-
-    status: str = "ok"
-    telegram_sent: bool = False
-    whatsapp_webhook_sent: bool = False
-    share_text: str
-    whatsapp_url: str
-    telegram_url: str
-    detail: str = ""
 
 

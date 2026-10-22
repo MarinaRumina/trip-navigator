@@ -636,7 +636,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
               isLegSelected
                 ? "bg-accent text-primary-foreground border-primary"
                 : effectiveTransportMode === "walking"
-                ? "bg-surface hover:bg-muted text-green-500 border-border"
+                ? "text-emerald-900 dark:text-emerald-200 bg-emerald-100/90 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-200/80 dark:hover:bg-emerald-900/70"
                 : "bg-surface hover:bg-muted text-primary border-border"
             }`}
           >
@@ -656,7 +656,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         {etaInfo?.slope_warning && (
           <span
             title="Перепад высот на пешем участке (учтено в тайминге)"
-            className="inline-flex items-center gap-1 bg-surface text-amber-500 border border-border rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
+            className="inline-flex items-center gap-1 text-amber-900 dark:text-amber-200 bg-amber-100/90 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
           >
             {(etaInfo.elevation_gain_m ?? 0) < 0 ? (
               <TrendingDown className="w-3 h-3 shrink-0" />
@@ -671,7 +671,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         {etaInfo?.return_to_car_warning && (
           <span
             title="Обязательный пеший возврат к припаркованной машине перед следующим переездом"
-            className="inline-flex items-center gap-1 bg-surface text-green-500 border border-border rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
+            className="inline-flex items-center gap-1 text-emerald-900 dark:text-emerald-200 bg-emerald-100/90 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
           >
             <Footprints className="w-3 h-3 shrink-0" />
             <span>{etaInfo.return_to_car_warning}</span>

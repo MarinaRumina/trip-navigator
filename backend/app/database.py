@@ -43,8 +43,20 @@ def _configure_sqlite_pragma(dbapi_connection, _connection_record) -> None:
 
 
 def _ensure_schema_migrations(engine: Engine) -> None:
-    """Гарантирует наличие новых колонок в таблицах `places` и `chat_messages` в существующих БД."""
+    """Гарантирует наличие новых колонок в таблицах `trip_settings`, `places` и `chat_messages` в существующих БД."""
     with engine.begin() as conn:
+        settings_rows = conn.execute(text("PRAGMA table_info(trip_settings);")).fetchall()
+        settings_cols = {str(r[1]) for r in settings_rows}
+        if settings_rows:
+            settings_migrations = [
+                ("telegram_bot_token", "ALTER TABLE trip_settings ADD COLUMN telegram_bot_token VARCHAR DEFAULT '';"),
+                ("telegram_chat_id", "ALTER TABLE trip_settings ADD COLUMN telegram_chat_id VARCHAR DEFAULT '';"),
+                ("morning_briefing_time", "ALTER TABLE trip_settings ADD COLUMN morning_briefing_time VARCHAR NOT NULL DEFAULT '08:00';"),
+            ]
+            for col_name, ddl in settings_migrations:
+                if col_name not in settings_cols:
+                    conn.execute(text(ddl))
+
         chat_rows = conn.execute(text("PRAGMA table_info(chat_messages);")).fetchall()
         chat_cols = {str(r[1]) for r in chat_rows}
         if chat_rows and "model_used" not in chat_cols:

@@ -7,7 +7,6 @@
 import React, { useEffect, useRef } from "react";
 import L from "leaflet";
 import {
-  Bath,
   Coffee,
   Crosshair,
   EyeOff,
@@ -21,6 +20,7 @@ import { LayerCategory, Place, PlaceLayer } from "../types";
 import {
   DEFAULT_PLACE_LAYERS,
   LayerIcon,
+  RestroomWcIcon,
   getShortLayerLabel,
 } from "./PlaceLayerSelector";
 
@@ -147,9 +147,9 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
                 : "bg-surface text-primary border-border hover:bg-muted"
             }`}
           >
-            <Bath className="w-3.5 h-3.5 shrink-0" />
             <Coffee className="w-3.5 h-3.5 shrink-0" />
-            <span>WC + Кофе по пути</span>
+            <RestroomWcIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>WC по пути</span>
           </button>
         )}
       </div>
@@ -160,8 +160,8 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
           className="bg-surface border-b border-primary/40 px-3 py-1.5 flex items-center gap-2 overflow-x-auto text-xs"
         >
           <span className="inline-flex items-center gap-1 font-bold text-primary shrink-0">
-            <Bath className="w-3.5 h-3.5" />
             <Coffee className="w-3.5 h-3.5" />
+            <RestroomWcIcon className="w-3.5 h-3.5" />
             <span>Санитарные остановки (≤5 км по пути):</span>
           </span>
           {pitStopCandidates.length === 0 ? (

@@ -5,7 +5,6 @@
  */
 import React, { useState } from "react";
 import {
-  Bath,
   BedDouble,
   Bike,
   Briefcase,
@@ -28,6 +27,40 @@ import {
   X,
 } from "lucide-react";
 import { LayerCategory, PlaceLayer, TransportMode } from "../types";
+
+/**
+ * Чистая векторная SVG-иконка классического значка туалета `RestroomWcIcon`
+ * (мужская и женская фигурки через вертикальную разделительную черту `|`).
+ *
+ * @param props CSS-класс `className`.
+ * @returns Векторная SVG-иконка туалета `М|Ж`.
+ */
+export const RestroomWcIcon: React.FC<{ className?: string }> = ({
+  className = "w-3.5 h-3.5 shrink-0",
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    data-testid="restroom-wc-icon"
+    className={className}
+  >
+    {/* Мужская фигурка слева */}
+    <circle cx="5.5" cy="4.5" r="2" />
+    <path d="M3 10.5c0-1.1.9-2 2-2h1c1.1 0 2 .9 2 2v4" />
+    <path d="M4.2 14.5v6M6.8 14.5v6" />
+    {/* Вертикальная разделительная черта | */}
+    <line x1="12" y1="3" x2="12" y2="21" />
+    {/* Женская фигурка справа */}
+    <circle cx="18.5" cy="4.5" r="2" />
+    <path d="M16.5 8.5h4l1.5 6.5h-7l1.5-6.5z" />
+    <path d="M17.3 15v5.5M19.7 15v5.5" />
+  </svg>
+);
 
 /** Предзаполненные базовые слои маршрута (используются до ответа API или в офлайн-режиме). */
 export const DEFAULT_PLACE_LAYERS: PlaceLayer[] = [
@@ -391,16 +424,16 @@ export const TransportModeToggle: React.FC<TransportModeToggleProps> = ({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className={`inline-flex items-center gap-1 bg-surface border border-border rounded-lg px-1.5 py-0.5 text-[11px] ${
+      className={`inline-flex items-center gap-1 border rounded-lg px-1.5 py-0.5 text-[11px] ${
         safeMode === "walking"
-          ? "text-green-500 font-semibold"
+          ? "text-emerald-900 dark:text-emerald-200 bg-emerald-100/90 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 font-semibold"
           : safeMode === "pass_through"
-          ? "text-muted-foreground font-semibold"
-          : "text-foreground font-medium"
+          ? "bg-surface text-muted-foreground border-border font-semibold"
+          : "bg-surface text-foreground border-border font-medium"
       }`}
     >
       {safeMode === "walking" ? (
-        <Footprints className="w-3 h-3 text-green-500 shrink-0" />
+        <Footprints className="w-3 h-3 text-emerald-800 dark:text-emerald-300 shrink-0" />
       ) : safeMode === "pass_through" ? (
         <Route className="w-3 h-3 text-muted-foreground shrink-0" />
       ) : safeMode === "transit" ? (
@@ -418,7 +451,11 @@ export const TransportModeToggle: React.FC<TransportModeToggleProps> = ({
           e.stopPropagation();
           onChangeMode(e.target.value as TransportMode);
         }}
-        className="bg-transparent text-foreground font-medium focus:outline-none cursor-pointer"
+        className={`bg-transparent focus:outline-none cursor-pointer ${
+          safeMode === "walking"
+            ? "text-emerald-900 dark:text-emerald-200 font-semibold"
+            : "text-foreground font-medium"
+        }`}
       >
         {TRANSPORT_MODE_OPTIONS.map((opt) => (
           <option key={opt.value} value={opt.value}>
@@ -482,12 +519,12 @@ export const PlaceRatingPriceBadges: React.FC<PlaceRatingPriceBadgesProps> = ({
               ? `Оценка в Google Maps: ${rating.toFixed(1)} (${reviewsCount} отзывов)`
               : `Оценка в Google Maps: ${rating.toFixed(1)}`
           }
-          className="inline-flex items-center gap-0.5 bg-surface text-amber-500 border border-border rounded px-1.5 py-0.5 font-semibold"
+          className="inline-flex items-center gap-0.5 text-amber-900 dark:text-amber-200 bg-amber-100/90 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 rounded px-1.5 py-0.5 font-semibold"
         >
-          <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
+          <Star className="w-3 h-3 fill-amber-600 dark:fill-amber-400 text-amber-700 dark:text-amber-300 shrink-0" />
           <span>{rating.toFixed(1)}</span>
           {formattedReviews && (
-            <span className="text-muted-foreground font-normal text-[10px]">
+            <span className="text-amber-800/80 dark:text-amber-300/80 font-normal text-[10px]">
               ({formattedReviews})
             </span>
           )}
@@ -515,13 +552,13 @@ export const PlaceRatingPriceBadges: React.FC<PlaceRatingPriceBadgesProps> = ({
               ? "Нажмите, чтобы отметить/снять наличие туалета (WC)"
               : "Есть туалет (WC)"
           }
-          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold border ${
+          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold border ${
             hasWc
               ? "bg-surface text-primary border-border"
               : "bg-surface text-muted-foreground border-border opacity-55"
           } ${onToggleAmenity ? "cursor-pointer hover:bg-muted" : "cursor-default"}`}
         >
-          <Bath className="w-3 h-3 shrink-0" />
+          <RestroomWcIcon className="w-3 h-3 shrink-0" />
           <span>WC</span>
         </button>
       )}
@@ -540,7 +577,7 @@ export const PlaceRatingPriceBadges: React.FC<PlaceRatingPriceBadgesProps> = ({
           }
           className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold border ${
             hasCoffee
-              ? "bg-surface text-amber-500 border-border"
+              ? "text-amber-900 dark:text-amber-200 bg-amber-100/90 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700"
               : "bg-surface text-muted-foreground border-border opacity-55"
           } ${onToggleAmenity ? "cursor-pointer hover:bg-muted" : "cursor-default"}`}
         >

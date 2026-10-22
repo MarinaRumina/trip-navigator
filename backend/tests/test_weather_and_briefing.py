@@ -1,7 +1,8 @@
-"""Тесты погодного радара Open-Meteo, утренней сводки, рассылки в Telegram/WhatsApp, таймера парковки и WC+Кофе."""
+"""Тесты погодного радара Open-Meteo, сводки погоды, настройки Telegram-бота, таймера парковки и WC+Кофе."""
 
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 import httpx
 import pytest
@@ -12,12 +13,14 @@ from app.main import app
 from app.models import Place, WeatherCache
 from app.services.notifications import (
     _SENT_BRIEFING_DATES,
+    build_compact_telegram_share_text,
     run_scheduled_morning_briefing_if_due,
 )
 from app.services.place_context import build_place_guide_prompt, is_food_or_cafe_place
 from app.services.place_metadata import infer_wc_and_coffee
 from app.services.weather_service import (
     build_weather_cache_key,
+    classify_precipitation,
     clear_weather_memory_cache,
     fetch_open_meteo_hourly,
     map_wmo_weather_code,
@@ -33,13 +36,40 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _ENGINE_CACHE.clear()
 
 
-def test_wmo_weather_code_mapping_and_wc_coffee_inference() -> None:
-    """Проверяет маппинг кодов погоды WMO и автоопределение индикаторов WC + Кофе."""
+def test_wmo_weather_code_precipitation_intensity_and_wc_coffee_inference() -> None:
+    """Проверяет маппинг кодов погоды WMO, классификацию интенсивности осадков (мм/ч) и WC + Кофе."""
     assert map_wmo_weather_code(0) == ("clear", "Ясно")
     assert map_wmo_weather_code(2) == ("cloudy", "Облачно")
     assert map_wmo_weather_code(45) == ("fog", "Туман")
     assert map_wmo_weather_code(61) == ("rain", "Дождь")
     assert map_wmo_weather_code(73) == ("snow", "Снег")
+
+    # 1. При вероятности < 25% и осадках < 0.2 мм/ч никаких предупреждений о дожде не выводится
+    cond_4, label_4, badge_4, warn_4 = classify_precipitation(4, 0.0, 61, is_outdoor=True)
+    assert cond_4 == "cloudy"
+    assert label_4 == "Облачно"
+    assert badge_4 == ""
+    assert warn_4 is None
+
+    # 2. Слабый дождь (35%, 0.1 мм/ч): есть подпись в бейдже, но без тревоги в «Обратите внимание»
+    cond_35, _, badge_35, warn_35 = classify_precipitation(35, 0.1, 51, is_outdoor=True)
+    assert cond_35 == "rain"
+    assert badge_35 == "35% слабый дождь"
+    assert warn_35 is None
+
+    # 3. Умеренный дождь (65%, 1.8 мм/ч): честная формулировка с мм/ч
+    cond_65, _, badge_65, warn_65 = classify_precipitation(65, 1.8, 63, is_outdoor=True)
+    assert cond_65 == "rain"
+    assert badge_65 == "65% умеренный дождь (1.8 мм)"
+    assert warn_65 is not None
+    assert "Умеренный дождь (вероятность 65%, ~1.8 мм/ч)" in warn_65
+
+    # 4. Сильный ливень (85%, 5.2 мм/ч)
+    cond_85, _, badge_85, warn_85 = classify_precipitation(85, 5.2, 65, is_outdoor=True)
+    assert cond_85 == "rain"
+    assert badge_85 == "85% сильный ливень (5.2 мм)"
+    assert warn_85 is not None
+    assert "Сильный ливень (вероятность 85%, ~5.2 мм/ч)" in warn_85
 
     wc1, cof1 = infer_wc_and_coffee("Сыроварня и колыба Salaš Krajinka", "", "snack")
     assert wc1 is True
@@ -71,7 +101,8 @@ async def test_weather_service_caching_and_day_weather_endpoint(
                 "hourly": {
                     "temperature_2m": [5.0 + (i * 0.5) for i in range(24)],
                     "precipitation_probability": [75 if 9 <= i <= 14 else 10 for i in range(24)],
-                    "weather_code": [61 if 9 <= i <= 14 else 1 for i in range(24)],
+                    "precipitation": [2.1 if 9 <= i <= 14 else 0.0 for i in range(24)],
+                    "weather_code": [63 if 9 <= i <= 14 else 1 for i in range(24)],
                     "wind_speed_10m": [14.0 for _ in range(24)],
                 }
             }
@@ -130,30 +161,34 @@ async def test_weather_service_caching_and_day_weather_endpoint(
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        resp = await ac.get("/api/trips/slovakia-2026/days/1/weather")
+        resp = await ac.get("/api/trips/slovakia-2026/days/1/weather?date_mode=trip_date")
         assert resp.status_code == 200
         data = resp.json()
         assert data["day_number"] == 1
+        assert data["date_mode"] == "trip_date"
         assert len(data["stops"]) == 2
         # Повторный запрос берет данные из кэша без новых вызовов Open-Meteo
         assert call_count == 1
         first_stop = data["stops"][0]
         assert first_stop["condition"] == "rain"
         assert first_stop["precip_prob_pct"] == 75
+        assert first_stop["precip_mm"] == 2.1
+        assert "75% умеренный дождь (2.1 мм)" in first_stop["precip_intensity_label"]
         assert first_stop["rain_warning"] is not None
         # Вторая точка — крытая колыба (meal), поэтому rain_warning = None
         assert data["stops"][1]["rain_warning"] is None
 
 
 @pytest.mark.asyncio
-async def test_morning_briefing_and_telegram_whatsapp_dispatch(
+async def test_morning_briefing_telegram_auto_detect_and_dispatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Проверяет генерацию утренней сводки, отправку через Telegram Bot API / WhatsApp и планировщик."""
+    """Проверяет сводку погоды (trip_date/today), лимит длины t.me/share/url, авто-поиск Chat ID и рассылку."""
     _SENT_BRIEFING_DATES.clear()
     sent_requests: list[tuple[str, dict]] = []
 
     orig_post = httpx.AsyncClient.post
+    orig_get = httpx.AsyncClient.get
 
     class FakePostResp:
         status_code = 200
@@ -161,17 +196,45 @@ async def test_morning_briefing_and_telegram_whatsapp_dispatch(
         def raise_for_status(self) -> None:
             pass
 
+    class FakeTelegramUpdatesResp:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return {
+                "ok": True,
+                "result": [
+                    {
+                        "update_id": 101,
+                        "message": {
+                            "chat": {
+                                "id": -100777888999,
+                                "title": "Семья • Словакия 2026",
+                                "type": "supergroup",
+                            }
+                        },
+                    }
+                ],
+            }
+
     async def fake_post(self, url: str, json: dict | None = None, **kwargs):
         if str(url).startswith("/api/") or str(url).startswith("http://test"):
             return await orig_post(self, url, json=json, **kwargs)
         sent_requests.append((str(url), json or {}))
         return FakePostResp()
 
+    async def fake_get(self, url: str, **kwargs):
+        if str(url).startswith("/api/") or str(url).startswith("http://test"):
+            return await orig_get(self, url, **kwargs)
+        if "api.telegram.org/bot" in str(url) and "/getUpdates" in str(url):
+            return FakeTelegramUpdatesResp()
+        raise httpx.ConnectError("offline external")
+
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:TEST_BOT_TOKEN")
-    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100987654321")
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     monkeypatch.setenv("WHATSAPP_WEBHOOK_URL", "https://example.com/wa-webhook")
-    monkeypatch.setenv("MORNING_BRIEFING_TIME", "08:00")
 
     with create_session_for_trip("slovakia-2026") as db:
         db.add(
@@ -191,23 +254,71 @@ async def test_morning_briefing_and_telegram_whatsapp_dispatch(
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        b_resp = await ac.get("/api/trips/slovakia-2026/days/1/briefing")
+        # 1. Проверяем сводку на дату маршрута и сегодня
+        b_resp = await ac.get("/api/trips/slovakia-2026/days/1/briefing?date_mode=trip_date")
         assert b_resp.status_code == 200
         b_data = b_resp.json()
-        assert "Утренняя сводка:" in b_data["share_text"]
+        assert "Сводка погоды:" in b_data["share_text"]
         assert "Бойницкий замок" in b_data["share_text"]
+        assert b_data["date_mode"] == "trip_date"
         assert b_data["whatsapp_url"].startswith("https://wa.me/?text=")
         assert b_data["telegram_url"].startswith("https://t.me/share/url?")
 
-        s_resp = await ac.post(
-            "/api/trips/slovakia-2026/days/1/send-briefing",
-            json={"user_name": "Марина"},
+        # Проверяем, что декодированный текст для t.me/share/url <= 1500 символов и без длинных URL
+        parsed_tg = urlparse(b_data["telegram_url"])
+        tg_text = parse_qs(parsed_tg.query).get("text", [""])[0]
+        assert len(tg_text) <= 1500
+        assert "Навигация: http" not in tg_text
+
+        b_today = await ac.get("/api/trips/slovakia-2026/days/1/briefing?date_mode=today")
+        assert b_today.status_code == 200
+        assert b_today.json()["date_mode"] == "today"
+
+        # 2. Проверяем авто-определение Chat ID через POST /telegram/detect-chat
+        det_resp = await ac.post(
+            "/api/trips/slovakia-2026/telegram/detect-chat",
+            json={"bot_token": "999888:AUTO_DETECT_TOKEN"},
         )
-        assert s_resp.status_code == 200
-        s_data = s_resp.json()
-        assert s_data["telegram_sent"] is True
-        assert s_data["whatsapp_webhook_sent"] is True
+        assert det_resp.status_code == 200
+        det_data = det_resp.json()
+        assert det_data["ok"] is True
+        assert det_data["chat_id"] == "-100777888999"
+        assert det_data["chat_title"] == "Семья • Словакия 2026"
+
+        # 3. Сохраняем конфигурацию Telegram-бота и сразу отправляем тест
+        cfg_resp = await ac.post(
+            "/api/trips/slovakia-2026/telegram/config",
+            json={
+                "bot_token": "999888:AUTO_DETECT_TOKEN",
+                "chat_id": det_data["chat_id"],
+                "morning_briefing_time": "08:00",
+                "day_number": 1,
+                "date_mode": "trip_date",
+                "send_test": True,
+                "user_name": "Марина",
+            },
+        )
+        assert cfg_resp.status_code == 200
+        cfg_data = cfg_resp.json()
+        assert cfg_data["telegram_sent"] is True
+        assert cfg_data["whatsapp_webhook_sent"] is True
         assert len(sent_requests) == 2
+
+        get_cfg = await ac.get("/api/trips/slovakia-2026/telegram/config")
+        assert get_cfg.status_code == 200
+        assert get_cfg.json()["configured"] is True
+        assert get_cfg.json()["chat_id"] == "-100777888999"
+
+    # Проверка усечения длинного текста для t.me/share/url
+    long_text = "\n".join(
+        [
+            f"{i}. 10:00 Точка {i}\n   Навигация: https://www.google.com/maps/dir/?api=1&destination=48.1,19.1"
+            for i in range(60)
+        ]
+    )
+    compact = build_compact_telegram_share_text(long_text, max_len=1500)
+    assert len(compact) <= 1500
+    assert "Навигация: http" not in compact
 
     # Проверка планировщика утренней рассылки по расписанию (08:05 >= 08:00)
     morning_dt = datetime(2026, 10, 24, 8, 5, tzinfo=ZoneInfo("Europe/Bratislava"))

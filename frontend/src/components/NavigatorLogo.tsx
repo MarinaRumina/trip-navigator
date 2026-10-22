@@ -181,7 +181,7 @@ export const NavigatorLinksRow: React.FC<NavigatorLinksRowProps> = ({
           target="_blank"
           rel="noreferrer"
           title="Пешеходный маршрут от привязанной парковки до объекта в Google Maps"
-          className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-green-500 border border-border rounded px-1.5 py-0.5 text-[11px] font-semibold"
+          className="inline-flex items-center gap-1 text-emerald-900 dark:text-emerald-200 bg-emerald-100/90 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-200/80 dark:hover:bg-emerald-900/70 rounded px-1.5 py-0.5 text-[11px] font-semibold"
         >
           <Footprints className="w-3 h-3 shrink-0" />
           <span>Пешком от парковки</span>

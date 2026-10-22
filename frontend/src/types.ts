@@ -306,6 +306,8 @@ export interface StopWeatherForecast {
   hour: number;
   temp_c: number;
   precip_prob_pct: number;
+  precip_mm?: number;
+  precip_intensity_label?: string;
   wind_speed_kmh: number;
   condition: WeatherCondition;
   condition_label: string;
@@ -317,10 +319,13 @@ export interface StopWeatherForecast {
 export interface DayWeatherResponse {
   day_number: number;
   date_str: string;
+  trip_date_str?: string;
+  date_mode?: "trip_date" | "today";
   sunset_time: string;
   min_temp_c: number;
   max_temp_c: number;
   max_precip_prob_pct: number;
+  max_precip_mm?: number;
   dominant_condition: WeatherCondition;
   morning_temp_c: number;
   afternoon_temp_c: number;
@@ -329,10 +334,12 @@ export interface DayWeatherResponse {
   stops: StopWeatherForecast[];
 }
 
-/** Полная утренняя сводка погоды и маршрута дня с ссылками для WhatsApp и Telegram. */
+/** Полная сводка погоды и маршрута дня с ссылками для WhatsApp и Telegram. */
 export interface MorningBriefingResponse {
   day_number: number;
   date_str: string;
+  trip_date_str?: string;
+  date_mode?: "trip_date" | "today";
   sunset_time: string;
   total_drive_min: number;
   total_distance_km: number;
@@ -341,6 +348,22 @@ export interface MorningBriefingResponse {
   share_text: string;
   whatsapp_url: string;
   telegram_url: string;
+}
+
+/** Текущие настройки Telegram-бота и времени утренней авто-рассылки. */
+export interface TelegramConfigState {
+  configured: boolean;
+  bot_token: string;
+  chat_id: string;
+  morning_briefing_time: string;
+}
+
+/** Результат авто-определения `chat_id` семейного чата через `getUpdates`. */
+export interface TelegramDetectChatResult {
+  ok: boolean;
+  chat_id: string;
+  chat_title: string;
+  detail: string;
 }
 
 /** Краткое описание плана дня для утренней сводки. */
