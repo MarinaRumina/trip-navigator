@@ -151,8 +151,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const [fixingGpsMode, setFixingGpsMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewPin, setPreviewPin] = useState<PreviewPinState | null>(null);
-  const markerLongPressTimerRef = useRef<number | null>(null);
-  const markerLongPressFiredRef = useRef(false);
+  const isDraggingMarkerRef = useRef(false);
 
   const shapingNodeIcon = useMemo(
     () =>
@@ -830,9 +829,7 @@ export const MapView: React.FC<MapViewProps> = ({
               highlightedRangePlaceIds.has(pl.id) ||
               selectedPlaceIds.includes(pl.id);
             const stopOrderNum = stopOrderMap.get(pl.id) ?? null;
-            const isDraggable =
-              Boolean(onMovePlace) &&
-              (pl.layer_category === "waypoint" || isHighlighted);
+            const isDraggable = Boolean(onMovePlace);
             const baseColor = getLayerColorHex(pl.layer_category, layers);
             const sizePx = isHighlighted ? 28 : stopOrderNum != null ? 22 : 16;
             const borderColor = isHighlighted ? "#f59e0b" : "#ffffff";
@@ -846,7 +843,7 @@ export const MapView: React.FC<MapViewProps> = ({
                 isHighlighted ? 12 : 10
               }px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.45);opacity:${opacityVal};cursor:${
                 isDraggable ? "grab" : "pointer"
-              };">${stopOrderNum != null ? stopOrderNum : ""}</div>`,
+              };-webkit-user-select:none;user-select:none;">${stopOrderNum != null ? stopOrderNum : ""}</div>`,
               iconSize: [sizePx, sizePx],
               iconAnchor: [sizePx / 2, sizePx / 2],
             });
@@ -857,24 +854,16 @@ export const MapView: React.FC<MapViewProps> = ({
                 draggable={isDraggable}
                 icon={placeIcon}
                 eventHandlers={{
-                  mousedown: () => {
-                    if (!onLongPressPlace) return;
-                    markerLongPressFiredRef.current = false;
-                    if (markerLongPressTimerRef.current) {
-                      window.clearTimeout(markerLongPressTimerRef.current);
-                    }
-                    markerLongPressTimerRef.current = window.setTimeout(() => {
-                      markerLongPressFiredRef.current = true;
-                      onLongPressPlace(pl);
-                    }, 400);
+                  dragstart: () => {
+                    isDraggingMarkerRef.current = true;
                   },
-                  mouseup: () => {
-                    if (markerLongPressTimerRef.current) {
-                      window.clearTimeout(markerLongPressTimerRef.current);
-                      markerLongPressTimerRef.current = null;
-                    }
+                  drag: () => {
+                    isDraggingMarkerRef.current = true;
                   },
                   dragend: (e) => {
+                    window.setTimeout(() => {
+                      isDraggingMarkerRef.current = false;
+                    }, 50);
                     if (!onMovePlace) return;
                     const marker = e.target as L.Marker;
                     const pos = marker.getLatLng();
@@ -891,8 +880,7 @@ export const MapView: React.FC<MapViewProps> = ({
                     if (L?.DomEvent?.stopPropagation) {
                       L.DomEvent.stopPropagation(e);
                     }
-                    if (markerLongPressFiredRef.current) {
-                      markerLongPressFiredRef.current = false;
+                    if (isDraggingMarkerRef.current) {
                       return;
                     }
                     setPreviewPin(null);

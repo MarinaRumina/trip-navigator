@@ -301,6 +301,7 @@ export function testDayTimelineConflictResolutionScenario(): void {
   const onApplyBranchPreset = vi.fn().mockResolvedValue(undefined);
   const onChangeLayer = vi.fn().mockResolvedValue(undefined);
   const onChangeTransportMode = vi.fn().mockResolvedValue(undefined);
+  const onLongPressPlace = vi.fn();
 
   const altPlaceA: Place = {
     ...MOCK_PLACE,
@@ -414,6 +415,7 @@ export function testDayTimelineConflictResolutionScenario(): void {
       isMultiSelectMode={false}
       onToggleMultiSelectMode={vi.fn()}
       onSelectPlaceMulti={vi.fn()}
+      onLongPressPlace={onLongPressPlace}
       onClearMultiSelect={vi.fn()}
       onCreateRouteGroup={vi.fn().mockResolvedValue(undefined)}
       onAddPlacesToGroup={vi.fn().mockResolvedValue(undefined)}
@@ -498,7 +500,26 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(onChangeDuration).toHaveBeenCalledWith(altPlaceB, 135);
 
   // Клик по карточке/названию фокусирует карту, а кнопка "Гид / Детали" открывает модалку
-  fireEvent.click(screen.getByText("1.9б. [ПАРК / ДВОР] Замок Бойнице"));
+  const titleEl = screen.getByText("1.9б. [ПАРК / ДВОР] Замок Бойнице");
+  fireEvent.pointerDown(titleEl, {
+    pointerType: "mouse",
+    clientX: 10,
+    clientY: 10,
+  });
+  fireEvent.dragStart(titleEl);
+  expect(onLongPressPlace).not.toHaveBeenCalled();
+
+  const dragHandle = screen.getByLabelText(
+    "Перетащить 1.9б. [ПАРК / ДВОР] Замок Бойнице"
+  );
+  fireEvent.pointerDown(dragHandle, {
+    pointerType: "touch",
+    clientX: 15,
+    clientY: 15,
+  });
+  expect(onLongPressPlace).not.toHaveBeenCalled();
+
+  fireEvent.click(titleEl);
   expect(onFocusPlace).toHaveBeenCalledWith(altPlaceB);
 
   fireEvent.click(screen.getAllByText(/Гид \/ Детали/)[1]);

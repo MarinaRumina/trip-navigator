@@ -143,12 +143,66 @@ def _is_airport_return_stop(place: Place, day_number: int) -> bool:
 OSRM_CAR_MIRROR_URL = "https://routing.openstreetmap.de/routed-car"
 
 
+def _ensure_leg_reaches_endpoints(
+    step_pts: list[list[float]],
+    start_coord: tuple[float, float],
+    end_coord: tuple[float, float],
+) -> list[list[float]]:
+    """Гарантирует, что полилиния сегмента физически начинается в `start_coord` и заканчивается в `end_coord`.
+
+    Если OSRM `routed-car` привязал точку парковки/объекта к соседней улице на расстоянии от маркера
+    (например, `1.4б. Парковка возле кладбища` в Бецкове), доводит полилинию непосредственно в координаты точки,
+    чтобы ни одна активная точка не обходилась маршрутом стороной.
+    """
+    start_pt = [float(start_coord[0]), float(start_coord[1])]
+    end_pt = [float(end_coord[0]), float(end_coord[1])]
+    if not step_pts:
+        return [start_pt, end_pt]
+
+    pts = [[float(p[0]), float(p[1])] for p in step_pts]
+    raw_m = haversine_meters(start_pt[0], start_pt[1], end_pt[0], end_pt[1])
+
+    # Если на коротком перегоне (< 500 м) OSRM увел конец полилинии по другой улице мимо целевой точки (> 35 м),
+    # обрезаем ложный хвост на точке поворота, ближайшей по широте/дистанции к целевой точке
+    end_snap_m = haversine_meters(pts[-1][0], pts[-1][1], end_pt[0], end_pt[1])
+    if raw_m <= 500.0 and end_snap_m > 35.0 and len(pts) > 2:
+        best_turn_idx = min(
+            range(len(pts)),
+            key=lambda i: abs(pts[i][0] - end_pt[0]) * 111_000.0
+            + haversine_meters(pts[i][0], pts[i][1], end_pt[0], end_pt[1]) * 0.35,
+        )
+        pts = pts[: best_turn_idx + 1]
+
+    start_snap_m = haversine_meters(start_pt[0], start_pt[1], pts[0][0], pts[0][1])
+    if raw_m <= 500.0 and start_snap_m > 35.0 and len(pts) > 2:
+        best_start_idx = min(
+            range(len(pts)),
+            key=lambda i: abs(pts[i][0] - start_pt[0]) * 111_000.0
+            + haversine_meters(pts[i][0], pts[i][1], start_pt[0], start_pt[1]) * 0.35,
+        )
+        pts = pts[best_start_idx:]
+
+    if haversine_meters(start_pt[0], start_pt[1], pts[0][0], pts[0][1]) > 2.0:
+        pts.insert(0, start_pt)
+    else:
+        pts[0] = start_pt
+
+    if haversine_meters(pts[-1][0], pts[-1][1], end_pt[0], end_pt[1]) > 2.0:
+        pts.append(end_pt)
+    else:
+        pts[-1] = end_pt
+
+    if len(pts) < 2:
+        return [start_pt, end_pt]
+    return pts
+
+
 def _extract_osrm_route_data(
     route: dict,
     coords: list[tuple[float, float]],
     db: Session | None,
 ) -> tuple[list[tuple[int, float]], list[list[float]], list[list[list[float]]]] | None:
-    """Извлекает сегменты и полилинии из ответа OSRM и кэширует только реальные дорожные геометрии."""
+    """Извлекает сегменты и полилинии из ответа OSRM и кэширует реальные дорожные геометрии с точным заходом в точки."""
     legs: list[tuple[int, float]] = []
     per_leg_geoms: list[list[list[float]]] = []
     raw_full_geom = route.get("geometry", {}).get("coordinates", [])
@@ -166,8 +220,30 @@ def _extract_osrm_route_data(
             if idx + 1 < len(coords)
             else 0.0
         )
-        dist_m = max(float(leg.get("distance", 0.0)), raw_m)
-        dur_s = float(leg.get("duration", 0.0))
+        step_pts: list[list[float]] = []
+        for st in leg.get("steps", []):
+            for pt in st.get("geometry", {}).get("coordinates", []):
+                latlng = [pt[1], pt[0]]
+                if not step_pts or step_pts[-1] != latlng:
+                    step_pts.append(latlng)
+        if len(step_pts) <= 2 and len(route_legs) == 1 and len(full_geom) > 2:
+            step_pts = list(full_geom)
+        if idx + 1 < len(coords):
+            step_pts = _ensure_leg_reaches_endpoints(
+                step_pts, coords[idx], coords[idx + 1]
+            )
+
+        poly_m = sum(
+            haversine_meters(
+                step_pts[k][0],
+                step_pts[k][1],
+                step_pts[k + 1][0],
+                step_pts[k + 1][1],
+            )
+            for k in range(len(step_pts) - 1)
+        )
+        dist_m = max(float(leg.get("distance", 0.0)), raw_m, poly_m)
+        dur_s = max(float(leg.get("duration", 0.0)), dist_m / 13.8)
         drive_m = (
             max(1, round(dur_s / 60.0))
             if dist_m > MIN_NONZERO_SEGMENT_METERS
@@ -179,22 +255,8 @@ def _extract_osrm_route_data(
             else 0.0
         )
         legs.append((drive_m, dist_km_val))
-        step_pts: list[list[float]] = []
-        for st in leg.get("steps", []):
-            for pt in st.get("geometry", {}).get("coordinates", []):
-                latlng = [pt[1], pt[0]]
-                if not step_pts or step_pts[-1] != latlng:
-                    step_pts.append(latlng)
-        if len(step_pts) <= 2 and len(route_legs) == 1 and len(full_geom) > 2:
-            step_pts = full_geom
-        if len(step_pts) < 2 and idx + 1 < len(coords):
-            step_pts = [
-                [coords[idx][0], coords[idx][1]],
-                [coords[idx + 1][0], coords[idx + 1][1]],
-            ]
         per_leg_geoms.append(step_pts)
-        # Сохраняем в кэш только реальные дорожные полилинии (> 2 точек для сегментов длиннее 150 м)
-        if db is not None and idx + 1 < len(coords) and (len(step_pts) > 2 or raw_m <= 150.0):
+        if db is not None and idx + 1 < len(coords) and (len(step_pts) > 2 or raw_m <= 2000.0):
             save_cached_leg(
                 db,
                 coords[idx][0],
@@ -208,12 +270,12 @@ def _extract_osrm_route_data(
             )
 
     if len(legs) == len(coords) - 1:
-        if not full_geom:
-            for seg in per_leg_geoms:
-                for pt in seg:
-                    if not full_geom or full_geom[-1] != pt:
-                        full_geom.append(pt)
-        return legs, full_geom, per_leg_geoms
+        rebuilt_full: list[list[float]] = []
+        for seg in per_leg_geoms:
+            for pt in seg:
+                if not rebuilt_full or rebuilt_full[-1] != pt:
+                    rebuilt_full.append(pt)
+        return legs, (rebuilt_full or full_geom), per_leg_geoms
     return None
 
 
@@ -245,10 +307,16 @@ async def fetch_osrm_legs_and_geometry(
                 all_cached = False
                 break
             drive_m, dist_k, seg_geom = hit
-            cached_legs.append((drive_m, dist_k))
-            cached_geoms.append(
-                seg_geom if len(seg_geom) >= 2 else [[lat1, lng1], [lat2, lng2]]
+            seg_geom = _ensure_leg_reaches_endpoints(
+                seg_geom if len(seg_geom) >= 2 else [[lat1, lng1], [lat2, lng2]],
+                (lat1, lng1),
+                (lat2, lng2),
             )
+            if raw_m > MIN_NONZERO_SEGMENT_METERS:
+                dist_k = max(0.01, dist_k, round(raw_m / 1000.0, 2))
+                drive_m = max(1, drive_m)
+            cached_legs.append((drive_m, dist_k))
+            cached_geoms.append(seg_geom)
 
         if all_cached and len(cached_legs) == len(coords) - 1:
             full_cached_geom: list[list[float]] = []
@@ -291,8 +359,17 @@ async def fetch_osrm_legs_and_geometry(
         if db is not None:
             hit = get_cached_leg(db, lat1, lng1, lat2, lng2, mode_suffix="")
             if hit is not None and (raw_m <= MIN_NONZERO_SEGMENT_METERS or hit[0] > 0):
-                legs_fallback.append((hit[0], hit[1]))
-                per_leg_fallback.append(hit[2])
+                drive_m, dist_k, seg_geom = hit
+                seg_geom = _ensure_leg_reaches_endpoints(
+                    seg_geom if len(seg_geom) >= 2 else [[lat1, lng1], [lat2, lng2]],
+                    (lat1, lng1),
+                    (lat2, lng2),
+                )
+                if raw_m > MIN_NONZERO_SEGMENT_METERS:
+                    dist_k = max(0.01, dist_k, round(raw_m / 1000.0, 2))
+                    drive_m = max(1, drive_m)
+                legs_fallback.append((drive_m, dist_k))
+                per_leg_fallback.append(seg_geom)
                 continue
 
         dist_km = (

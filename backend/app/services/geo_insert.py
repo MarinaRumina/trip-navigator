@@ -116,7 +116,7 @@ def get_cached_leg(
     except Exception:
         return None
     raw_m = haversine_meters(lat1, lng1, lat2, lng2)
-    if not isinstance(geom, list) or (len(geom) <= 2 and raw_m > 150.0):
+    if not isinstance(geom, list) or len(geom) < 2 or (len(geom) <= 2 and raw_m > 2000.0):
         return None
     return int(row.drive_min), float(row.distance_km), geom
 
@@ -134,10 +134,10 @@ def save_cached_leg(
 ) -> None:
     """Сохраняет или обновляет рассчитанный дорожный сегмент `A -> B` в SQLite (`route_leg_cache`).
 
-    Никогда не сохраняет прямую линию из `<= 2` точек для участков длиннее 150 м.
+    Никогда не сохраняет прямую линию из `<= 2` точек для междугородних участков длиннее 2000 м.
     """
     raw_m = haversine_meters(lat1, lng1, lat2, lng2)
-    if not isinstance(geom, list) or (len(geom) <= 2 and raw_m > 150.0):
+    if not isinstance(geom, list) or len(geom) < 2 or (len(geom) <= 2 and raw_m > 2000.0):
         return
     key = build_leg_cache_key(lat1, lng1, lat2, lng2, mode_suffix=mode_suffix)
     row = db.query(RouteLegCache).filter(RouteLegCache.leg_key == key).first()
@@ -543,13 +543,20 @@ def unloop_day_route_2opt(db: Session, day_number: int) -> bool:
             if (is_linked or is_same_bnum) and dist_m <= LINKED_CLUSTER_RADIUS_M:
                 group.append(cand)
                 used_active_ids.add(cand.id)
-        group.sort(
-            key=lambda x: (
-                0 if getattr(x, "layer_category", "") == "parking" else 1,
-                x.sort_order,
-                x.id,
+        # Если первая точка связки не является парковкой, но в связке есть основная парковка,
+        # поднимаем только ПЕРВУЮ парковку перед объектом, сохраняя порядок остальных точек (напр. 1.4а -> 1.4 -> 1.4б)
+        if getattr(group[0], "layer_category", "") != "parking":
+            first_park_idx = next(
+                (
+                    idx_p
+                    for idx_p, item_p in enumerate(group)
+                    if getattr(item_p, "layer_category", "") == "parking"
+                ),
+                None,
             )
-        )
+            if first_park_idx is not None:
+                park_item = group.pop(first_park_idx)
+                group.insert(0, park_item)
         reunited.append(group)
 
     # Присоединяем соседние пешеходные точки (<= 2 км) к их стартовому объекту/парковке

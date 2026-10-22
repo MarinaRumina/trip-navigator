@@ -519,7 +519,7 @@ def update_place(
     db.flush()
 
     if place.day_number and place.day_number > 0:
-        if update_data.get("is_active_in_route") is True or "postponed_to_day" in update_data:
+        if "postponed_to_day" in update_data:
             unloop_day_route_2opt(db, int(place.day_number))
         sync_route_groups_for_day(db, day_number=int(place.day_number))
 

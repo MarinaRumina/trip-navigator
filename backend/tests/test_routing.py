@@ -493,7 +493,7 @@ async def test_deterministic_routing_includes_close_stops_and_3km_walk_rule():
 
 @pytest.mark.asyncio
 async def test_driving_from_walking_stop_starts_from_parking_and_uses_db_elevation():
-    """Проверяет, что выезд на авто после пешей точки (1.4 Замок Бецков) строится от парковки (1.4а), а высоты берутся из Place.elevation_m."""
+    """Проверяет цепочку 1.4а (авто) -> 1.4 (пешком) -> 1.4б (авто) -> 1.5а (авто): точное встраивание 1.4б в полилинию и обновление автомобильного якоря."""
     from app.services.geo_insert import save_cached_leg
 
     with create_session_for_trip("slovakia-2026") as db:
@@ -523,6 +523,19 @@ async def test_driving_from_walking_stop_starts_from_parking_and_uses_db_elevati
             is_active_in_route=True,
             planned_duration_min=60,
         )
+        cemetery_14b = Place(
+            slug="d1_14b_cemetery",
+            name="1.4б. Парковка возле кладбища",
+            lat=48.7905,
+            lng=17.8992,
+            elevation_m=205.0,
+            day_number=1,
+            sort_order=3,
+            layer_category="parking",
+            transport_mode="driving",
+            is_active_in_route=True,
+            planned_duration_min=0,
+        )
         road_15a = Place(
             slug="d1_15a_road",
             name="1.5a. Трасса 507 вдоль Вага",
@@ -530,42 +543,71 @@ async def test_driving_from_walking_stop_starts_from_parking_and_uses_db_elevati
             lng=17.9650,
             elevation_m=205.0,
             day_number=1,
-            sort_order=3,
+            sort_order=4,
             layer_category="waypoint",
             transport_mode="driving",
             is_active_in_route=True,
             planned_duration_min=0,
         )
-        db.add_all([park_14a, castle_14, road_15a])
+        db.add_all([park_14a, castle_14, cemetery_14b, road_15a])
         db.commit()
 
-        # Кэшируем дорожный сегмент именно от ПАРКОВКИ 1.4а (48.7895, 17.8975) до 1.5a
-        road_geom = [
+        # Имитируем снаппинг OSRM к западной улице (в 160 м от 1.4б), чтобы проверить принудительную доводку полилинии в 1.4б
+        snapped_to_14b = [
             [park_14a.lat, park_14a.lng],
+            [48.7901, 17.8968],
+            [48.7912, 17.8972],
+        ]
+        save_cached_leg(
+            db,
+            park_14a.lat,
+            park_14a.lng,
+            cemetery_14b.lat,
+            cemetery_14b.lng,
+            1,
+            0.22,
+            snapped_to_14b,
+        )
+
+        # Кэшируем дорожный сегмент от НОВОГО автомобильного якоря 1.4б до 1.5a
+        road_geom = [
+            [48.7912, 17.8972],
             [48.8100, 17.9200],
             [48.8280, 17.9450],
             [road_15a.lat, road_15a.lng],
         ]
         save_cached_leg(
-            db, park_14a.lat, park_14a.lng, road_15a.lat, road_15a.lng, 9, 8.2, road_geom
+            db,
+            cemetery_14b.lat,
+            cemetery_14b.lng,
+            road_15a.lat,
+            road_15a.lng,
+            9,
+            8.2,
+            road_geom,
         )
 
         res = await calculate_day_route(db=db, day_number=1, start_time="10:00")
-        assert len(res.stops) == 3
+        assert len(res.stops) == 4
         s_castle = res.stops[1]
-        s_road = res.stops[2]
+        s_14b = res.stops[2]
+        s_road = res.stops[3]
 
         # Набор высоты от 195 м до 245 м (+50 м) вычислен мгновенно из БД Place.elevation_m без эмодзи
         assert s_castle.elevation_gain_m == 50
         assert s_castle.slope_warning == "Подъем +50 м"
 
-        # Выезд к 1.5a построился по дорожному кэшу от парковки 1.4а + возврат пешком со скалы к парковке
-        assert s_road.prev_place_id == castle_14.id
-        assert s_road.distance_from_prev_km > 8.2
-        assert s_road.drive_from_prev_min > 9
-        # Полилиния включает спуск от замка к парковке и весь дорожный сегмент из кэша (5 точек)
-        assert len(s_road.leg_coords) >= 5
-        assert len(res.geometry_coords) >= 5
+        # Сегмент к #11 (1.4б) идет от 1.4а (с учетом спуска от замка 1.4) и заканчивается СТРОГО в координатах 1.4б
+        assert s_14b.prev_place_id == castle_14.id
+        assert s_14b.drive_from_prev_min >= 1
+        assert s_14b.distance_from_prev_km > 0.0
+        assert s_14b.leg_coords[-1] == [cemetery_14b.lat, cemetery_14b.lng]
+
+        # Следующий сегмент #11 -> #12 (1.5a) стартует СТРОГО от нового автомобильного якоря 1.4б, не обходя его стороной!
+        assert s_road.prev_place_id == cemetery_14b.id
+        assert s_road.leg_coords[0] == [cemetery_14b.lat, cemetery_14b.lng]
+        assert s_road.leg_coords[-1] == [road_15a.lat, road_15a.lng]
+        assert [cemetery_14b.lat, cemetery_14b.lng] in res.geometry_coords
 
 
 def test_unloop_day_route_2opt_fixes_trnava_loop_and_protects_linked_pairs():

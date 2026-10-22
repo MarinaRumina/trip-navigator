@@ -166,21 +166,78 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   const [nameDraft, setNameDraft] = useState(place.name);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
+  const longPressStartCoordsRef = useRef<{ x: number; y: number } | null>(null);
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    longPressStartCoordsRef.current = null;
   };
 
-  const handleStartLongPress = () => {
+  const isInteractiveOrDragHandle = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Element)) return false;
+    return Boolean(
+      target.closest(
+        '[data-drag-handle="true"], button, input, select, textarea, a, label, [role="button"]'
+      )
+    );
+  };
+
+  const startLongPressTimer = (x: number, y: number) => {
     clearLongPressTimer();
     longPressTriggeredRef.current = false;
+    longPressStartCoordsRef.current = { x, y };
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTriggeredRef.current = true;
+      longPressTimerRef.current = null;
       onCardLongPress?.(place);
     }, 400);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Для мыши вообще не запускаем Long Press (на десктопе есть Ctrl/Cmd+клик, Shift+клик и кнопка [Выбор])
+    if (e.pointerType === "mouse") {
+      clearLongPressTimer();
+      return;
+    }
+    if (isInteractiveOrDragHandle(e.target)) {
+      clearLongPressTimer();
+      return;
+    }
+    startLongPressTimer(e.clientX, e.clientY);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (longPressTimerRef.current === null) return;
+    const start = longPressStartCoordsRef.current;
+    if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) {
+      clearLongPressTimer();
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isInteractiveOrDragHandle(e.target)) {
+      clearLongPressTimer();
+      return;
+    }
+    if (longPressTimerRef.current !== null) return;
+    const t0 = e.touches?.[0];
+    startLongPressTimer(t0?.clientX ?? 0, t0?.clientY ?? 0);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (longPressTimerRef.current === null) return;
+    const t0 = e.touches?.[0];
+    const start = longPressStartCoordsRef.current;
+    if (
+      !t0 ||
+      !start ||
+      Math.hypot(t0.clientX - start.x, t0.clientY - start.y) > 5
+    ) {
+      clearLongPressTimer();
+    }
   };
 
   useEffect(() => {
@@ -228,17 +285,28 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
       ref={cardRef}
       data-place-id={place.id}
       draggable={!isRenaming && !editingDuration}
-      onDragStart={() => onDragStartCard?.(place.id)}
+      onDragStart={() => {
+        clearLongPressTimer();
+        onDragStartCard?.(place.id);
+      }}
       onDragOver={(e) => onDragOverCard?.(e, place.id)}
       onDrop={(e) => {
         e.preventDefault();
         onDropOnCard?.(place.id);
       }}
-      onDragEnd={() => onDragEndCard?.()}
-      onPointerDown={handleStartLongPress}
+      onDragEnd={() => {
+        clearLongPressTimer();
+        onDragEndCard?.();
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
       onPointerUp={clearLongPressTimer}
+      onPointerCancel={clearLongPressTimer}
       onPointerLeave={clearLongPressTimer}
-      onTouchMove={clearLongPressTimer}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={clearLongPressTimer}
+      onTouchCancel={clearLongPressTimer}
       onClick={(e) => {
         if (longPressTriggeredRef.current) {
           longPressTriggeredRef.current = false;
@@ -271,6 +339,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
       {/* РЯД 1 (На всю ширину): Ручка перетаскивания + Чекбокс [x] + Название точки в 1 строку + переименование + удаление */}
       <div className="flex items-center gap-1.5 w-full min-w-0">
         <span
+          data-drag-handle="true"
           aria-label={`Перетащить ${place.name}`}
           title="Перетащите карточку для изменения порядка"
           className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground select-none shrink-0"
