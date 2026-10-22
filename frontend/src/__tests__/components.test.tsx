@@ -394,6 +394,7 @@ export function testDayTimelineConflictResolutionScenario(): void {
       onRenamePlace={onRenamePlace}
       onDeletePlace={onDeletePlace}
       onReorderPlaces={onReorderPlaces}
+      onUnloopDay={vi.fn().mockResolvedValue(undefined)}
       onOpenPlaceModal={onOpenPlaceModal}
       onFocusPlace={onFocusPlace}
       onSelectLeg={onSelectLeg}
@@ -404,16 +405,6 @@ export function testDayTimelineConflictResolutionScenario(): void {
           title: "Участок до замка",
           color: "#3b82f6",
           place_ids: [1, 2],
-          is_collapsed: false,
-          created_at: "2026-10-22T10:00:00Z",
-          updated_at: "2026-10-22T10:00:00Z",
-        },
-        {
-          id: 102,
-          day_number: 1,
-          title: "Замок и мост",
-          color: "#10b981",
-          place_ids: [2, 3],
           is_collapsed: false,
           created_at: "2026-10-22T10:00:00Z",
           updated_at: "2026-10-22T10:00:00Z",
@@ -442,14 +433,30 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(screen.getByText("Подъем +42 м")).toBeInTheDocument();
   expect(screen.getByText("Вход ~15 €")).toBeInTheDocument();
   expect(screen.getByText("Пешком от парковки")).toBeInTheDocument();
+  expect(screen.getByText("Распутать петли")).toBeInTheDocument();
   expect(screen.getByText("Выбор")).toBeInTheDocument();
   expect(screen.getByText("Отменить")).toBeInTheDocument();
   // Сквозная порядковая нумерация (#1, #2, #3...) активных точек маршрута
   expect(screen.getByTestId("stop-order-badge-1")).toHaveTextContent("#1");
   expect(screen.getByTestId("stop-order-badge-2")).toHaveTextContent("#2");
+  expect(screen.getAllByText(/Участок: #1/).length).toBeGreaterThanOrEqual(1);
   expect(screen.getAllByText("Участок до замка").length).toBeGreaterThanOrEqual(1);
-  expect(screen.getAllByText("Замок и мост").length).toBeGreaterThanOrEqual(1);
   expect(screen.getAllByText("В навигатор").length).toBeGreaterThanOrEqual(1);
+
+  // Конечная точка первого участка (#1 Замок Бойнице) доступна как старт следующего участка (#1 -> #2) в 2 клика
+  fireEvent.click(
+    screen.getByLabelText(
+      "Добавить 1.9б. [ПАРК / ДВОР] Замок Бойнице в группу"
+    )
+  );
+  expect(
+    screen.getByText("Выберите конечную точку участка (от #1):")
+  ).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByTitle(
+      /Создать непрерывный участок #1 → #2/
+    )
+  );
 
   // Проверяем кнопку [Принять в маршрут] в баннере What-If
   fireEvent.click(screen.getByText("Принять в маршрут"));

@@ -372,6 +372,47 @@ async def test_places_guide_routing_and_hotels(monkeypatch: pytest.MonkeyPatch):
         assert del_grp.status_code == 200
         assert del_grp.json()["status"] == "deleted"
 
+        # Проверяем insert_after_place_id (строгую вставку после точки A) и автоматическое включение промежуточных точек в участок
+        p_after_a = await client.post(
+            "/api/trips/slovakia-2026/places",
+            json={
+                "name": "Трасса строго после Братиславы",
+                "lat": 48.3666,
+                "lng": 17.5944,
+                "day_number": 2,
+                "insert_after_place_id": id_a,
+                "layer_category": "waypoint",
+                "is_active_in_route": True,
+            },
+        )
+        assert p_after_a.status_code == 200
+        id_after_a = p_after_a.json()["id"]
+
+        # Вызываем POST /days/2/unloop для распутывания петель
+        unloop_resp = await client.post(
+            "/api/trips/slovakia-2026/days/2/unloop",
+            json={"updated_by": "Марина"},
+        )
+        assert unloop_resp.status_code == 200
+        assert len(unloop_resp.json()) >= 4
+
+        # Создаем участок только по крайним точкам [id_b, id_d] -> промежуточные точки обязаны войти автоматически без пропусков!
+        cont_grp_resp = await client.post(
+            "/api/trips/slovakia-2026/route-groups",
+            json={
+                "day_number": 2,
+                "title": "Участок: #1 Тренчин → #5 Бойнице",
+                "color": "#f59e0b",
+                "place_ids": [id_b, id_d],
+            },
+        )
+        assert cont_grp_resp.status_code == 200
+        cont_ids = cont_grp_resp.json()["place_ids"]
+        assert id_after_a in cont_ids
+        assert id_c in cont_ids
+        assert id_a in cont_ids
+        assert len(cont_ids) == 5
+
 
 
 

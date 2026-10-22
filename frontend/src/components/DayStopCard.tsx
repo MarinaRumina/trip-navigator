@@ -40,12 +40,14 @@ import {
   PlaceRatingPriceBadges,
   TransportModeToggle,
 } from "./PlaceLayerSelector";
-import { PlaceGroupBadges } from "./RouteGroupBar";
+import { FollowingStopOption, PlaceGroupBadges } from "./RouteGroupBar";
 
 export interface DayStopCardProps {
   place: Place;
   activeDay: number;
   stopOrderNumber?: number | null;
+  followingActiveStops?: FollowingStopOption[];
+  canStartNewSegment?: boolean;
   etaInfo?: RouteStopETA;
   previewPlaceId: number | null;
   isHighlighted: boolean;
@@ -86,6 +88,10 @@ export interface DayStopCardProps {
   ) => void;
   onCardLongPress?: (place: Place) => void;
   onSelectGroup?: (groupId: number) => void;
+  onCreateContinuousSegment?: (
+    startPlace: Place,
+    endPlace: Place
+  ) => Promise<void>;
   onAddPlaceToGroup?: (groupId: number, placeId: number) => Promise<void>;
   onRemovePlaceFromGroup?: (groupId: number, placeId: number) => Promise<void>;
   onCreateGroupFromSinglePlace?: (place: Place) => Promise<void>;
@@ -108,6 +114,8 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   place,
   activeDay,
   stopOrderNumber,
+  followingActiveStops = [],
+  canStartNewSegment,
   etaInfo,
   previewPlaceId,
   isHighlighted,
@@ -138,6 +146,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   onCardSelectClick,
   onCardLongPress,
   onSelectGroup,
+  onCreateContinuousSegment,
   onAddPlaceToGroup,
   onRemovePlaceFromGroup,
   onCreateGroupFromSinglePlace,
@@ -431,9 +440,13 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
 
         <PlaceGroupBadges
           place={place}
+          stopOrderNumber={stopOrderNumber}
+          followingActiveStops={followingActiveStops}
+          canStartNewSegment={canStartNewSegment}
           memberGroups={memberGroups}
           allDayGroups={allDayGroups}
           onSelectGroup={onSelectGroup}
+          onCreateContinuousSegment={onCreateContinuousSegment}
           onAddPlaceToGroup={onAddPlaceToGroup}
           onRemovePlaceFromGroup={onRemovePlaceFromGroup}
           onCreateGroupFromSinglePlace={onCreateGroupFromSinglePlace}

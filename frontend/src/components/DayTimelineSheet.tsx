@@ -17,6 +17,7 @@ import {
   ExternalLink as ExternalLinkIcon,
   Eye,
   RotateCcw,
+  Route,
   Search,
   Sparkles,
   Sunset,
@@ -39,6 +40,9 @@ import { BranchPresetBar } from "./BranchPresetBar";
 import { DayStopCard } from "./DayStopCard";
 import { PlaceRatingPriceBadges } from "./PlaceLayerSelector";
 import {
+  cleanPlaceTitle,
+  FollowingStopOption,
+  getContinuousGroupPlaces,
   ROUTE_GROUP_COLORS,
   RouteGroupHeader,
   RouteMultiSelectBar,
@@ -86,6 +90,7 @@ export interface DayTimelineSheetProps {
   onRenamePlace?: (place: Place, newName: string) => Promise<void>;
   onDeletePlace?: (place: Place) => Promise<void>;
   onReorderPlaces?: (dayNumber: number, orderedIds: number[]) => Promise<void>;
+  onUnloopDay?: (dayNumber: number) => Promise<void>;
   onForceKeepPlace: (place: Place) => Promise<void>;
 
   onSkipPlace: (place: Place, reason: string) => Promise<void>;
@@ -149,6 +154,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   onRenamePlace,
   onDeletePlace,
   onReorderPlaces,
+  onUnloopDay,
   onForceKeepPlace,
   onSkipPlace,
   onPostponePlace,
@@ -197,11 +203,6 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   const activeGroupObj = useMemo(
     () => dayGroups.find((g) => g.id === selectedGroupId) || null,
     [dayGroups, selectedGroupId]
-  );
-
-  const activeGroupPlaceIds = useMemo(
-    () => new Set<number>(activeGroupObj ? activeGroupObj.place_ids : []),
-    [activeGroupObj]
   );
 
 
@@ -280,10 +281,54 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   );
   const skippedPlaces = dayPlaces.filter((p) => p.status === "skipped");
 
-  const selectedPlacesOrdered = useMemo(
-    () => visiblePlaces.filter((p) => selectedSet.has(p.id)),
-    [visiblePlaces, selectedSet]
-  );
+  // Если выбраны 2 или более точек (например #5 и #8), участок всегда включает непрерывную цепочку между ними
+  const selectedPlacesOrdered = useMemo(() => {
+    const matchingIndices: number[] = [];
+    visiblePlaces.forEach((p, idx) => {
+      if (selectedSet.has(p.id)) {
+        matchingIndices.push(idx);
+      }
+    });
+    if (matchingIndices.length < 2) {
+      return matchingIndices.map((i) => visiblePlaces[i]);
+    }
+    const firstIdx = Math.min(...matchingIndices);
+    const lastIdx = Math.max(...matchingIndices);
+    return visiblePlaces.slice(firstIdx, lastIdx + 1).filter((p, idx) => {
+      const absIdx = firstIdx + idx;
+      if (absIdx === firstIdx || absIdx === lastIdx) return true;
+      const isPostponed =
+        p.postponed_from_day === activeDay && p.day_number !== activeDay;
+      return (
+        !isPostponed &&
+        p.status !== "skipped" &&
+        (Boolean(p.is_active_in_route) || p.id === previewPlaceId)
+      );
+    });
+  }, [visiblePlaces, selectedSet, activeDay, previewPlaceId]);
+
+  // Непрерывные цепочки точек для каждой группы участка маршрута (от #Start до #End без пропусков)
+  const continuousPlacesByGroupId = useMemo(() => {
+    const map = new Map<number, Place[]>();
+    for (const grp of dayGroups) {
+      map.set(
+        grp.id,
+        getContinuousGroupPlaces(grp, visiblePlaces, previewPlaceId)
+      );
+    }
+    return map;
+  }, [dayGroups, visiblePlaces, previewPlaceId]);
+
+  const activeGroupPlaceIds = useMemo(() => {
+    if (!activeGroupObj) return new Set<number>();
+    const contPlaces =
+      continuousPlacesByGroupId.get(activeGroupObj.id) || [];
+    return new Set<number>(
+      contPlaces.length > 0
+        ? contPlaces.map((p) => p.id)
+        : activeGroupObj.place_ids
+    );
+  }, [activeGroupObj, continuousPlacesByGroupId]);
 
   // Сквозная порядковая нумерация (#1, #2, #3...) для активных точек маршрута дня
   const stopOrderMap = useMemo(() => {
@@ -302,6 +347,17 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
     }
     return map;
   }, [visiblePlaces, activeDay, previewPlaceId]);
+
+  const activeStopsOrdered = useMemo<FollowingStopOption[]>(() => {
+    const res: FollowingStopOption[] = [];
+    for (const p of visiblePlaces) {
+      const stopNum = stopOrderMap.get(p.id);
+      if (stopNum != null) {
+        res.push({ place: p, stopNumber: stopNum });
+      }
+    }
+    return res;
+  }, [visiblePlaces, stopOrderMap]);
 
   const isMultiSelectFrameActive =
     isMultiSelectMode || selectedPlacesOrdered.length >= 2;
@@ -413,6 +469,19 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {onUnloopDay && (
+            <button
+              type="button"
+              onClick={() => onUnloopDay(activeDay)}
+              aria-label="Распутать петли маршрута"
+              title="Автоматически распутать возвратные петли (2-opt), сохраняя старт и финиш дня"
+              className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+            >
+              <Route className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>Распутать петли</span>
+            </button>
+          )}
+
           {onUndo && (
             <button
               type="button"
@@ -581,20 +650,41 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             showBranchBar = true;
           }
 
+          const stopNum = stopOrderMap.get(place.id) ?? null;
+
           // Группы участков маршрута, начинающиеся на этой точке (включая стыковочные точки)
           const groupsStartingHere = dayGroups.filter((grp) => {
-            const orderedInVis = visiblePlaces.filter((vp) =>
-              grp.place_ids.includes(vp.id)
-            );
+            const orderedInVis = continuousPlacesByGroupId.get(grp.id) || [];
             return orderedInVis.length > 0 && orderedInVis[0].id === place.id;
           });
 
-          const memberGroups = dayGroups.filter((grp) =>
-            grp.place_ids.includes(place.id)
-          );
+          const memberGroups = dayGroups.filter((grp) => {
+            const orderedInVis = continuousPlacesByGroupId.get(grp.id) || [];
+            return orderedInVis.some((vp) => vp.id === place.id);
+          });
           const isCollapsedInsideGroup =
             memberGroups.length > 0 &&
             memberGroups.every((grp) => grp.is_collapsed);
+
+          // Следующие активные точки дня для создания непрерывного участка от текущей точки (#Start -> #End)
+          const followingActiveStops =
+            stopNum !== null
+              ? activeStopsOrdered.filter((item) => item.stopNumber > stopNum)
+              : [];
+
+          // Если точка уже является стартовой или промежуточной внутри существующего участка, не дублируем кнопку [В группу].
+          // Конечная точка участка (#End) остается полностью доступной как начальная точка следующего участка (#End -> #Next)!
+          const isStartOrIntermediateInExistingGroup = dayGroups.some((grp) => {
+            const gPlaces = continuousPlacesByGroupId.get(grp.id) || [];
+            const pos = gPlaces.findIndex((gp) => gp.id === place.id);
+            return pos !== -1 && pos < gPlaces.length - 1;
+          });
+          const canStartNewSegment = Boolean(
+            stopNum !== null &&
+              followingActiveStops.length > 0 &&
+              !isStartOrIntermediateInExistingGroup &&
+              onCreateRouteGroup
+          );
 
           // Собираем транзитные точки слоя waypoint перед целевой точкой для передачи в Google Maps
           const precedingWaypoints: NavCoord[] = [];
@@ -628,15 +718,14 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
           return (
             <React.Fragment key={place.id}>
               {groupsStartingHere.map((grp) => {
-                const grpPlaces = visiblePlaces.filter((vp) =>
-                  grp.place_ids.includes(vp.id)
-                );
+                const grpPlaces = continuousPlacesByGroupId.get(grp.id) || [];
                 return (
                   <RouteGroupHeader
                     key={`grp-hdr-${grp.id}`}
                     group={grp}
                     groupPlaces={grpPlaces}
                     routeStops={routeResult?.stops || []}
+                    stopOrderMap={stopOrderMap}
                     isSelected={selectedGroupId === grp.id}
                     onSelectGroup={(gid) =>
                       onSelectGroup?.(selectedGroupId === gid ? null : gid)
@@ -673,7 +762,9 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                 <DayStopCard
                   place={place}
                   activeDay={activeDay}
-                  stopOrderNumber={stopOrderMap.get(place.id) ?? null}
+                  stopOrderNumber={stopNum}
+                  followingActiveStops={followingActiveStops}
+                  canStartNewSegment={canStartNewSegment}
                   etaInfo={stopEtaMap.get(place.id)}
                   previewPlaceId={previewPlaceId}
                   isHighlighted={
@@ -706,6 +797,32 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                   onCardLongPress={onLongPressPlace}
                   onSelectGroup={(gid) =>
                     onSelectGroup?.(selectedGroupId === gid ? null : gid)
+                  }
+                  onCreateContinuousSegment={
+                    onCreateRouteGroup
+                      ? async (startPl, endPl) => {
+                          const sNum = stopOrderMap.get(startPl.id) ?? 1;
+                          const eNum = stopOrderMap.get(endPl.id) ?? sNum;
+                          const lo = Math.min(sNum, eNum);
+                          const hi = Math.max(sNum, eNum);
+                          const continuousIds = activeStopsOrdered
+                            .filter(
+                              (item) =>
+                                item.stopNumber >= lo && item.stopNumber <= hi
+                            )
+                            .map((item) => item.place.id);
+                          const segTitle = `Участок: #${lo} ${cleanPlaceTitle(
+                            startPl.name
+                          )} → #${hi} ${cleanPlaceTitle(endPl.name)}`;
+                          await onCreateRouteGroup(
+                            segTitle,
+                            ROUTE_GROUP_COLORS[
+                              dayGroups.length % ROUTE_GROUP_COLORS.length
+                            ],
+                            continuousIds
+                          );
+                        }
+                      : undefined
                   }
                   onAddPlaceToGroup={
                     onAddPlacesToGroup

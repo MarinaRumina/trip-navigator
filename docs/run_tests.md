@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 36 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 37 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 12 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -68,7 +68,7 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 17. [`test_summarize_gemini_skip_reason`](../backend/tests/test_gemini_agent.py#L244-L250) — проверяет извлечение точного HTTP-кода и причины отказа Google API (`ACCESS_TOKEN_TYPE_UNSUPPORTED`) для диагностического бейджа `model_used`.
 18. [`test_last_working_gemini_model_cache_and_thinking_budget_zero`](../backend/tests/test_gemini_agent.py#L254-L280) — проверяет кэширование рабочей модели Gemini в `_LAST_WORKING_GEMINI_MODEL` и установку `thinking_budget=0` / `max_output_tokens=1200`.
 
-### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (9 тестов)
+### 2.4. [`backend/tests/test_routing.py`](../backend/tests/test_routing.py) (10 тестов)
 16. [`test_time_parsing_helpers`](../backend/tests/test_routing.py#L27-L31) — проверяет перевод времени `HH:MM` в минуты от полуночи и обратно.
 17. [`test_calculate_sunset_winter_time_switch`](../backend/tests/test_routing.py#L34-L40) — проверяет астрономический расчет заката через `astral` до и после перехода Европы на зимнее время (24.10.2026 vs 25.10.2026).
 18. [`test_always_adds_planned_duration_and_day_start_origin`](../backend/tests/test_routing.py#L44-L102) — проверяет, что каждая активная точка с `planned_duration_min > 0` прибавляет свое время к `ETA` (`ETD = ETA + planned_duration_min`), далекий GPS ($> 150$ км) игнорируется, а `Day 2` стартует от финальной точки `Day 1`.
@@ -78,6 +78,7 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 22. [`test_walking_elevation_and_day8_airport_deadline`](../backend/tests/test_routing.py#L306-L378) — проверяет расчет пешего подъема в гору ($3.5\text{ км/ч}$ + штраф $+2.5\text{ мин}$ за $+10\text{ м}$ набора высоты, предупреждение `Подъем +40 м`) и критический дедлайн возврата машины в аэропорт Братиславы в День 8 (`14:30`, предупреждение при `ETA > 14:15`).
 23. [`test_deterministic_routing_includes_close_stops_and_3km_walk_rule`](../backend/tests/test_routing.py#L381-L455) — проверяет детерминированный роутер: честное включение всех активных точек (включая близкие парковки `< 500 м` вроде `1.4б. Парковка возле кладбища`), отсутствие выдуманных промежуточных обходных координат и виртуальных 44-минутных пеших возвратов, а также правило `walking` (пешком ТОЛЬКО если `transport_mode == "walking"` И расстояние $\le 3$ км, иначе `driving`).
 24. [`test_driving_from_walking_stop_starts_from_parking_and_uses_db_elevation`](../backend/tests/test_routing.py#L494-L569) — проверяет, что выезд на авто после пешей точки (`1.4. Замок Бецков`) строится от координат парковки (`1.4а`), а набор высоты берется мгновенно из поля `Place.elevation_m` в БД.
+25. [`test_unloop_day_route_2opt_fixes_trnava_loop_and_protects_linked_pairs`](../backend/tests/test_routing.py#L572-L699) — проверяет 2-opt распутывание возвратных петель `unloop_day_route_2opt` (сценарий Дня 1 с Трнавой между парковкой Бецкова `1.4а` и Замком Бецков `1.4`), защиту связанных пар от разрыва и строгую вставку `insert_place_after_anchor`.
 
 ### 2.5. [`backend/tests/test_geo_tracker.py`](../backend/tests/test_geo_tracker.py) (4 теста)
 21. [`test_multi_device_consensus_and_manual_override`](../backend/tests/test_geo_tracker.py#L22-L46) — проверяет выбор телефона с наилучшей точностью `accuracy_meters` среди участников и приоритет ручной поправки (`is_manual_override=True`).

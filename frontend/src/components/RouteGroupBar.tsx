@@ -1,7 +1,8 @@
 /**
- * Модуль UI-компонентов для группировки точек в «Участки маршрута» (`RouteSegmentGroup`)
- * и компактной панели мульти-выбора (`RouteMultiSelectBar`, `RouteGroupHeader`, `PlaceGroupBadges`).
- * Поддерживает общие граничные (стыковочные) точки между смежными группами (`[A -> B -> C]` и `[C -> D -> E]`).
+ * Модуль UI-компонентов для группировки точек в непрерывные «Участки маршрута» (`RouteSegmentGroup`)
+ * от начальной точки `#Start` до конечной точки `#End` (`RouteMultiSelectBar`, `RouteGroupHeader`, `PlaceGroupBadges`).
+ * Поддерживает создание непрерывного участка в 2 клика (`#A → #B`) со всеми промежуточными точками
+ * и общие стыковочные точки между соседними участками (`[#5 -> #10]` и `[#10 -> #12]`).
  */
 import React, { useState } from "react";
 import {
@@ -10,7 +11,6 @@ import {
   ChevronUp,
   FolderPlus,
   Layers,
-  Trash2,
   X,
 } from "lucide-react";
 import { Place, RouteSegmentGroup, RouteStopETA } from "../types";
@@ -26,6 +26,64 @@ export const ROUTE_GROUP_COLORS = [
   "#ec4899",
   "#06b6d4",
 ];
+
+/**
+ * Очищает название точки от технических префиксов (`1.2.`, `[ПАРК]`, `Трасса:`)
+ * и скобочных дублей на словацком для компактного отображения в шапке участка и попапе выбора.
+ *
+ * @param rawName Исходное имя точки.
+ * @returns Короткое читаемое имя точки.
+ */
+export function cleanPlaceTitle(rawName: string): string {
+  let s = rawName.trim();
+  // Убираем начальный номер вида "1.4а. " или "1.4 "
+  s = s.replace(/^\d+\.\d+[a-zA-Zа-яА-ЯёЁ]?(?:\.\s*|\s+)/, "");
+  // Убираем квадратные скобки категории вида "[ПАРК / ДВОР] "
+  s = s.replace(/^\[[^\]]+\]\s*/, "");
+  // Убираем хвост в скобках в конце строки, если перед ним остается осмысленный текст
+  const withoutParens = s.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  if (withoutParens.length >= 3) {
+    s = withoutParens;
+  }
+  return s.trim() || rawName.trim();
+}
+
+/**
+ * Возвращает непрерывную цепочку активных точек участка от первой до последней точки группы
+ * в порядке следования маршрута дня (без пропусков промежуточных точек).
+ *
+ * @param group Объект группы участка маршрута.
+ * @param orderedDayPlaces Упорядоченный список точек дня.
+ * @param previewPlaceId Опциональный ID точки в режиме What-If.
+ * @returns Непрерывный массив объектов `Place` от `#Start` до `#End`.
+ */
+export function getContinuousGroupPlaces(
+  group: RouteSegmentGroup,
+  orderedDayPlaces: Place[],
+  previewPlaceId: number | null = null
+): Place[] {
+  const idSet = new Set(group.place_ids);
+  const matchingIndices: number[] = [];
+  orderedDayPlaces.forEach((p, idx) => {
+    if (idSet.has(p.id)) {
+      matchingIndices.push(idx);
+    }
+  });
+  if (matchingIndices.length === 0) return [];
+  if (matchingIndices.length === 1) {
+    return [orderedDayPlaces[matchingIndices[0]]];
+  }
+  const firstIdx = Math.min(...matchingIndices);
+  const lastIdx = Math.max(...matchingIndices);
+  return orderedDayPlaces.slice(firstIdx, lastIdx + 1).filter((p, idx) => {
+    const absIdx = firstIdx + idx;
+    if (absIdx === firstIdx || absIdx === lastIdx) return true;
+    return (
+      p.status !== "skipped" &&
+      (Boolean(p.is_active_in_route) || p.id === previewPlaceId)
+    );
+  });
+}
 
 export interface RouteMultiSelectBarProps {
   selectedPlaces: Place[];
@@ -189,6 +247,7 @@ export interface RouteGroupHeaderProps {
   group: RouteSegmentGroup;
   groupPlaces: Place[];
   routeStops: RouteStopETA[];
+  stopOrderMap?: Map<number, number>;
   isSelected: boolean;
   onSelectGroup: (groupId: number) => void;
   onToggleCollapse: (group: RouteSegmentGroup) => Promise<void>;
@@ -197,17 +256,19 @@ export interface RouteGroupHeaderProps {
 }
 
 /**
- * Шапка созданной группы участков маршрута (`RouteSegmentGroup`) в списке дня.
- * При клике ярко подсвечивает весь маршрут группы на карте, выводит суммарное время
- * и километраж (`3 т. • 1 ч 12 м • 64 км`) и позволяет отправить весь участок в навигатор.
+ * Шапка созданного непрерывного участка маршрута (`RouteSegmentGroup`) в списке дня.
+ * Над начальной точкой участка рисует четкую плашку:
+ * `Участок: #5 Будмерице → #10 Замок Бецков (N т. • X мин • Y км)`
+ * с кнопками `[В навигатор ▾]` (передает всю цепочку точек от `#Start` до `#End`) и `[✕]` (удалить участок).
  *
  * @param props Свойства `RouteGroupHeaderProps`.
- * @returns JSX-элемент заголовка группы.
+ * @returns JSX-элемент заголовка участка.
  */
 export const RouteGroupHeader: React.FC<RouteGroupHeaderProps> = ({
   group,
   groupPlaces,
   routeStops,
+  stopOrderMap,
   isSelected,
   onSelectGroup,
   onToggleCollapse,
@@ -217,10 +278,31 @@ export const RouteGroupHeader: React.FC<RouteGroupHeaderProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const stats = computeRouteSegmentStats(groupPlaces, routeStops);
 
+  const startPlace = groupPlaces[0];
+  const endPlace = groupPlaces[groupPlaces.length - 1];
+  const startNum = startPlace ? stopOrderMap?.get(startPlace.id) ?? 1 : 1;
+  const endNum = endPlace
+    ? stopOrderMap?.get(endPlace.id) ?? groupPlaces.length
+    : groupPlaces.length;
+
+  const rangeHeadline =
+    startPlace && endPlace
+      ? startPlace.id !== endPlace.id
+        ? `Участок: #${startNum} ${cleanPlaceTitle(
+            startPlace.name
+          )} → #${endNum} ${cleanPlaceTitle(endPlace.name)}`
+        : `Участок: #${startNum} ${cleanPlaceTitle(startPlace.name)}`
+      : group.title;
+
+  const hasCustomTitle =
+    Boolean(group.title) &&
+    !group.title.startsWith("Участок") &&
+    group.title !== rangeHeadline;
+
   return (
     <div
       role="region"
-      aria-label={`Группа маршрута ${group.title}`}
+      aria-label={`Группа маршрута ${rangeHeadline}`}
       onClick={() => onSelectGroup(group.id)}
       onDragOver={(e) => {
         e.preventDefault();
@@ -238,12 +320,19 @@ export const RouteGroupHeader: React.FC<RouteGroupHeaderProps> = ({
           : "bg-surface border-border hover:bg-muted"
       }`}
     >
-      <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
         <span
           style={{ backgroundColor: group.color }}
           className="w-3 h-3 rounded-full shrink-0"
         />
-        <span className="font-bold text-foreground truncate">{group.title}</span>
+        <span className="font-bold text-foreground truncate" title={rangeHeadline}>
+          {rangeHeadline}
+        </span>
+        {hasCustomTitle && (
+          <span className="text-muted-foreground font-semibold truncate">
+            {group.title}
+          </span>
+        )}
         <span className="text-muted-foreground font-medium shrink-0">
           ({stats.formattedSummary})
         </span>
@@ -275,48 +364,73 @@ export const RouteGroupHeader: React.FC<RouteGroupHeaderProps> = ({
 
         <button
           type="button"
-          aria-label={`Разгруппировать ${group.title}`}
-          title="Разгруппировать участок (точки останутся в списке)"
+          aria-label={`Удалить участок ${group.title}`}
+          title="Удалить участок (точки останутся в списке)"
           onClick={() => onDeleteGroup(group)}
           className="p-1 rounded bg-card hover:bg-muted text-muted-foreground hover:text-red-500 border border-border"
         >
-          <Trash2 className="w-3.5 h-3.5" />
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>
   );
 };
 
+export interface FollowingStopOption {
+  place: Place;
+  stopNumber: number;
+}
+
 export interface PlaceGroupBadgesProps {
   place: Place;
+  stopOrderNumber?: number | null;
+  followingActiveStops?: FollowingStopOption[];
+  canStartNewSegment?: boolean;
   memberGroups: RouteSegmentGroup[];
   allDayGroups: RouteSegmentGroup[];
   onSelectGroup?: (groupId: number) => void;
+  onCreateContinuousSegment?: (
+    startPlace: Place,
+    endPlace: Place
+  ) => Promise<void>;
   onAddPlaceToGroup?: (groupId: number, placeId: number) => Promise<void>;
   onRemovePlaceFromGroup?: (groupId: number, placeId: number) => Promise<void>;
   onCreateGroupFromSinglePlace?: (place: Place) => Promise<void>;
 }
 
 /**
- * Отображает цветные бейджи всех групп, в которые входит точка (включая смежные группы
- * на общих граничных точках), и компактное меню `[В группу]` внутри карточки `DayStopCard`.
+ * Отображает цветные бейджи участков, в которые входит точка, и кнопку `[В группу]`
+ * для создания непрерывного участка `#Start → #End` в 2 клика.
+ * Конечная точка существующего участка остается полностью доступной как начальная точка
+ * для следующего участка (`#10 → #12`), тогда как внутри уже сгруппированного участка
+ * лишние кнопки `[В группу]` не дублируются.
  *
  * @param props Свойства `PlaceGroupBadgesProps`.
- * @returns JSX-элемент бейджей членства в группах.
+ * @returns JSX-элемент бейджей участка и попапа выбора конечной точки.
  */
 export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
   place,
+  stopOrderNumber = null,
+  followingActiveStops = [],
+  canStartNewSegment,
   memberGroups,
-  allDayGroups,
   onSelectGroup,
-  onAddPlaceToGroup,
-  onRemovePlaceFromGroup,
-  onCreateGroupFromSinglePlace,
+  onCreateContinuousSegment,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const availableGroups = allDayGroups.filter(
-    (g) => !g.place_ids.includes(place.id)
-  );
+
+  const allowStartSegment =
+    canStartNewSegment !== undefined
+      ? canStartNewSegment
+      : Boolean(
+          stopOrderNumber != null &&
+            followingActiveStops.length > 0 &&
+            onCreateContinuousSegment
+        );
+
+  if (memberGroups.length === 0 && !allowStartSegment) {
+    return null;
+  }
 
   return (
     <div
@@ -327,35 +441,23 @@ export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
         <span
           key={grp.id}
           onClick={() => onSelectGroup?.(grp.id)}
-          title={`Точка входит в группу «${grp.title}» (нажмите для подсветки всего участка)`}
+          title={`Точка входит в участок «${grp.title}» (нажмите для подсветки всего участка)`}
           className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded-full px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer"
         >
           <span
             style={{ backgroundColor: grp.color }}
             className="w-2 h-2 rounded-full shrink-0"
           />
-          <span className="truncate max-w-[110px]">{grp.title}</span>
-          {onRemovePlaceFromGroup && (
-            <button
-              type="button"
-              aria-label={`Убрать ${place.name} из группы ${grp.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onRemovePlaceFromGroup(grp.id, place.id);
-              }}
-              className="text-muted-foreground hover:text-red-500 ms-0.5"
-            >
-              <X className="w-2.5 h-2.5" />
-            </button>
-          )}
+          <span className="truncate max-w-[140px]">{grp.title}</span>
         </span>
       ))}
 
-      {(onAddPlaceToGroup || onCreateGroupFromSinglePlace) && (
+      {allowStartSegment && onCreateContinuousSegment && (
         <div className="relative inline-block">
           <button
             type="button"
             aria-label={`Добавить ${place.name} в группу`}
+            title={`Создать непрерывный участок маршрута от #${stopOrderNumber}`}
             onClick={() => setMenuOpen((v) => !v)}
             className="inline-flex items-center gap-0.5 bg-surface hover:bg-muted text-muted-foreground hover:text-primary border border-border rounded px-1.5 py-0.5 text-[10px] font-semibold"
           >
@@ -366,41 +468,42 @@ export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
           {menuOpen && (
             <div
               role="menu"
-              aria-label="Меню добавления в группу"
-              className="absolute top-full mt-1 start-0 z-30 w-44 bg-card border border-border rounded-xl shadow-lg p-1.5 flex flex-col gap-1 text-[11px]"
+              aria-label={`Выберите конечную точку участка (от #${stopOrderNumber})`}
+              className="absolute top-full mt-1 start-0 z-30 w-64 max-h-60 overflow-y-auto bg-card border border-border rounded-xl shadow-lg p-2 flex flex-col gap-1 text-[11px]"
             >
-              {availableGroups.map((grp) => (
+              <div className="flex items-center justify-between gap-1 pb-1 border-b border-border text-muted-foreground font-semibold">
+                <span>
+                  Выберите конечную точку участка (от #{stopOrderNumber}):
+                </span>
                 <button
-                  key={grp.id}
+                  type="button"
+                  aria-label="Закрыть выбор участка"
+                  onClick={() => setMenuOpen(false)}
+                  className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+              {followingActiveStops.map((item) => (
+                <button
+                  key={item.place.id}
                   type="button"
                   role="menuitem"
+                  title={`Создать непрерывный участок #${stopOrderNumber} → #${item.stopNumber} ${item.place.name}`}
                   onClick={async () => {
-                    await onAddPlaceToGroup?.(grp.id, place.id);
                     setMenuOpen(false);
+                    await onCreateContinuousSegment(place, item.place);
                   }}
                   className="flex items-center gap-1.5 w-full px-2 py-1 rounded hover:bg-muted text-foreground font-medium text-start"
                 >
-                  <span
-                    style={{ backgroundColor: grp.color }}
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                  />
-                  <span className="truncate">{grp.title}</span>
+                  <span className="inline-flex items-center justify-center rounded bg-surface text-primary border border-border px-1 py-0.2 text-[10px] font-extrabold shrink-0">
+                    #{item.stopNumber}
+                  </span>
+                  <span className="truncate">
+                    {cleanPlaceTitle(item.place.name)}
+                  </span>
                 </button>
               ))}
-              {onCreateGroupFromSinglePlace && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={async () => {
-                    await onCreateGroupFromSinglePlace(place);
-                    setMenuOpen(false);
-                  }}
-                  className="flex items-center gap-1.5 w-full px-2 py-1 rounded hover:bg-muted text-primary font-semibold text-start"
-                >
-                  <FolderPlus className="w-3 h-3 shrink-0" />
-                  <span>+ Новая группа</span>
-                </button>
-              )}
             </div>
           )}
         </div>

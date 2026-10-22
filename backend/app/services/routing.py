@@ -28,10 +28,12 @@ from app.services.geo_insert import (
     build_leg_cache_key,
     find_optimal_insertion_for_day,
     get_cached_leg,
+    insert_place_after_anchor,
     normalize_day_sort_orders,
     save_cached_leg,
     shift_day_sort_orders_for_insertion,
     suggest_insertions_across_days,
+    unloop_day_route_2opt,
 )
 from app.services.kml_importer import haversine_meters
 
@@ -43,6 +45,7 @@ __all__ = [
     "find_optimal_insertion_for_day",
     "get_cached_leg",
     "get_trip_day_date",
+    "insert_place_after_anchor",
     "is_regional_scenic_waypoint",
     "minutes_to_hhmm",
     "normalize_day_sort_orders",
@@ -52,6 +55,7 @@ __all__ = [
     "save_cached_leg",
     "shift_day_sort_orders_for_insertion",
     "suggest_insertions_across_days",
+    "unloop_day_route_2opt",
 ]
 
 SLOVAKIA_TZ = ZoneInfo("Europe/Bratislava")

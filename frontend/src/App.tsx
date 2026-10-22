@@ -28,6 +28,7 @@ import {
   reorderDayPlaces,
   reverseGeocodePoint,
   saveParkingLocation,
+  unloopDayPlaces,
   updatePlace,
   updateRouteGroup,
 } from "./api";
@@ -393,7 +394,8 @@ export const App: React.FC = () => {
     navigateImmediately: boolean,
     targetDay?: number,
     targetSortOrder?: number,
-    layerCategory: LayerCategory = "attraction"
+    layerCategory: LayerCategory = "attraction",
+    insertAfterPlaceId?: number
   ) => {
     const dayToUse = targetDay ?? activeDay ?? 1;
     const created = await createPlace(activeTripSlug, {
@@ -401,7 +403,8 @@ export const App: React.FC = () => {
       lat,
       lng,
       day_number: dayToUse,
-      sort_order: targetSortOrder,
+      sort_order: insertAfterPlaceId !== undefined ? undefined : targetSortOrder,
+      insert_after_place_id: insertAfterPlaceId,
       layer_category: layerCategory,
       is_active_in_route: true,
       is_unplanned: true,
@@ -563,6 +566,55 @@ export const App: React.FC = () => {
     pushActionToast(`Порядок точек в Дне ${dayNumber} обновлен`, { onUndo });
   };
 
+  /**
+   * Запускает алгоритмическое 2-opt распутывание возвратных петель маршрута дня
+   * с сохранением старта, финиша и неразрывных пар «Парковка + Объект».
+   */
+  const handleUnloopDay = async (dayNumber: number) => {
+    const prevOrderedIds = places
+      .filter((p) => p.day_number === dayNumber)
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+      .map((p) => p.id);
+
+    const updatedDayList = await unloopDayPlaces(
+      activeTripSlug,
+      dayNumber,
+      activeUser
+    );
+    const updMap = new Map(updatedDayList.map((u) => [u.id, u]));
+    setPlaces((prev) => prev.map((p) => updMap.get(p.id) || p));
+
+    const newOrderedIds = [...updatedDayList]
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+      .map((u) => u.id);
+    const hasChanged =
+      newOrderedIds.length === prevOrderedIds.length &&
+      newOrderedIds.some((id, idx) => id !== prevOrderedIds[idx]);
+
+    if (hasChanged) {
+      const onUndo = pushUndoEntry(
+        `распутывание петель в Дне ${dayNumber}`,
+        async () => {
+          const revertedList = await reorderDayPlaces(
+            activeTripSlug,
+            dayNumber,
+            prevOrderedIds,
+            activeUser
+          );
+          const revMap = new Map(revertedList.map((u) => [u.id, u]));
+          setPlaces((prev) => prev.map((p) => revMap.get(p.id) || p));
+        }
+      );
+      pushActionToast(`Возвратные петли в Дне ${dayNumber} распутаны`, {
+        onUndo,
+      });
+    } else {
+      pushActionToast(
+        `Маршрут Дня ${dayNumber} проверен — возвратных петель не обнаружено`
+      );
+    }
+  };
+
   const handleTogglePlaceActive = async (
     place: Place,
     _requestedActive?: boolean
@@ -607,9 +659,14 @@ export const App: React.FC = () => {
         is_active_in_route: true,
         updated_by: activeUser,
       });
-      setPlaces((prev) =>
-        prev.map((p) => (p.id === updated.id ? updated : p))
-      );
+      try {
+        const freshPlaces = await fetchPlaces(activeTripSlug);
+        setPlaces(freshPlaces);
+      } catch {
+        setPlaces((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p))
+        );
+      }
       setFocusedPlaceId(updated.id);
       setSelectedLegStopId(null);
       const onUndo = pushUndoEntry(
@@ -887,17 +944,40 @@ export const App: React.FC = () => {
     placeIds: number[]
   ) => {
     const dayToUse = activeDay || 1;
+    // Непрерывный участок всегда включает все активные точки между начальной и конечной точкой
+    const dayActiveOrdered = places
+      .filter(
+        (p) =>
+          p.day_number === dayToUse &&
+          p.status !== "skipped" &&
+          Boolean(p.is_active_in_route)
+      )
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const idSet = new Set(placeIds);
+    const matchedIndices: number[] = [];
+    dayActiveOrdered.forEach((p, idx) => {
+      if (idSet.has(p.id)) matchedIndices.push(idx);
+    });
+    const continuousPlaceIds =
+      matchedIndices.length >= 2
+        ? dayActiveOrdered
+            .slice(Math.min(...matchedIndices), Math.max(...matchedIndices) + 1)
+            .map((p) => p.id)
+        : placeIds;
+
     const created = await createRouteGroup(activeTripSlug, {
       day_number: dayToUse,
       title,
       color,
-      place_ids: placeIds,
+      place_ids: continuousPlaceIds,
     });
     setRouteGroups((prev) => [...prev, created]);
     setSelectedPlaceIds([]);
     setIsMultiSelectMode(false);
     setSelectedGroupId(created.id);
-    pushActionToast(`Создана группа «${created.title}» (${placeIds.length} т.)`);
+    pushActionToast(
+      `Создан участок «${created.title}» (${created.place_ids.length} т.)`
+    );
   };
 
   const handleAddPlacesToGroup = async (
@@ -1015,7 +1095,8 @@ export const App: React.FC = () => {
       lat,
       lng,
       day_number: dayToUse,
-      sort_order: targetSortOrder,
+      sort_order: prevPlaceId !== null ? undefined : targetSortOrder,
+      insert_after_place_id: prevPlaceId ?? undefined,
       layer_category: "waypoint",
       transport_mode: "pass_through",
       planned_duration_min: 0,
@@ -1238,6 +1319,7 @@ export const App: React.FC = () => {
             onRenamePlace={handleRenamePlace}
             onDeletePlace={handleDeletePlace}
             onReorderPlaces={handleReorderPlaces}
+            onUnloopDay={handleUnloopDay}
             onOpenPlaceModal={setSelectedPlace}
             focusedPlaceId={focusedPlaceId}
             selectedLegStopId={selectedLegStopId}

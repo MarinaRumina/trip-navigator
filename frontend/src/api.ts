@@ -109,13 +109,14 @@ export async function fetchPlaces(tripSlug: string): Promise<Place[]> {
   return requestJson<Place[]>(`/api/trips/${tripSlug}/places`);
 }
 
-/** Создает новую точку (включая Unplanned точку с карты). */
+/** Создает новую точку (включая Unplanned точку с карты или точку трассы строго после `insert_after_place_id`). */
 export async function createPlace(
   tripSlug: string,
   payload: Partial<Place> & {
     name: string;
     lat: number;
     lng: number;
+    insert_after_place_id?: number | null;
     generate_ai_guide?: boolean;
   }
 ): Promise<Place> {
@@ -427,6 +428,21 @@ export async function reorderDayPlaces(
     method: "PUT",
     body: JSON.stringify({ place_ids: placeIds, updated_by: updatedBy }),
   });
+}
+
+/** Автоматически распутывает возвратные петли и развороты на 180° в маршруте дня (2-opt / Or-opt). */
+export async function unloopDayPlaces(
+  tripSlug: string,
+  dayNumber: number,
+  updatedBy: string = "Марина"
+): Promise<Place[]> {
+  const params = new URLSearchParams({ updated_by: updatedBy });
+  return requestJson<Place[]>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/unloop?${params}`,
+    {
+      method: "POST",
+    }
+  );
 }
 
 /** Запрашивает топ-3 лучших места для гео-вставки новой точки по всем дням маршрута. */

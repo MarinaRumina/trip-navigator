@@ -50,6 +50,8 @@ export interface PreviewPinState {
   rating?: number | null;
   reviewsCount?: number | null;
   priceLevel?: string | null;
+  insertAfterPlaceId?: number | null;
+  nextPlaceId?: number | null;
 }
 
 export interface MapPreviewOverlayProps {

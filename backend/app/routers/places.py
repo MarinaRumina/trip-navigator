@@ -46,8 +46,10 @@ from app.services.gemini_agent import (
 )
 from app.services.geo_insert import (
     find_optimal_insertion_for_day,
+    insert_place_after_anchor,
     normalize_day_sort_orders,
     shift_day_sort_orders_for_insertion,
+    unloop_day_route_2opt,
 )
 from app.services.geo_tracker import reverse_geocode_nominatim
 from app.services.kml_importer import slugify
@@ -301,7 +303,25 @@ async def create_place(
         counter += 1
 
     target_day = payload.day_number if payload.day_number is not None else 0
-    if payload.sort_order is None:
+    anchored_insertion = False
+    if payload.insert_after_place_id is not None and target_day > 0:
+        anchored_order = insert_place_after_anchor(
+            db,
+            target_day,
+            payload.insert_after_place_id,
+            payload.lat,
+            payload.lng,
+        )
+        if anchored_order is not None:
+            sort_order = anchored_order
+            anchored_insertion = True
+        else:
+            optimal = find_optimal_insertion_for_day(
+                db, target_day, payload.lat, payload.lng
+            )
+            sort_order = optimal.sort_order
+            shift_day_sort_orders_for_insertion(db, target_day, sort_order)
+    elif payload.sort_order is None:
         if target_day > 0:
             optimal = find_optimal_insertion_for_day(
                 db, target_day, payload.lat, payload.lng
@@ -388,6 +408,9 @@ async def create_place(
     db.flush()
     if target_day > 0:
         normalize_day_sort_orders(db, target_day)
+        if not anchored_insertion and payload.sort_order is None:
+            unloop_day_route_2opt(db, target_day)
+        sync_route_groups_for_day(db, day_number=target_day)
     db.commit()
     db.refresh(place)
 
@@ -493,6 +516,13 @@ def update_place(
 
     place.updated_by = user_name
     place.updated_at = utc_now()
+    db.flush()
+
+    if place.day_number and place.day_number > 0:
+        if update_data.get("is_active_in_route") is True or "postponed_to_day" in update_data:
+            unloop_day_route_2opt(db, int(place.day_number))
+        sync_route_groups_for_day(db, day_number=int(place.day_number))
+
     db.commit()
     db.refresh(place)
 

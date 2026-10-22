@@ -28,6 +28,7 @@ from app.services.routing import (
     calculate_day_route,
     get_trip_day_date,
     suggest_insertions_across_days,
+    unloop_day_route_2opt,
 )
 
 
@@ -211,6 +212,47 @@ def reorder_day_places_endpoint(
         f"Изменен порядок точек маршрута (День {day_number})",
     )
 
+    ordered = (
+        db.query(Place)
+        .filter(Place.day_number == day_number)
+        .order_by(Place.sort_order.asc(), Place.id.asc())
+        .all()
+    )
+    return [serialize_place(p) for p in ordered]
+
+
+@router.post("/days/{day_number}/unloop", response_model=list[PlaceResponse])
+def unloop_day_places_endpoint(
+    trip_slug: str,
+    day_number: int,
+    updated_by: str = "Марина",
+    db: Session = Depends(get_db),
+) -> list[PlaceResponse]:
+    """Распутывает возвратные петли и развороты на 180° в маршруте дня (2-opt / Or-opt).
+
+    Сохраняет на месте старт и финиш дня, удерживает неразрывными связки «парковка + объект»
+    и возвращает обновленный список всех точек дня.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        day_number (int): Номер дня маршрута.
+        updated_by (str): Имя участника, вызвавшего распутывание.
+        db (Session): Сессия БД поездки.
+
+    Returns:
+        list[PlaceResponse]: Отсортированный список точек дня после распутывания петель.
+    """
+    _ = trip_slug
+    changed = unloop_day_route_2opt(db, day_number)
+    sync_route_groups_for_day(db, day_number=day_number)
+    db.commit()
+    if changed:
+        log_audit(
+            db,
+            updated_by,
+            "place_unloop",
+            f"Автоматически распутаны петли маршрута (День {day_number})",
+        )
     ordered = (
         db.query(Place)
         .filter(Place.day_number == day_number)

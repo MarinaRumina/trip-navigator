@@ -77,6 +77,10 @@ class PlaceCreateRequest(BaseModel):
     lng: float
     day_number: Optional[int] = 0
     sort_order: Optional[int] = None
+    insert_after_place_id: Optional[int] = Field(
+        None,
+        description="ID начальной точки сегмента A -> B для строгой вставки сразу после A",
+    )
     layer_category: str = "attraction"
     is_optional: bool = False
     branch_group: Optional[str] = None

@@ -568,6 +568,136 @@ async def test_driving_from_walking_stop_starts_from_parking_and_uses_db_elevati
         assert len(res.geometry_coords) >= 5
 
 
+def test_unloop_day_route_2opt_fixes_trnava_loop_and_protects_linked_pairs():
+    """Проверяет 2-opt распутывание возвратных петель (сценарий Дня 1: Трнава между 1.4а Парковка Бецкова и 1.4 Замок Бецков) и строгую вставку после якоря."""
+    from app.services.routing import (
+        find_optimal_insertion_for_day,
+        insert_place_after_anchor,
+        unloop_day_route_2opt,
+    )
+
+    with create_session_for_trip("slovakia-2026") as db:
+        budmerice = Place(
+            slug="d1_budmerice",
+            name="1.2. Усадьба Будмерице",
+            lat=48.3586,
+            lng=17.4063,
+            day_number=1,
+            sort_order=1,
+            layer_category="attraction",
+            is_active_in_route=True,
+        )
+        bucany = Place(
+            slug="d1_bucany",
+            name="Трасса: Дорога / Трасса № 61 (в районе Bučany)",
+            lat=48.4148,
+            lng=17.7176,
+            day_number=1,
+            sort_order=2,
+            layer_category="waypoint",
+            is_active_in_route=True,
+        )
+        hlohovec = Place(
+            slug="d1_hlohovec",
+            name="Трасса: Дорога / Трасса № 507 (в районе Hlohovec)",
+            lat=48.4638,
+            lng=17.8130,
+            day_number=1,
+            sort_order=3,
+            layer_category="waypoint",
+            is_active_in_route=True,
+        )
+        beckov_park = Place(
+            slug="d1_beckov_park",
+            name="1.4а Парковка под замком Бецков",
+            lat=48.7912,
+            lng=17.8962,
+            day_number=1,
+            sort_order=4,
+            layer_category="parking",
+            is_active_in_route=True,
+        )
+        trnava_loop = Place(
+            slug="d1_trnava_loop",
+            name="Трасса: Дорога / Трасса № 61 (в районе Трнава)",
+            lat=48.3666,
+            lng=17.5944,
+            day_number=1,
+            sort_order=5,
+            layer_category="waypoint",
+            is_active_in_route=True,
+        )
+        beckov_castle = Place(
+            slug="d1_beckov_castle",
+            name="1.4 Замок Бецков",
+            lat=48.7908,
+            lng=17.8981,
+            day_number=1,
+            sort_order=6,
+            layer_category="attraction",
+            transport_mode="walking",
+            is_active_in_route=True,
+        )
+        trencin_end = Place(
+            slug="d1_trencin_end",
+            name="1.5. Тренчинский замок",
+            lat=48.8945,
+            lng=18.0450,
+            day_number=1,
+            sort_order=7,
+            layer_category="attraction",
+            is_active_in_route=True,
+        )
+        db.add_all(
+            [
+                budmerice,
+                bucany,
+                hlohovec,
+                beckov_park,
+                trnava_loop,
+                beckov_castle,
+                trencin_end,
+            ]
+        )
+        db.commit()
+
+        # Эвристическая гео-вставка далекой точки никогда не должна разрывать связанную пару 1.4а и 1.4
+        opt_sort = find_optimal_insertion_for_day(
+            db, 1, 48.8400, 17.9500
+        ).sort_order
+        assert opt_sort != beckov_castle.sort_order
+
+        # Распутываем петлю: Трнава должна встать между Будмерице и Bučany, а 1.4а и 1.4 объединиться рядом!
+        was_reordered = unloop_day_route_2opt(db, 1)
+        assert was_reordered is True
+        db.commit()
+        unlooped = (
+            db.query(Place)
+            .filter(Place.day_number == 1)
+            .order_by(Place.sort_order.asc())
+            .all()
+        )
+        ordered_slugs = [p.slug for p in unlooped]
+        assert ordered_slugs == [
+            "d1_budmerice",
+            "d1_trnava_loop",
+            "d1_bucany",
+            "d1_hlohovec",
+            "d1_beckov_park",
+            "d1_beckov_castle",
+            "d1_trencin_end",
+        ]
+
+        # Проверяем строгую вставку сразу после якоря A (insert_place_after_anchor)
+        sort_after_bucany = insert_place_after_anchor(
+            db, 1, bucany.id, 48.4300, 17.7500
+        )
+        assert sort_after_bucany == bucany.sort_order + 1
+        db.refresh(hlohovec)
+        assert hlohovec.sort_order == bucany.sort_order + 2
+
+
+
 
 
 

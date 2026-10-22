@@ -151,10 +151,6 @@ export const MapView: React.FC<MapViewProps> = ({
   const [fixingGpsMode, setFixingGpsMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewPin, setPreviewPin] = useState<PreviewPinState | null>(null);
-  const lastSelectedLegRef = useRef<{
-    prevPlaceId: number | null;
-    nextPlaceId: number | null;
-  } | null>(null);
   const markerLongPressTimerRef = useRef<number | null>(null);
   const markerLongPressFiredRef = useRef(false);
 
@@ -201,6 +197,14 @@ export const MapView: React.FC<MapViewProps> = ({
       return;
     }
 
+    // Сохраняем контекст выбранного сегмента A -> B ТОЛЬКО если он был выделен в момент клика
+    const activeLegPrevId =
+      selectedLegStopId !== null
+        ? routeStops.find((s) => s.place_id === selectedLegStopId)?.prev_place_id ??
+          null
+        : null;
+    const activeLegNextId = selectedLegStopId !== null ? selectedLegStopId : null;
+
     // Немедленно снимаем выделение со старой точки маршрута и участка дороги
     onClearSelection?.();
     onSelectLeg?.(null);
@@ -218,6 +222,8 @@ export const MapView: React.FC<MapViewProps> = ({
       name: fallbackName,
       placeTypeLabel: "Определяем место...",
       resolvingName: true,
+      insertAfterPlaceId: activeLegPrevId,
+      nextPlaceId: activeLegNextId,
     });
 
     try {
@@ -308,15 +314,6 @@ export const MapView: React.FC<MapViewProps> = ({
     () => routeStops.find((s) => s.place_id === selectedLegStopId) || null,
     [routeStops, selectedLegStopId]
   );
-
-  useEffect(() => {
-    if (selectedLegStop) {
-      lastSelectedLegRef.current = {
-        prevPlaceId: selectedLegStop.prev_place_id ?? null,
-        nextPlaceId: selectedLegStop.place_id,
-      };
-    }
-  }, [selectedLegStop]);
 
   const dayGroups = useMemo(
     () =>
@@ -511,11 +508,11 @@ export const MapView: React.FC<MapViewProps> = ({
                 ? async (name, lat, lng) => {
                     const prevId =
                       selectedLegStop?.prev_place_id ??
-                      lastSelectedLegRef.current?.prevPlaceId ??
+                      previewPin.insertAfterPlaceId ??
                       null;
                     const nextId =
                       selectedLegStop?.place_id ??
-                      lastSelectedLegRef.current?.nextPlaceId ??
+                      previewPin.nextPlaceId ??
                       null;
                     await onInsertShapingWaypoint(
                       lat,

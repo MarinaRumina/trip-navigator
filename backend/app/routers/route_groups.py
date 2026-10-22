@@ -26,15 +26,20 @@ route_groups_router = APIRouter(
 )
 
 
-def _normalize_group_place_ids(db: Session, raw_place_ids: list[int]) -> list[int]:
-    """Удаляет дубликаты из `raw_place_ids` и сортирует точки по их порядку (`sort_order`, `id`) в БД.
+def _normalize_group_place_ids(
+    db: Session,
+    raw_place_ids: list[int],
+    expand_continuous: bool = True,
+) -> list[int]:
+    """Нормализует список ID точек участка маршрута и при `expand_continuous=True` автоматически включает все активные точки между началом и концом участка.
 
     Args:
         db (Session): Сессия базы данных поездки.
         raw_place_ids (list[int]): Входящий список идентификаторов точек.
+        expand_continuous (bool): Включать ли все промежуточные активные точки между `#Start` и `#End`.
 
     Returns:
-        list[int]: Упорядоченный список уникальных ID точек.
+        list[int]: Упорядоченный непрерывный список уникальных ID точек участка.
     """
     unique_ids: list[int] = []
     for pid in raw_place_ids:
@@ -45,9 +50,45 @@ def _normalize_group_place_ids(db: Session, raw_place_ids: list[int]) -> list[in
         return []
 
     places = db.query(Place).filter(Place.id.in_(unique_ids)).all()
+    if not places:
+        return []
+
     order_map = {p.id: (p.day_number or 0, p.sort_order or 0, p.id) for p in places}
-    unique_ids.sort(key=lambda pid: order_map.get(pid, (999, 999999, pid)))
-    return unique_ids
+    valid_ids = [pid for pid in unique_ids if pid in order_map]
+    valid_ids.sort(key=lambda pid: order_map[pid])
+
+    if expand_continuous and len(valid_ids) >= 2:
+        first_p = next(p for p in places if p.id == valid_ids[0])
+        last_p = next(p for p in places if p.id == valid_ids[-1])
+        if (
+            first_p.day_number is not None
+            and first_p.day_number == last_p.day_number
+            and first_p.sort_order is not None
+            and last_p.sort_order is not None
+        ):
+            min_sort = min(first_p.sort_order, last_p.sort_order)
+            max_sort = max(first_p.sort_order, last_p.sort_order)
+            day_range_places = (
+                db.query(Place)
+                .filter(
+                    Place.day_number == first_p.day_number,
+                    Place.sort_order >= min_sort,
+                    Place.sort_order <= max_sort,
+                    Place.status != "skipped",
+                )
+                .order_by(Place.sort_order.asc(), Place.id.asc())
+                .all()
+            )
+            endpoint_ids = {first_p.id, last_p.id}
+            continuous_ids = [
+                p.id
+                for p in day_range_places
+                if p.is_active_in_route or p.id in endpoint_ids
+            ]
+            if len(continuous_ids) >= 2:
+                return continuous_ids
+
+    return valid_ids
 
 
 def serialize_route_group(group: RouteSegmentGroup) -> RouteSegmentGroupResponse:
@@ -205,8 +246,13 @@ def update_route_group(
         current_ids.append(payload.add_place_id)
     if payload.remove_place_id is not None:
         current_ids = [pid for pid in current_ids if pid != payload.remove_place_id]
-
-    sorted_ids = _normalize_group_place_ids(db, current_ids)
+        sorted_ids = _normalize_group_place_ids(
+            db, current_ids, expand_continuous=False
+        )
+    else:
+        sorted_ids = _normalize_group_place_ids(
+            db, current_ids, expand_continuous=True
+        )
     group.place_ids_json = json.dumps(sorted_ids)
 
     if payload.title is not None and payload.title.strip():
