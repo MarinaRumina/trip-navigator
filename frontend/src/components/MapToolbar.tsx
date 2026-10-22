@@ -7,6 +7,8 @@
 import React, { useEffect, useRef } from "react";
 import L from "leaflet";
 import {
+  Bath,
+  Coffee,
   Crosshair,
   EyeOff,
   Landmark,
@@ -15,17 +17,26 @@ import {
   X,
 } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
-import { LayerCategory, PlaceLayer } from "../types";
+import { LayerCategory, Place, PlaceLayer } from "../types";
 import {
   DEFAULT_PLACE_LAYERS,
   LayerIcon,
   getShortLayerLabel,
 } from "./PlaceLayerSelector";
 
+export interface PitStopCandidate {
+  place: Place;
+  distanceKm: number;
+}
+
 export interface MapToolbarProps {
   activeDay: number | null;
   nearMeMode: boolean;
   onSelectDay: (day: number | null, nearMe?: boolean) => void;
+  wcCoffeeCorridorMode?: boolean;
+  onToggleWcCoffeeCorridor?: () => void;
+  pitStopCandidates?: PitStopCandidate[];
+  onSelectPitStop?: (place: Place) => void;
   layers?: PlaceLayer[];
   enabledLayers: Record<string, boolean>;
   onToggleLayer: (cat: LayerCategory) => void;
@@ -49,6 +60,10 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   activeDay,
   nearMeMode,
   onSelectDay,
+  wcCoffeeCorridorMode = false,
+  onToggleWcCoffeeCorridor,
+  pitStopCandidates = [],
+  onSelectPitStop,
   layers = DEFAULT_PLACE_LAYERS,
   enabledLayers,
   onToggleLayer,
@@ -119,7 +134,57 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
           <MapPin className="w-3.5 h-3.5 shrink-0" />
           <span>{t.nearMe}</span>
         </button>
+
+        {onToggleWcCoffeeCorridor && (
+          <button
+            type="button"
+            onClick={onToggleWcCoffeeCorridor}
+            data-testid="wc-coffee-filter-btn"
+            title="Найти ближайшие по курсу движения кафе, заправки или салаши с туалетом и кофе в радиусе 5 км"
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border transition-colors ${
+              wcCoffeeCorridorMode
+                ? "bg-accent text-primary-foreground border-primary"
+                : "bg-surface text-primary border-border hover:bg-muted"
+            }`}
+          >
+            <Bath className="w-3.5 h-3.5 shrink-0" />
+            <Coffee className="w-3.5 h-3.5 shrink-0" />
+            <span>WC + Кофе по пути</span>
+          </button>
+        )}
       </div>
+
+      {wcCoffeeCorridorMode && (
+        <div
+          data-testid="wc-coffee-corridor-bar"
+          className="bg-surface border-b border-primary/40 px-3 py-1.5 flex items-center gap-2 overflow-x-auto text-xs"
+        >
+          <span className="inline-flex items-center gap-1 font-bold text-primary shrink-0">
+            <Bath className="w-3.5 h-3.5" />
+            <Coffee className="w-3.5 h-3.5" />
+            <span>Санитарные остановки (≤5 км по пути):</span>
+          </span>
+          {pitStopCandidates.length === 0 ? (
+            <span className="text-muted-foreground">
+              В радиусе 5 км от текущего маршрута нет отмеченных точек WC + Кофе
+            </span>
+          ) : (
+            pitStopCandidates.map((item) => (
+              <button
+                key={item.place.id}
+                type="button"
+                onClick={() => onSelectPitStop?.(item.place)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-card hover:bg-muted border border-border text-foreground font-semibold shrink-0"
+              >
+                <span>{item.place.name}</span>
+                <span className="text-[11px] text-primary">
+                  ({item.distanceKm.toFixed(1)} км)
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
 
       <div className="bg-surface border-b border-border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">

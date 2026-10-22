@@ -32,7 +32,7 @@ import {
 } from "../types";
 import { calculateDistanceMeters } from "../utils/navigationLinks";
 import { MapPreviewOverlay, PreviewPinState } from "./MapPreviewOverlay";
-import { MapToolbar } from "./MapToolbar";
+import { MapToolbar, PitStopCandidate } from "./MapToolbar";
 import { MapViewportController } from "./MapViewportController";
 import {
   DEFAULT_PLACE_LAYERS,
@@ -148,6 +148,7 @@ export const MapView: React.FC<MapViewProps> = ({
     food: true,
   });
   const [dimPrimaryRoute, setDimPrimaryRoute] = useState(false);
+  const [wcCoffeeCorridorMode, setWcCoffeeCorridorMode] = useState(false);
   const [fixingGpsMode, setFixingGpsMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewPin, setPreviewPin] = useState<PreviewPinState | null>(null);
@@ -274,9 +275,68 @@ export const MapView: React.FC<MapViewProps> = ({
     });
   };
 
+  const focusedPlace = useMemo(
+    () => places.find((p) => p.id === focusedPlaceId) || null,
+    [places, focusedPlaceId]
+  );
+
+  // Поиск проверенных кафе, заправок и салашей с туалетом и кофе в радиусе 5 км от текущей точки / активного маршрута
+  const pitStopCandidates = useMemo<PitStopCandidate[]>(() => {
+    const anchors: Array<[number, number]> = [];
+    if (focusedPlace) {
+      anchors.push([focusedPlace.lat, focusedPlace.lng]);
+    }
+    if (consensus) {
+      anchors.push([consensus.lat, consensus.lng]);
+    }
+    const dayActive = places.filter(
+      (p) =>
+        (activeDay === null || p.day_number === activeDay) &&
+        p.is_active_in_route &&
+        p.status !== "skipped"
+    );
+    dayActive.forEach((p) => anchors.push([p.lat, p.lng]));
+    if (anchors.length === 0) {
+      places
+        .filter((p) => p.is_active_in_route)
+        .forEach((p) => anchors.push([p.lat, p.lng]));
+    }
+
+    const found: PitStopCandidate[] = [];
+    for (const p of places) {
+      if (p.status === "skipped") continue;
+      const isSanitaryStop =
+        (Boolean(p.has_wc) && Boolean(p.has_coffee)) ||
+        ["snack", "meal", "food"].includes(p.layer_category);
+      if (!isSanitaryStop) continue;
+
+      let minMeters = Infinity;
+      for (const [alat, alng] of anchors) {
+        const d = calculateDistanceMeters(alat, alng, p.lat, p.lng);
+        if (d < minMeters) minMeters = d;
+      }
+      if (minMeters <= 5000) {
+        found.push({
+          place: p,
+          distanceKm: Number((minMeters / 1000).toFixed(2)),
+        });
+      }
+    }
+    found.sort((a, b) => a.distanceKm - b.distanceKm);
+    return found.slice(0, 10);
+  }, [places, focusedPlace, consensus, activeDay]);
+
+  const pitStopIdsSet = useMemo(
+    () => new Set<number>(pitStopCandidates.map((c) => c.place.id)),
+    [pitStopCandidates]
+  );
+
   const filteredPlaces = useMemo(
     () =>
       places.filter((p) => {
+        if (wcCoffeeCorridorMode && pitStopIdsSet.has(p.id)) {
+          return true;
+        }
         if (enabledLayers[p.layer_category] === false) return false;
         if (nearMeMode && consensus) {
           return (
@@ -293,7 +353,15 @@ export const MapView: React.FC<MapViewProps> = ({
         }
         return true;
       }),
-    [places, enabledLayers, nearMeMode, consensus, activeDay]
+    [
+      places,
+      wcCoffeeCorridorMode,
+      pitStopIdsSet,
+      enabledLayers,
+      nearMeMode,
+      consensus,
+      activeDay,
+    ]
   );
 
   const dayBoundsPlaces = useMemo(
@@ -302,11 +370,6 @@ export const MapView: React.FC<MapViewProps> = ({
         ? filteredPlaces.filter((p) => p.day_number === activeDay)
         : filteredPlaces,
     [filteredPlaces, activeDay]
-  );
-
-  const focusedPlace = useMemo(
-    () => places.find((p) => p.id === focusedPlaceId) || null,
-    [places, focusedPlaceId]
   );
 
   const selectedLegStop = useMemo(
@@ -477,6 +540,13 @@ export const MapView: React.FC<MapViewProps> = ({
         onSelectDay={(day, nearMe) => {
           setPreviewPin(null);
           onSelectDay(day, nearMe);
+        }}
+        wcCoffeeCorridorMode={wcCoffeeCorridorMode}
+        onToggleWcCoffeeCorridor={() => setWcCoffeeCorridorMode((v) => !v)}
+        pitStopCandidates={pitStopCandidates}
+        onSelectPitStop={(pl) => {
+          setPreviewPin(null);
+          onFocusPlace?.(pl);
         }}
         layers={layers}
         enabledLayers={enabledLayers}
@@ -919,6 +989,8 @@ export const MapView: React.FC<MapViewProps> = ({
                       rating={pl.rating}
                       reviewsCount={pl.reviews_count}
                       priceLevel={pl.price_level}
+                      hasWc={pl.has_wc}
+                      hasCoffee={pl.has_coffee}
                     />
                     <div className="flex gap-1.5 pt-1">
                       <button

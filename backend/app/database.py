@@ -27,6 +27,7 @@ from app.config import (
 )
 from app.models import AuditLog, Base, ExpenseCategory, Place, TripSettings
 from app.services.place_layers import seed_place_layers
+from app.services.place_metadata import infer_wc_and_coffee
 
 # Кэш движков SQLAlchemy по абсолютному пути к файлу trip.db
 _ENGINE_CACHE: dict[str, Engine] = {}
@@ -60,6 +61,8 @@ def _ensure_schema_migrations(engine: Engine) -> None:
                 ("linked_place_id", "ALTER TABLE places ADD COLUMN linked_place_id INTEGER;"),
                 ("reviews_count", "ALTER TABLE places ADD COLUMN reviews_count INTEGER;"),
                 ("price_level", "ALTER TABLE places ADD COLUMN price_level VARCHAR;"),
+                ("has_wc", "ALTER TABLE places ADD COLUMN has_wc BOOLEAN NOT NULL DEFAULT 0;"),
+                ("has_coffee", "ALTER TABLE places ADD COLUMN has_coffee BOOLEAN NOT NULL DEFAULT 0;"),
                 ("metadata_verified_at", "ALTER TABLE places ADD COLUMN metadata_verified_at DATETIME;"),
                 ("elevation_m", "ALTER TABLE places ADD COLUMN elevation_m FLOAT;"),
             ]
@@ -157,6 +160,15 @@ def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
         for cat_name in PRE_SEEDED_EXPENSE_CATEGORIES:
             if cat_name not in existing_cats:
                 session.add(ExpenseCategory(name=cat_name))
+
+        for existing_pl in session.query(Place).all():
+            if not getattr(existing_pl, "has_wc", False) and not getattr(existing_pl, "has_coffee", False):
+                inferred_wc, inferred_coffee = infer_wc_and_coffee(
+                    existing_pl.name, "", existing_pl.layer_category
+                )
+                if inferred_wc or inferred_coffee:
+                    existing_pl.has_wc = inferred_wc
+                    existing_pl.has_coffee = inferred_coffee
 
         if safe_slug == DEFAULT_TRIP_SLUG:
             garbage_names = {

@@ -97,6 +97,8 @@ export interface Place {
   rating: number | null;
   reviews_count?: number | null;
   price_level?: string | null;
+  has_wc?: boolean;
+  has_coffee?: boolean;
   metadata_verified_at?: string | null;
   user_review: string | null;
   photos: string[];
@@ -266,6 +268,9 @@ export interface ActionToastItem {
   createdAtMs: number;
   persistent?: boolean;
   onUndo?: () => void;
+  actionLabel?: string;
+  actionUrl?: string;
+  onAction?: () => void;
 }
 
 /** Элемент стека отмены действий (Undo — Ctrl+Z / Cmd+Z, до 15 шагов). */
@@ -285,6 +290,80 @@ export interface RouteSegmentGroup {
   is_collapsed: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** Нормализованный код погодных условий из Open-Meteo. */
+export type WeatherCondition = "clear" | "cloudy" | "rain" | "snow" | "fog";
+
+/** Почасовой прогноз погоды Open-Meteo для конкретной остановки маршрута на час прибытия (ETA). */
+export interface StopWeatherForecast {
+  place_id: number;
+  name: string;
+  lat: number;
+  lng: number;
+  eta: string;
+  etd: string;
+  hour: number;
+  temp_c: number;
+  precip_prob_pct: number;
+  wind_speed_kmh: number;
+  condition: WeatherCondition;
+  condition_label: string;
+  is_outdoor: boolean;
+  rain_warning?: string | null;
+}
+
+/** Сводка погоды по точкам маршрута дня с температурами на утро/день/вечер и анализом высот. */
+export interface DayWeatherResponse {
+  day_number: number;
+  date_str: string;
+  sunset_time: string;
+  min_temp_c: number;
+  max_temp_c: number;
+  max_precip_prob_pct: number;
+  dominant_condition: WeatherCondition;
+  morning_temp_c: number;
+  afternoon_temp_c: number;
+  evening_temp_c: number;
+  elevation_delta_note: string;
+  stops: StopWeatherForecast[];
+}
+
+/** Полная утренняя сводка погоды и маршрута дня с ссылками для WhatsApp и Telegram. */
+export interface MorningBriefingResponse {
+  day_number: number;
+  date_str: string;
+  sunset_time: string;
+  total_drive_min: number;
+  total_distance_km: number;
+  weather: DayWeatherResponse;
+  warnings: string[];
+  share_text: string;
+  whatsapp_url: string;
+  telegram_url: string;
+}
+
+/** Краткое описание плана дня для утренней сводки. */
+export interface DayPlan {
+  day_number: number;
+  date: string;
+  title: string;
+  region: string;
+  start_time?: string;
+}
+
+/** Псевдоним типа прогноза погоды для точки маршрута. */
+export type StopWeatherInfo = StopWeatherForecast;
+
+/** Результат отправки утренней сводки в Telegram Bot API и/или WhatsApp Webhook. */
+export interface SendBriefingResponse {
+  status: string;
+  telegram_sent: boolean;
+  whatsapp_webhook_sent: boolean;
+  share_text: string;
+  whatsapp_url: string;
+  telegram_url: string;
+  detail: string;
 }
 
 

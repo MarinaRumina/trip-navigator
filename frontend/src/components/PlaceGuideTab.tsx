@@ -13,16 +13,22 @@ import {
   PlusCircle,
   Sparkles,
   Square,
+  Utensils,
   Volume2,
 } from "lucide-react";
 import { SpeechGuideControls } from "../hooks/useSpeechGuide";
 import { TranslationDictionary } from "../i18n/translations";
 import { isLocalDev } from "../utils/env";
+import {
+  getGastroCheatSheetItems,
+  isGastroPlace,
+} from "../utils/gastroCheatSheet";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 
 
 export interface PlaceGuideTabProps {
   placeName: string;
+  layerCategory?: string | null;
   markdown: string;
   onChangeMarkdown: (val: string) => void;
   isEditingMd: boolean;
@@ -38,13 +44,15 @@ export interface PlaceGuideTabProps {
 }
 
 /**
- * Отображает панель ИИ-генерации, аудио-гид TTS и редактор/просмотрщик `.md` файла.
+ * Отображает панель ИИ-генерации, аудио-гид TTS, гастрономическую шпаргалку (для кафе/ресторанов)
+ * и редактор/просмотрщик `.md` файла.
  *
  * @param props Свойства `PlaceGuideTabProps`.
  * @returns JSX-элемент вкладки «Гид».
  */
 export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
   placeName,
+  layerCategory,
   markdown,
   onChangeMarkdown,
   isEditingMd,
@@ -59,6 +67,10 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
   t,
 }) => {
   const showModelBadge = isLocalDev() && Boolean(modelUsed);
+  const showGastroCheatSheet = isGastroPlace(layerCategory, placeName);
+  const gastroDishes = showGastroCheatSheet
+    ? getGastroCheatSheetItems(placeName, layerCategory, markdown)
+    : [];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border border-border">
@@ -165,6 +177,43 @@ export const PlaceGuideTab: React.FC<PlaceGuideTabProps> = ({
           className="bg-surface border border-border rounded-lg px-3 py-2 text-xs text-red-500 whitespace-pre-wrap"
         >
           {aiError}
+        </div>
+      )}
+
+      {showGastroCheatSheet && gastroDishes.length > 0 && (
+        <div
+          data-testid="gastro-cheat-sheet"
+          className="bg-surface border border-primary/40 rounded-xl p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+              <Utensils className="w-3.5 h-3.5 shrink-0" />
+              <span>Что заказать здесь (Шпаргалка по меню)</span>
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              Покажите название официанту
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-1.5">
+            {gastroDishes.map((dish, idx) => (
+              <div
+                key={`${dish.localName}-${idx}`}
+                className="flex flex-wrap items-start justify-between gap-2 bg-card border border-border rounded-lg px-2.5 py-2 text-xs"
+              >
+                <div className="space-y-0.5 flex-1 min-w-0">
+                  <div className="font-bold text-foreground">
+                    {dish.localName}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground leading-snug">
+                    {dish.russianDescription}
+                  </div>
+                </div>
+                <span className="inline-flex items-center px-2 py-0.5 rounded bg-surface border border-border font-semibold text-[11px] text-primary shrink-0">
+                  {dish.pricePerPerson}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

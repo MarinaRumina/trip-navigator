@@ -7,13 +7,16 @@ import {
   CalculateRouteResponse,
   ChatMessageItem,
   CurrencyCode,
+  DayWeatherResponse,
   ExpenseItem,
   ExpensesSummary,
   HotelLinksResponse,
   InsertionCandidate,
+  MorningBriefingResponse,
   Place,
   PlaceLayer,
   RouteSegmentGroup,
+  SendBriefingResponse,
   TransportMode,
   TripSettings,
   TripStatsReport,
@@ -298,10 +301,17 @@ export async function discardUnconfirmedStop(
   );
 }
 
-/** Сохраняет пин парковки автомобиля («Где мы припарковались»). */
+/** Сохраняет пин парковки автомобиля («Где мы припарковались») с опциональным таймером паркомата. */
 export async function saveParkingLocation(
   tripSlug: string,
-  payload: { lat: number; lng: number; note?: string; user_name: string }
+  payload: {
+    lat: number;
+    lng: number;
+    note?: string;
+    user_name: string;
+    duration_min?: number | null;
+    paid_until?: string | null;
+  }
 ): Promise<Place> {
   return requestJson<Place>(`/api/trips/${tripSlug}/parking`, {
     method: "POST",
@@ -475,6 +485,8 @@ export async function reverseGeocodePoint(
   rating?: number | null;
   reviews_count?: number | null;
   price_level?: string | null;
+  has_wc?: boolean;
+  has_coffee?: boolean;
 }> {
   return requestJson(
     `/api/trips/${tripSlug}/reverse-geocode?lat=${lat}&lng=${lng}`
@@ -568,6 +580,64 @@ export async function deleteRouteGroup(
       method: "DELETE",
     }
   );
+}
+
+/** Получает почасовой прогноз погоды Open-Meteo по точкам маршрута дня на час их ETA. */
+export async function fetchDayWeather(
+  tripSlug: string,
+  dayNumber: number,
+  startTime: string = "09:00"
+): Promise<DayWeatherResponse> {
+  const params = new URLSearchParams({ start_time: startTime });
+  return requestJson<DayWeatherResponse>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/weather?${params}`
+  );
+}
+
+/** Получает полную утреннюю сводку погоды и маршрута дня с готовым текстом для WhatsApp и Telegram. */
+export async function fetchMorningBriefing(
+  tripSlug: string,
+  dayNumber: number,
+  startTime: string = "09:00"
+): Promise<MorningBriefingResponse> {
+  const params = new URLSearchParams({ start_time: startTime });
+  return requestJson<MorningBriefingResponse>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/briefing?${params}`
+  );
+}
+
+/** Отправляет утреннюю сводку дня через Telegram Bot API / WhatsApp Webhook. */
+export async function sendMorningBriefing(
+  tripSlug: string,
+  dayNumber: number,
+  userName: string = "Марина",
+  startTime: string = "09:00"
+): Promise<SendBriefingResponse> {
+  return requestJson<SendBriefingResponse>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/send-briefing`,
+    {
+      method: "POST",
+      body: JSON.stringify({ user_name: userName, start_time: startTime }),
+    }
+  );
+}
+
+/** Находит ближайшие по курсу движения проверенные точки с туалетом и кофе (`WC + Кофе`) в радиусе 5 км. */
+export async function fetchPitstopsAlongRoute(
+  tripSlug: string,
+  params: {
+    day_number?: number | null;
+    lat?: number | null;
+    lng?: number | null;
+    radius_km?: number;
+  }
+): Promise<Place[]> {
+  const qs = new URLSearchParams();
+  if (params.day_number != null) qs.set("day_number", String(params.day_number));
+  if (params.lat != null) qs.set("lat", String(params.lat));
+  if (params.lng != null) qs.set("lng", String(params.lng));
+  if (params.radius_km != null) qs.set("radius_km", String(params.radius_km));
+  return requestJson<Place[]>(`/api/trips/${tripSlug}/pitstops?${qs}`);
 }
 
 

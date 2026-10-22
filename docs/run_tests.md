@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 37 модульных и интеграционных тестов на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 12 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 41 модульный и интеграционный тест на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 14 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -92,22 +92,30 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 26. [`test_places_guide_routing_and_hotels`](../backend/tests/test_api_routers.py#L85-L185) — проверяет создание точки с умной гео-вставкой между соседними пунктами, `POST /suggest-insertions`, `PUT /days/{day}/reorder`, `DELETE /places/{id}`, `GET /reverse-geocode`, чтение `.md` гида, перенос точки на другой день, расчет маршрута и генерацию ссылок на отели.
 27. [`test_expenses_parking_gps_and_ai_chat`](../backend/tests/test_api_routers.py#L188-L240) — проверяет создание мультивалютного расхода с кастомной категорией, сохранение парковки и отправку сообщения в чат с ИИ-штурманом.
 
+### 2.7. [`backend/tests/test_weather_and_briefing.py`](../backend/tests/test_weather_and_briefing.py) (4 теста)
+28. [`test_wmo_weather_code_mapping_and_wc_coffee_inference`](../backend/tests/test_weather_and_briefing.py#L21-L39) — проверяет декодирование кодов WMO Open-Meteo (`clear`, `cloudy`, `rain`, `snow`, `fog`) и авто-определение наличия туалета и кофе (`infer_wc_and_coffee`) по названию и слою точки.
+29. [`test_weather_service_caching_and_day_weather_endpoint`](../backend/tests/test_weather_and_briefing.py#L43-L108) — проверяет почасовой прогноз `GET /days/{day}/weather`, 30-минутный кэш в памяти и таблице `WeatherCache`, а также генерацию предупреждения о дожде на открытой точке (`rain_warning`).
+30. [`test_morning_briefing_and_telegram_whatsapp_dispatch`](../backend/tests/test_weather_and_briefing.py#L112-L168) — проверяет генерацию утренней сводки `GET /days/{day}/briefing` (без единого эмодзи), ссылки для WhatsApp/Telegram и отправку через Telegram Bot API / WhatsApp Webhook `POST /days/{day}/send-briefing`.
+31. [`test_parking_timer_pitstops_and_gastro_prompt`](../backend/tests/test_weather_and_briefing.py#L172-L241) — проверяет сохранение таймера парковки (`duration_min` в `POST /parking`), поиск санитарных остановок (`WC + Кофе`) в радиусе 5 км `GET /pitstops` и включение раздела «Что заказать здесь (Шпаргалка по меню)» в промпт генерации гида для кафе/колыб.
+
 ---
 
 ## 3. Полный каталог тестов Фронтенда (`frontend/src/__tests__/`)
 
-### 3.1. [`frontend/src/__tests__/utils_and_hooks.test.tsx`](../frontend/src/__tests__/utils_and_hooks.test.tsx) (6 тестов)
+### 3.1. [`frontend/src/__tests__/utils_and_hooks.test.tsx`](../frontend/src/__tests__/utils_and_hooks.test.tsx) (7 тестов)
 1. [`testBuildNavigationLinksScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L19-L24) — проверяет генерацию навигационных ссылок 1-клик для Waze, Google Maps и Mapy.cz.
 2. [`testStripMarkdownForSpeechScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L29-L34) — проверяет очистку Markdown-разметки перед озвучиванием в `window.speechSynthesis`.
 3. [`testCalculateDistanceMetersScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L39-L42) — проверяет расчет расстояния в метрах на клиенте.
 4. [`testGetDirectionForLocaleScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L47-L51) — проверяет возврат `ltr` для русского языка и `rtl` для иврита.
 5. [`testUseThemeAndDirectionScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L56-L71) — проверяет переключение темы Light/Dark и установку `dir="rtl"` на `document.documentElement`.
 6. [`testUseSpeechGuideScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L76-L91) — проверяет запуск и остановку голосового плеера `useSpeechGuide`.
+7. [`testParkingTimerAndGastroCheatSheetScenario`](../frontend/src/__tests__/utils_and_hooks.test.tsx#L190-L255) — проверяет расчет таймера оплаченной парковки (`computeParkingTimerState` / `useParkingTimer`), триггер 15-минутного `Persistent Toast` с кнопкой «Пешком к машине» и гастро-шпаргалку (`gastroCheatSheet.ts`).
 
-### 3.2. [`frontend/src/__tests__/components.test.tsx`](../frontend/src/__tests__/components.test.tsx) (6 тестов)
-7. [`testHeaderBarAndParkingScenario`](../frontend/src/__tests__/components.test.tsx#L156-L209) — проверяет рендеринг `HeaderBar`, бюджет, кнопку парковки, ссылку «Пешком к машине» и переключение языка `RU` $\to$ `he`.
-8. [`testUnplannedStopsBarScenario`](../frontend/src/__tests__/components.test.tsx#L214-L254) — проверяет плавающий Zero-CLS баннер обнаруженных 4+ минутных остановок и кнопку сохранения в маршрут.
-9. [`testDayTimelineConflictResolutionScenario`](../frontend/src/__tests__/components.test.tsx#L259-L421) — проверяет 3-строчную карточку `DayStopCard`, инлайн-переименование по `✏️`, удаление по `🗑️`, отображение конфликта заката/закрытия, индикатора крюка What-If (`+25 мин крюк`) и вызов 3 кнопок решения.
-10. [`testPlaceCardModalTabsScenario`](../frontend/src/__tests__/components.test.tsx#L426-L455) — проверяет открытие модального окна локации, загрузку `.md` гида и переключение вкладок «Впечатления» и «Расходы».
-11. [`testChatAndStatsModalsScenario`](../frontend/src/__tests__/components.test.tsx#L460-L531) — проверяет отправку сообщения в шторку `GeminiChatDrawer`, сохранение ответа из архива в заметки места и отображение отчета в `StatsExportModal`.
-12. [`testMapPreviewOverlayAndMarkdownRendererScenario`](../frontend/src/__tests__/components.test.tsx#L536-L607) — проверяет чистый рендеринг `MarkdownRenderer`, диалог подтверждения названия с кнопкой очистки `✕` (`end-2`), выбор дня гео-вставки и меню навигаторов `Поехать сюда` в `MapPreviewOverlay`.
+### 3.2. [`frontend/src/__tests__/components.test.tsx`](../frontend/src/__tests__/components.test.tsx) (7 тестов)
+8. [`testHeaderBarAndParkingScenario`](../frontend/src/__tests__/components.test.tsx#L156-L209) — проверяет рендеринг `HeaderBar`, бюджет, кнопку парковки, ссылку «Пешком к машине» и переключение языка `RU` $\to$ `he`.
+9. [`testUnplannedStopsBarScenario`](../frontend/src/__tests__/components.test.tsx#L214-L254) — проверяет плавающий Zero-CLS баннер обнаруженных 4+ минутных остановок и кнопку сохранения в маршрут.
+10. [`testDayTimelineConflictResolutionScenario`](../frontend/src/__tests__/components.test.tsx#L259-L421) — проверяет 3-строчную карточку `DayStopCard`, инлайн-переименование по карандашику, удаление по корзине, отображение конфликта заката/закрытия, индикатора крюка What-If (`+25 мин крюк`) и вызов 3 кнопок решения.
+11. [`testPlaceCardModalTabsScenario`](../frontend/src/__tests__/components.test.tsx#L426-L455) — проверяет открытие модального окна локации, загрузку `.md` гида и переключение вкладок «Впечатления» и «Расходы».
+12. [`testChatAndStatsModalsScenario`](../frontend/src/__tests__/components.test.tsx#L460-L531) — проверяет отправку сообщения в шторку `GeminiChatDrawer`, сохранение ответа из архива в заметки места и отображение отчета в `StatsExportModal`.
+13. [`testMapPreviewOverlayAndMarkdownRendererScenario`](../frontend/src/__tests__/components.test.tsx#L536-L607) — проверяет чистый рендеринг `MarkdownRenderer`, диалог подтверждения названия с кнопкой очистки `✕` (`end-2`), выбор дня гео-вставки и меню навигаторов `Поехать сюда` в `MapPreviewOverlay`.
+14. [`testStage2WeatherBriefingParkingGastroScenario`](../frontend/src/__tests__/components.test.tsx#L866-L1070) — проверяет погодный радар `WeatherBadge` (`+6°C • 80% дождь` + плашка крытой альтернативы), окно «Утренняя сводка дня» (`MorningBriefingModal` + отправка в WhatsApp/Telegram), модальное окно паркомата `ParkingModal`, фильтр `[WC + Кофе по пути]` в `MapToolbar` и гастро-шпаргалку «Что заказать здесь (Шпаргалка по меню)» в `PlaceCardModal`.

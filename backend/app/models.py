@@ -110,6 +110,8 @@ class Place(Base):
     rating = Column(Float, nullable=True)
     reviews_count = Column(Integer, nullable=True)
     price_level = Column(String, nullable=True)
+    has_wc = Column(Boolean, nullable=False, default=False)
+    has_coffee = Column(Boolean, nullable=False, default=False)
     metadata_verified_at = Column(DateTime, nullable=True)
     user_review = Column(Text, nullable=True)
     photos_json = Column(Text, nullable=False, default="[]")
@@ -234,6 +236,17 @@ class ElevationCache(Base):
     id = Column(Integer, primary_key=True, index=True)
     coord_key = Column(String, unique=True, index=True, nullable=False)
     elevation_m = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime, nullable=False, default=utc_now)
+
+
+class WeatherCache(Base):
+    """Кэш почасового прогноза погоды Open-Meteo на 30 минут по округленным координатам и дате."""
+
+    __tablename__ = "weather_cache"
+
+    id = Column(Integer, primary_key=True, index=True)
+    cache_key = Column(String, unique=True, index=True, nullable=False)
+    payload_json = Column(Text, nullable=False, default="{}")
     updated_at = Column(DateTime, nullable=False, default=utc_now)
 
 

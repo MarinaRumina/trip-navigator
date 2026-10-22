@@ -10,6 +10,7 @@ import {
   BarChart3,
   Bot,
   Car,
+  Clock,
   Compass,
   FolderPlus,
   Globe,
@@ -43,6 +44,9 @@ export interface HeaderBarProps {
   activeUser: ParticipantName;
   onSelectUser: (user: ParticipantName) => void;
   onSaveParking: (note?: string) => Promise<void>;
+  onOpenParkingModal?: () => void;
+  parkingCountdownLabel?: string | null;
+  isParkingWarning?: boolean;
   parkingPlace: Place | null;
   totalSpentEur: number;
   onOpenChat: () => void;
@@ -77,6 +81,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   activeUser,
   onSelectUser,
   onSaveParking,
+  onOpenParkingModal,
+  parkingCountdownLabel,
+  isParkingWarning = false,
   parkingPlace,
   totalSpentEur,
   onOpenChat,
@@ -212,15 +219,38 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </select>
           </div>
 
-          {/* 1-клик сохранение парковки + Пешком к машине */}
+          {/* 1-клик сохранение парковки + таймер паркомата + Пешком к машине */}
           <button
             type="button"
-            onClick={() => onSaveParking("Парковка группы")}
+            onClick={() => {
+              if (onOpenParkingModal) {
+                onOpenParkingModal();
+              } else {
+                onSaveParking("Парковка группы");
+              }
+            }}
             className="flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-medium"
           >
             <Car className="w-3.5 h-3.5 text-primary" />
             <span>{t.saveParking}</span>
           </button>
+
+          {parkingCountdownLabel && (
+            <button
+              type="button"
+              onClick={() => onOpenParkingModal?.()}
+              data-testid="parking-countdown-badge"
+              title="Нажмите для изменения таймера парковки"
+              className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-bold transition-colors ${
+                isParkingWarning
+                  ? "bg-surface text-red-500 border-red-500 animate-pulse"
+                  : "bg-surface text-primary border-primary/50"
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>{parkingCountdownLabel}</span>
+            </button>
+          )}
 
           {parkingWalkUrl && (
             <a

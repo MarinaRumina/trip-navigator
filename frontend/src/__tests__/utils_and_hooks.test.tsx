@@ -13,6 +13,14 @@ import {
   stripMarkdownForSpeech,
 } from "../utils/navigationLinks";
 import { isLocalDev } from "../utils/env";
+import {
+  getGastroCheatSheetItems,
+  isGastroPlace,
+} from "../utils/gastroCheatSheet";
+import {
+  computeParkingTimerState,
+  useParkingTimer,
+} from "../hooks/useParkingTimer";
 import { useThemeAndDirection } from "../hooks/useThemeAndDirection";
 import { useSpeechGuide } from "../hooks/useSpeechGuide";
 
@@ -179,6 +187,84 @@ export function testUseSpeechGuideScenario(): void {
   expect(result.current.isPlaying).toBe(false);
 }
 
+/**
+ * Тест 7: Проверяет расчет таймера оплаченной парковки (`computeParkingTimerState` / `useParkingTimer`),
+ * генерацию Persistent Toast за 15 минут до истечения и гастро-шпаргалку (`gastroCheatSheet.ts`).
+ */
+export function testParkingTimerAndGastroCheatSheetScenario(): void {
+  const nowMs = Date.parse("2026-10-24T12:00:00Z");
+  const active42 = computeParkingTimerState("2026-10-24T12:42:00Z", nowMs);
+  expect(active42.remainingMinutes).toBe(42);
+  expect(active42.countdownLabel).toBe("Парковка: осталось 42 мин");
+  expect(active42.isWarning15m).toBe(false);
+
+  const warn15 = computeParkingTimerState("2026-10-24T12:15:00Z", nowMs);
+  expect(warn15.remainingMinutes).toBe(15);
+  expect(warn15.isWarning15m).toBe(true);
+  expect(warn15.isExpired).toBe(false);
+
+  const expired = computeParkingTimerState("2026-10-24T11:55:00Z", nowMs);
+  expect(expired.isExpired).toBe(true);
+  expect(expired.countdownLabel).toBe("Парковка: время истекло!");
+
+  // Проверяем отправку Persistent Toast за 15 минут до окончания парковки с кнопкой «Пешком к машине»
+  const onNotify = vi.fn();
+  const in12MinIso = new Date(Date.now() + 12 * 60000).toISOString();
+  renderHook(() =>
+    useParkingTimer(
+      {
+        id: 77,
+        slug: "parking-pin",
+        name: "Парковка группы",
+        lat: 48.7799,
+        lng: 18.5775,
+        day_number: 1,
+        sort_order: 1,
+        layer_category: "parking",
+        status: "planned",
+        is_active_in_route: false,
+        is_unplanned: true,
+        skip_reason: null,
+        postponed_from_day: null,
+        postponed_to_day: null,
+        open_time: null,
+        close_time: null,
+        requires_daylight: false,
+        planned_duration_min: 0,
+        external_links: [],
+        arrived_at: null,
+        departed_at: in12MinIso,
+        actual_duration_min: null,
+        rating: null,
+        user_review: null,
+        photos: [],
+        force_keep_despite_conflict: false,
+        created_by: "Марина",
+        updated_by: "Марина",
+        updated_at: "2026-10-24T12:00:00Z",
+      },
+      onNotify
+    )
+  );
+  expect(onNotify).toHaveBeenCalledWith(
+    "Внимание: оплаченное время парковки заканчивается через 15 минут!",
+    expect.objectContaining({
+      persistent: true,
+      actionLabel: "Пешком к машине",
+    })
+  );
+
+  // Проверяем гастрономический разговорник (Шпаргалка по меню) для сыроварен, кафе и колыб
+  expect(isGastroPlace("snack", "Кофейня")).toBe(true);
+  expect(isGastroPlace("meal", "Koliba")).toBe(true);
+  expect(isGastroPlace("attraction", "Бойницкий замок")).toBe(false);
+
+  const salasDishes = getGastroCheatSheetItems("Salaš Krajinka", "snack", "");
+  expect(salasDishes.length).toBeGreaterThanOrEqual(3);
+  expect(salasDishes[0].localName).toContain("Bryndzové halušky");
+  expect(salasDishes[0].pricePerPerson).toContain("€");
+}
+
 describe("Утилиты навигации и обработки Markdown", () => {
   it(
     "генерирует ссылки 1-клик навигации для Waze, Google Maps и Mapy.cz",
@@ -191,6 +277,10 @@ describe("Утилиты навигации и обработки Markdown", () 
   it(
     "вычисляет расстояние в метрах между двумя точками",
     testCalculateDistanceMetersScenario
+  );
+  it(
+    "вычисляет таймер паркомата, триггерит 15-минутный Persistent Toast и формирует гастро-шпаргалку",
+    testParkingTimerAndGastroCheatSheetScenario
   );
 });
 

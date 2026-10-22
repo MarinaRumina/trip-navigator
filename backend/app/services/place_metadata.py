@@ -86,6 +86,115 @@ def format_price_per_person(raw_price: str | None, layer_category: str = "attrac
     return cleaned[0].upper() + cleaned[1:]
 
 
+def infer_wc_and_coffee(
+    name: str,
+    description: str = "",
+    layer_category: str = "attraction",
+) -> tuple[bool, bool]:
+    """Автоматически определяет наличие туалета (`has_wc`) и кофе (`has_coffee`) по типу и описанию места.
+
+    Args:
+        name (str): Название точки маршрута.
+        description (str): Описание локации из KML или заметки.
+        layer_category (str): Категория слоя (`snack`, `meal`, `attraction`, `entertainment` и т.д.).
+
+    Returns:
+        tuple[bool, bool]: Пара `(has_wc, has_coffee)`.
+    """
+    combined = f"{name or ''} {description or ''}".lower()
+    cat = (layer_category or "attraction").lower()
+
+    has_wc = False
+    has_coffee = False
+
+    if cat in ("snack", "meal", "food", "hotel", "entertainment", "shopping", "logistics"):
+        has_wc = True
+        has_coffee = True
+
+    wc_keywords = (
+        "туалет",
+        "wc",
+        "toalety",
+        "санузел",
+        "замок",
+        "град",
+        "hrad",
+        "zámok",
+        "zamok",
+        "музей",
+        "múzeum",
+        "пещер",
+        "jaskyňa",
+        "терм",
+        "aquapark",
+        "колыб",
+        "koliba",
+        "салаш",
+        "salaš",
+        "salas",
+        "кафе",
+        "kaviareň",
+        "ресторан",
+        "reštaurácia",
+        "отель",
+        "hotel",
+        "бензин",
+        "заправк",
+        "азс",
+        "slovnaft",
+        "omv",
+        "shell",
+        "orlen",
+        "торговый центр",
+        "супермаркет",
+        "аэропорт",
+        "letisko",
+    )
+    coffee_keywords = (
+        "кофе",
+        "kava",
+        "káva",
+        "кафе",
+        "kaviareň",
+        "cafe",
+        "coffee",
+        "пекарн",
+        "кондитер",
+        "сыроварн",
+        "салаш",
+        "salaš",
+        "salas",
+        "колыб",
+        "koliba",
+        "ресторан",
+        "reštaurácia",
+        "буфет",
+        "бистро",
+        "терм",
+        "aquapark",
+        "бензин",
+        "заправк",
+        "азс",
+        "slovnaft",
+        "omv",
+        "shell",
+        "orlen",
+        "маккафе",
+        "mccafe",
+    )
+
+    if any(kw in combined for kw in wc_keywords):
+        has_wc = True
+    if any(kw in combined for kw in coffee_keywords):
+        has_coffee = True
+        has_wc = True
+
+    if "без туалета" in combined or "туалета нет" in combined:
+        has_wc = False
+
+    return has_wc, has_coffee
+
+
 def enrich_place_metadata(
     name: str,
     description: str = "",
@@ -107,12 +216,13 @@ def enrich_place_metadata(
         lng (float | None): Долгота локации (не используется для хардкода).
 
     Returns:
-        dict[str, Any]: Словарь с ключами `rating`, `reviews_count`, `price_level`.
+        dict[str, Any]: Словарь с ключами `rating`, `reviews_count`, `price_level`, `has_wc`, `has_coffee`.
     """
     _ = (lat, lng)
     n_low = (name or "").lower()
     desc_low = (description or "").lower()
     combined_low = f"{n_low} {desc_low}"
+    has_wc, has_coffee = infer_wc_and_coffee(name, description, layer_category)
 
     # 1. Извлекаем только явно присутствующую цену из текста KML
     explicit_price: str | None = None
@@ -137,6 +247,8 @@ def enrich_place_metadata(
             "rating": explicit_rating,
             "reviews_count": None,
             "price_level": "Бесплатно",
+            "has_wc": has_wc,
+            "has_coffee": has_coffee,
         }
 
     if "бесплатн" in combined_low and explicit_price is None:
@@ -146,6 +258,8 @@ def enrich_place_metadata(
         "rating": explicit_rating,
         "reviews_count": None,
         "price_level": explicit_price,
+        "has_wc": has_wc,
+        "has_coffee": has_coffee,
     }
 
 
@@ -316,7 +430,9 @@ async def enrich_places_batch_with_ai(
             "лесных дорог, гравитационных аномалий, виадуков и бесплатных парковок; для платных парковок — "
             "`\"Парковка: ~2–3 €\"`; для кафе/ресторанов/колыб — средний чек НА 1 ЧЕЛОВЕКА, например `\"Чек: 12–18 € / чел.\"`);\n"
             "- `recommended_duration_min` (int): рекомендуемое время осмотра в минутах (`0` для `parking`, `waypoint`, `hotel`; "
-            "`15–25` для `viewpoint`; `35–45` для `snack`/`shopping`; `60` для `meal`; `60–120` для замков и музеев).\n\n"
+            "`15–25` для `viewpoint`; `35–45` для `snack`/`shopping`; `60` для `meal`; `60–120` для замков и музеев);\n"
+            "- `has_wc` (bool): есть ли на локации или у входа туалет (`true` для кафе, колыб, салашей, замков, музеев, терм, ТЦ, заправок);\n"
+            "- `has_coffee` (bool): можно ли купить кофе / горячие напитки (`true` для кафе, колыб, салашей, пекарен, АЗС, терм).\n\n"
             f"ВХОДНОЙ СПИСОК ТОЧЕК:\n{json.dumps(items_payload, ensure_ascii=False, indent=2)}\n\n"
             "Верни ТОЛЬКО валидный JSON-массив `[{...}]` без лишнего текста."
         )
@@ -371,6 +487,19 @@ async def enrich_places_batch_with_ai(
                     pl.planned_duration_min = 0
                 elif pl.planned_duration_min in (0, 20, 35, 60, 90):
                     pl.planned_duration_min = int(raw_dur)
+
+            inferred_wc, inferred_coffee = infer_wc_and_coffee(
+                pl.name, "", pl.layer_category
+            )
+            if isinstance(info.get("has_wc"), bool):
+                pl.has_wc = bool(info["has_wc"]) or inferred_wc
+            else:
+                pl.has_wc = bool(getattr(pl, "has_wc", False)) or inferred_wc
+
+            if isinstance(info.get("has_coffee"), bool):
+                pl.has_coffee = bool(info["has_coffee"]) or inferred_coffee
+            else:
+                pl.has_coffee = bool(getattr(pl, "has_coffee", False)) or inferred_coffee
 
             pl.metadata_verified_at = now_ts
             total_updated += 1

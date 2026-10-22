@@ -337,6 +337,8 @@ def analyze_place_semantics(
         "rating": meta["rating"],
         "reviews_count": meta["reviews_count"],
         "price_level": meta["price_level"],
+        "has_wc": bool(meta.get("has_wc", False)),
+        "has_coffee": bool(meta.get("has_coffee", False)),
     }
 
 
@@ -471,6 +473,8 @@ def import_kml_to_trip(
                     matched.rating = sem["rating"]
                 matched.reviews_count = sem["reviews_count"]
                 matched.price_level = sem["price_level"]
+                matched.has_wc = bool(sem.get("has_wc", False))
+                matched.has_coffee = bool(sem.get("has_coffee", False))
                 matched.external_links_json = json.dumps(links, ensure_ascii=False)
                 matched.updated_by = updated_by
                 item["orm_place"] = matched
@@ -506,6 +510,8 @@ def import_kml_to_trip(
                     rating=sem["rating"],
                     reviews_count=sem["reviews_count"],
                     price_level=sem["price_level"],
+                    has_wc=bool(sem.get("has_wc", False)),
+                    has_coffee=bool(sem.get("has_coffee", False)),
                     external_links_json=json.dumps(links, ensure_ascii=False),
                     created_by=updated_by,
                     updated_by=updated_by,

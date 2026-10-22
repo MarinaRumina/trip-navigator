@@ -12,7 +12,10 @@ import { DayTimelineSheet } from "../components/DayTimelineSheet";
 import { GeminiChatDrawer } from "../components/GeminiChatDrawer";
 import { HeaderBar } from "../components/HeaderBar";
 import { MapPreviewOverlay } from "../components/MapPreviewOverlay";
+import { MapToolbar } from "../components/MapToolbar";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
+import { MorningBriefingModal } from "../components/MorningBriefingModal";
+import { ParkingModal } from "../components/ParkingModal";
 import { PlaceCardModal } from "../components/PlaceCardModal";
 import {
   DEFAULT_PLACE_LAYERS,
@@ -142,6 +145,57 @@ vi.mock("../api", () => ({
       },
     ],
     markdown_report: "# Отчет Словакия 2026",
+  }),
+  fetchMorningBriefing: vi.fn().mockResolvedValue({
+    day_number: 1,
+    date_str: "2026-10-24",
+    sunset_time: "16:45",
+    total_drive_min: 45,
+    total_distance_km: 38.5,
+    weather: {
+      day_number: 1,
+      date_str: "2026-10-24",
+      sunset_time: "16:45",
+      min_temp_c: 6,
+      max_temp_c: 13,
+      max_precip_prob_pct: 80,
+      dominant_condition: "rain",
+      morning_temp_c: 8,
+      afternoon_temp_c: 13,
+      evening_temp_c: 6,
+      elevation_delta_note: "В горах на 5°C прохладнее, чем в долине.",
+      stops: [
+        {
+          place_id: 1,
+          name: "Бойницкий замок",
+          lat: 48.7799,
+          lng: 18.5775,
+          eta: "10:00",
+          etd: "12:00",
+          hour: 10,
+          temp_c: 6,
+          precip_prob_pct: 80,
+          wind_speed_kmh: 12,
+          condition: "rain",
+          condition_label: "дождь",
+          is_outdoor: true,
+          rain_warning: "Ожидается дождь на открытой точке — рассмотрите крытую альтернативу или термы",
+        },
+      ],
+    },
+    warnings: ["Дождь 80% в районе Бойнице"],
+    share_text: "[Утренняя сводка] День 1 (2026-10-24)",
+    whatsapp_url: "https://wa.me/?text=test",
+    telegram_url: "https://t.me/share/url?text=test",
+  }),
+  sendMorningBriefing: vi.fn().mockResolvedValue({
+    status: "sent",
+    telegram_sent: true,
+    whatsapp_webhook_sent: true,
+    share_text: "[Утренняя сводка] День 1 (2026-10-24)",
+    whatsapp_url: "https://wa.me/?text=test",
+    telegram_url: "https://t.me/share/url?text=test",
+    detail: "Отправлено",
   }),
 }));
 
@@ -809,6 +863,222 @@ describe("DayTimelineSheet — симуляция маршрута и разре
   );
 });
 
+/**
+ * Тест 7: Проверяет функции Этапа 2:
+ * - Живой погодный бейдж `WeatherBadge` (`+6°C • 80% дождь` + плашка крытой альтернативы / терм) и индикаторы `WC` + `Кофе`.
+ * - Окно «Утренняя сводка дня» (`MorningBriefingModal`) и шаринг в WhatsApp / Telegram.
+ * - Таймер оплаченной парковки (`ParkingModal`: `[+30 мин]`, `[+1 час]`, `[+2 часа]`, `[+3 часа]`, `[Бесплатная]`),
+ *   счетчик в `HeaderBar` (`Парковка: осталось 42 мин`) и Persistent Toast с кнопкой `[Пешком к машине]`.
+ * - Фильтр `[WC + Кофе по пути]` в `MapToolbar` (коридор ≤5 км).
+ * - Гастро-шпаргалку «Что заказать здесь (Шпаргалка по меню)» в `PlaceCardModal` для точек `snack`/`meal`.
+ */
+export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<void> {
+  const onSaveParkingWithTimer = vi.fn().mockResolvedValue(undefined);
+  const onToggleWcCoffee = vi.fn();
+  const onSelectPitStop = vi.fn();
+  const windowOpenSpy = vi
+    .spyOn(window, "open")
+    .mockImplementation(() => null);
+
+  const gastroPlace: Place = {
+    ...MOCK_PLACE,
+    id: 42,
+    name: "Salaš Krajinka",
+    layer_category: "snack",
+    has_wc: true,
+    has_coffee: true,
+  };
+
+  render(
+    <>
+      <HeaderBar
+        trips={[
+          {
+            id: 1,
+            name: "Словакия 2026",
+            slug: "slovakia-2026",
+            base_currency: "EUR",
+            start_date: "2026-10-24",
+            end_date: "2026-10-31",
+            fx_rates: { EUR: 1 },
+          },
+        ]}
+        activeTripSlug="slovakia-2026"
+        onSelectTrip={vi.fn()}
+        onCreateTrip={vi.fn()}
+        onImportKml={vi.fn()}
+        activeUser="Марина"
+        onSelectUser={vi.fn()}
+        onSaveParking={vi.fn()}
+        parkingCountdownLabel="Парковка: осталось 42 мин"
+        isParkingWarning={false}
+        parkingPlace={{ ...MOCK_PLACE, layer_category: "parking" }}
+        totalSpentEur={50}
+        onOpenChat={vi.fn()}
+        onOpenStats={vi.fn()}
+        theme="light"
+        onToggleTheme={vi.fn()}
+        locale="ru"
+        onChangeLocale={vi.fn()}
+        t={TRANSLATIONS.ru}
+      />
+
+      <ParkingModal
+        isOpen={true}
+        parkingPlace={{ ...MOCK_PLACE, layer_category: "parking" }}
+        countdownLabel="Парковка: осталось 42 мин"
+        onClose={vi.fn()}
+        onSaveParkingWithTimer={onSaveParkingWithTimer}
+      />
+
+      <MorningBriefingModal
+        tripSlug="slovakia-2026"
+        dayPlan={{
+          day_number: 1,
+          date: "2026-10-24",
+          title: "День 1: Бойнице",
+          region: "Тренчинский край",
+          start_time: "09:00",
+        }}
+        places={[MOCK_PLACE]}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+
+      <MapToolbar
+        activeDay={1}
+        nearMeMode={false}
+        onSelectDay={vi.fn()}
+        wcCoffeeCorridorMode={true}
+        onToggleWcCoffeeCorridor={onToggleWcCoffee}
+        pitStopCandidates={[{ place: gastroPlace, distanceKm: 1.4 }]}
+        onSelectPitStop={onSelectPitStop}
+        enabledLayers={{}}
+        onToggleLayer={vi.fn()}
+        dimPrimaryRoute={false}
+        onToggleDimPrimary={vi.fn()}
+        searchQuery=""
+        onChangeSearchQuery={vi.fn()}
+        onSearchSubmit={vi.fn()}
+        fixingGpsMode={false}
+        onToggleFixingGps={vi.fn()}
+        t={TRANSLATIONS.ru}
+      />
+
+      <PlaceCardModal
+        tripSlug="slovakia-2026"
+        place={gastroPlace}
+        weatherInfo={{
+          place_id: 42,
+          name: "Salaš Krajinka",
+          lat: 49.08,
+          lng: 19.22,
+          eta: "13:00",
+          etd: "14:00",
+          hour: 13,
+          temp_c: 6,
+          precip_prob_pct: 80,
+          wind_speed_kmh: 15,
+          condition: "rain",
+          condition_label: "дождь",
+          is_outdoor: true,
+          rain_warning:
+            "Ожидается дождь на открытой точке — рассмотрите крытую альтернативу или термы",
+        }}
+        activeUser="Марина"
+        onClose={vi.fn()}
+        onPlaceUpdated={vi.fn()}
+        onExpenseAdded={vi.fn()}
+        t={TRANSLATIONS.ru}
+      />
+
+      <AiToastBanner
+        toasts={[]}
+        actionToasts={[
+          {
+            id: "park-warn-15",
+            message:
+              "Внимание: оплаченное время парковки заканчивается через 15 минут!",
+            createdAtMs: Date.now(),
+            persistent: true,
+            actionLabel: "Пешком к машине",
+            actionUrl: "https://www.google.com/maps/dir/?api=1&travelmode=walking",
+          },
+        ]}
+        onOpenToastTarget={vi.fn()}
+        onDismissToast={vi.fn()}
+        onDismissActionToast={vi.fn()}
+      />
+    </>
+  );
+
+  // 1. Таймер парковки в HeaderBar, быстрые кнопки в ParkingModal и Persistent Toast с кнопкой «Пешком к машине»
+  expect(
+    screen.getByTestId("parking-countdown-badge")
+  ).toHaveTextContent("Парковка: осталось 42 мин");
+  expect(
+    screen.getByText(
+      "Внимание: оплаченное время парковки заканчивается через 15 минут!"
+    )
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByTestId("parking-preset-60"));
+  await waitFor(() => {
+    expect(onSaveParkingWithTimer).toHaveBeenCalledWith("Парковка группы", 60);
+  });
+
+  // 2. Утренняя сводка дня (MorningBriefingModal) и кнопки отправки в WhatsApp / Telegram
+  await waitFor(() => {
+    expect(
+      screen.getByText(/В горах на 5°C прохладнее, чем в долине/)
+    ).toBeInTheDocument();
+  });
+  fireEvent.click(screen.getByTestId("briefing-whatsapp-btn"));
+  await waitFor(() => {
+    expect(windowOpenSpy).toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        /Сводка отправлена через WhatsApp Webhook и открыта в окне чата/
+      )
+    ).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByTestId("briefing-telegram-btn"));
+  await waitFor(() => {
+    expect(
+      screen.getByText(
+        /Утренняя сводка напрямую отправлена ботом в семейный чат Telegram!/
+      )
+    ).toBeInTheDocument();
+  });
+
+  // 3. Погодный радар (+6°C • 80% дождь + плашка крытой альтернативы / терм) и бейджи WC + Кофе
+  expect(screen.getByTestId("weather-badge-42")).toHaveTextContent(
+    "+6°C • 80% дождь"
+  );
+  expect(
+    screen.getByTestId("weather-rain-advisory-42")
+  ).toHaveTextContent("Дождь на открытой точке — крытая альтернатива / термы");
+
+  // 4. Кнопка [WC + Кофе по пути] в MapToolbar и выбор санитарной остановки в радиусе 5 км
+  expect(screen.getByTestId("wc-coffee-filter-btn")).toBeInTheDocument();
+  expect(screen.getByTestId("wc-coffee-corridor-bar")).toHaveTextContent(
+    "Salaš Krajinka"
+  );
+  fireEvent.click(screen.getByText("(1.4 км)"));
+  expect(onSelectPitStop).toHaveBeenCalledWith(gastroPlace);
+
+  // 5. Гастро-шпаргалка «Что заказать здесь (Шпаргалка по меню)» для Salaš Krajinka
+  expect(screen.getByTestId("gastro-cheat-sheet")).toHaveTextContent(
+    "Что заказать здесь (Шпаргалка по меню)"
+  );
+  expect(screen.getByTestId("gastro-cheat-sheet")).toHaveTextContent(
+    "Bryndzové halušky so slaninou"
+  );
+
+  windowOpenSpy.mockRestore();
+}
+
 describe("PlaceCardModal, GeminiChatDrawer, StatsExportModal и MapPreviewOverlay", () => {
   it(
     "открывает PlaceCardModal, загружает .md гид и переключает вкладки Впечатления и Расходы",
@@ -821,5 +1091,9 @@ describe("PlaceCardModal, GeminiChatDrawer, StatsExportModal и MapPreviewOverla
   it(
     "рендерит MarkdownRenderer и проверяет диалог ввода имени, гео-вставку и выбор навигатора в MapPreviewOverlay",
     testMapPreviewOverlayAndMarkdownRendererScenario
+  );
+  it(
+    "проверяет Погодный радар, Утреннюю сводку (WhatsApp/Telegram), Таймер паркомата, фильтр WC + Кофе по пути и Гастро-шпаргалку",
+    testStage2WeatherBriefingParkingGastroScenario
   );
 });

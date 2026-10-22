@@ -98,6 +98,8 @@ class PlaceCreateRequest(BaseModel):
     rating: Optional[float] = Field(None, ge=0.0, le=5.0)
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
+    has_wc: Optional[bool] = None
+    has_coffee: Optional[bool] = None
     created_by: str = "Марина"
     generate_ai_guide: bool = False
 
@@ -133,6 +135,8 @@ class PlaceUpdateRequest(BaseModel):
     rating: Optional[float] = Field(None, ge=0.0, le=5.0)
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
+    has_wc: Optional[bool] = None
+    has_coffee: Optional[bool] = None
     user_review: Optional[str] = None
     force_keep_despite_conflict: Optional[bool] = None
     updated_by: str = "Марина"
@@ -174,6 +178,8 @@ class PlaceResponse(BaseModel):
     rating: Optional[float]
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
+    has_wc: bool = False
+    has_coffee: bool = False
     metadata_verified_at: Optional[datetime] = None
     user_review: Optional[str]
     photos: list[str]
@@ -385,6 +391,8 @@ class ReverseGeocodeResponse(BaseModel):
     rating: Optional[float] = None
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
+    has_wc: bool = False
+    has_coffee: bool = False
 
 
 class EnrichPlacesAIRequest(BaseModel):
@@ -448,4 +456,68 @@ class RouteSegmentGroupResponse(BaseModel):
     is_collapsed: bool = False
     created_at: datetime
     updated_at: datetime
+
+
+class StopWeatherSchema(BaseModel):
+    """Почасовой прогноз погоды Open-Meteo для конкретной точки маршрута на расчетный час прибытия (ETA)."""
+
+    place_id: int
+    name: str
+    lat: float
+    lng: float
+    eta: str
+    etd: str
+    hour: int
+    temp_c: int
+    precip_prob_pct: int
+    wind_speed_kmh: float
+    condition: str
+    condition_label: str
+    is_outdoor: bool = True
+    rain_warning: Optional[str] = None
+
+
+class DayWeatherResponse(BaseModel):
+    """Сводка погоды по точкам маршрута дня с температурами утром/днем/вечером и анализом перепадов высот."""
+
+    day_number: int
+    date_str: str
+    sunset_time: str
+    min_temp_c: int
+    max_temp_c: int
+    max_precip_prob_pct: int
+    dominant_condition: str
+    morning_temp_c: int
+    afternoon_temp_c: int
+    evening_temp_c: int
+    elevation_delta_note: str
+    stops: list[StopWeatherSchema] = Field(default_factory=list)
+
+
+class MorningBriefingResponse(BaseModel):
+    """Утренняя сводка погоды и маршрута дня с готовым текстом для WhatsApp и Telegram."""
+
+    day_number: int
+    date_str: str
+    sunset_time: str
+    total_drive_min: int
+    total_distance_km: float
+    weather: DayWeatherResponse
+    warnings: list[str] = Field(default_factory=list)
+    share_text: str
+    whatsapp_url: str
+    telegram_url: str
+
+
+class SendBriefingResponse(BaseModel):
+    """Результат отправки утренней сводки в Telegram Bot API и/или WhatsApp Webhook."""
+
+    status: str = "ok"
+    telegram_sent: bool = False
+    whatsapp_webhook_sent: bool = False
+    share_text: str
+    whatsapp_url: str
+    telegram_url: str
+    detail: str = ""
+
 

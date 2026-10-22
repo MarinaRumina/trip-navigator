@@ -17,8 +17,10 @@ import {
   deleteRouteGroup,
   discardUnconfirmedStop,
   enrichPlacesWithAI,
+  fetchDayWeather,
   fetchEveningHotelLinks,
   fetchExpenses,
+  fetchMorningBriefing,
   fetchPlaceLayers,
   fetchPlaces,
   fetchRouteGroups,
@@ -28,6 +30,7 @@ import {
   reorderDayPlaces,
   reverseGeocodePoint,
   saveParkingLocation,
+  sendMorningBriefing,
   unloopDayPlaces,
   updatePlace,
   updateRouteGroup,
@@ -42,25 +45,35 @@ import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
 import { HeaderBar } from "./components/HeaderBar";
 import { MapView } from "./components/MapView";
+import {
+  MorningBriefingModal,
+  buildClientFallbackBriefingText,
+  openTelegramBriefingShare,
+  openWhatsAppBriefingShare,
+} from "./components/MorningBriefingModal";
+import { ParkingModal } from "./components/ParkingModal";
 import { PlaceCardModal } from "./components/PlaceCardModal";
 import { DEFAULT_PLACE_LAYERS } from "./components/PlaceLayerSelector";
 import { StatsExportModal } from "./components/StatsExportModal";
 import { UnplannedStopsBar } from "./components/UnplannedStopsBar";
 import { formatAiProgressStage, useAiTasks } from "./hooks/useAiTasks";
 import { useGeoTracker } from "./hooks/useGeoTracker";
+import { useParkingTimer } from "./hooks/useParkingTimer";
 import { useThemeAndDirection } from "./hooks/useThemeAndDirection";
 import {
   ActionToastItem,
   CalculateRouteResponse,
+  DayPlan,
   HotelLinksResponse,
   LayerCategory,
   ParticipantName,
   Place,
   PlaceLayer,
   RouteSegmentGroup,
+  StopWeatherInfo,
   TransportMode,
   TripSettings,
-   UnconfirmedStop,
+  UnconfirmedStop,
   UndoHistoryEntry,
 } from "./types";
 
@@ -112,6 +125,11 @@ export const App: React.FC = () => {
   const [undoStack, setUndoStack] = useState<UndoHistoryEntry[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+  const [isMorningBriefingOpen, setIsMorningBriefingOpen] = useState(false);
+  const [isParkingModalOpen, setIsParkingModalOpen] = useState(false);
+  const [dayWeatherMap, setDayWeatherMap] = useState<
+    Record<number, StopWeatherInfo>
+  >({});
   const [actionToasts, setActionToasts] = useState<ActionToastItem[]>([]);
   const [enrichProgress, setEnrichProgress] =
     useState<AiEnrichProgressState | null>(null);
@@ -123,7 +141,12 @@ export const App: React.FC = () => {
   const pushActionToast = useCallback(
     (
       message: string,
-      options?: { persistent?: boolean; onUndo?: () => void }
+      options?: {
+        persistent?: boolean;
+        onUndo?: () => void;
+        actionLabel?: string;
+        actionUrl?: string;
+      }
     ) => {
       const id = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const isPersistent = Boolean(options?.persistent);
@@ -135,6 +158,8 @@ export const App: React.FC = () => {
           createdAtMs: Date.now(),
           persistent: isPersistent,
           onUndo: options?.onUndo,
+          actionLabel: options?.actionLabel,
+          actionUrl: options?.actionUrl,
         },
       ]);
       if (!isPersistent) {
@@ -145,6 +170,21 @@ export const App: React.FC = () => {
     },
     [dismissActionToast]
   );
+
+  // Автоматическое открытие «Утренней сводки дня» при первом запуске утром (проверка по localStorage YYYY-MM-DD)
+  useEffect(() => {
+    try {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const storageKey = "trippilot_morning_briefing_seen_date";
+      const lastSeen = window.localStorage.getItem(storageKey);
+      if (lastSeen !== todayIso) {
+        window.localStorage.setItem(storageKey, todayIso);
+        setIsMorningBriefingOpen(true);
+      }
+    } catch {
+      /* ignore storage restrictions in restricted environment */
+    }
+  }, []);
 
   const executeUndoEntry = useCallback(
     async (entry: UndoHistoryEntry) => {
@@ -206,6 +246,7 @@ export const App: React.FC = () => {
   }, [activeTripSlug]);
 
   const geo = useGeoTracker(activeTripSlug, activeUser, refreshTripData);
+  const parkingTimer = useParkingTimer(geo.parkingPlace, pushActionToast);
   const aiTasks = useAiTasks();
 
   const firstActiveTask = aiTasks.activeTasks[0];
@@ -262,6 +303,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (activeDay === null) {
       setRouteResult(null);
+      setDayWeatherMap({});
       return;
     }
     calculateDayRoute(activeTripSlug, {
@@ -271,6 +313,16 @@ export const App: React.FC = () => {
     })
       .then(setRouteResult)
       .catch(() => setRouteResult(null));
+
+    fetchDayWeather(activeTripSlug, activeDay)
+      .then((res) => {
+        const nextMap: Record<number, StopWeatherInfo> = {};
+        for (const item of res.stops || []) {
+          nextMap[item.place_id] = item;
+        }
+        setDayWeatherMap(nextMap);
+      })
+      .catch(() => setDayWeatherMap({}));
   }, [activeTripSlug, activeDay, places, previewPlaceId]);
 
   const handleCreateTrip = async (name: string) => {
@@ -385,6 +437,69 @@ export const App: React.FC = () => {
     });
     await geo.refreshGpsState();
     await refreshTripData();
+  };
+
+  const handleSaveParkingWithTimer = async (
+    note: string,
+    durationMin: number | null
+  ) => {
+    const lat = geo.consensus?.lat || 48.7799;
+    const lng = geo.consensus?.lng || 18.5775;
+    await saveParkingLocation(activeTripSlug, {
+      lat,
+      lng,
+      note: note || "Парковка группы",
+      user_name: activeUser,
+      duration_min: durationMin,
+    });
+    await geo.refreshGpsState();
+    await refreshTripData();
+    if (durationMin && durationMin > 0) {
+      pushActionToast(`Парковка сохранена: таймер на ${durationMin} мин запущен`);
+    } else {
+      pushActionToast("Бесплатная парковка сохранена");
+    }
+  };
+
+  const activeDayPlan: DayPlan = {
+    day_number: activeDay ?? 1,
+    date: routeResult?.date_str || "2026-10-24",
+    title: `День ${activeDay ?? 1}`,
+    region: "Словакия",
+    start_time: "09:00",
+  };
+
+  const handleShareDayWhatsApp = async () => {
+    const dayNum = activeDay ?? 1;
+    try {
+      const res = await fetchMorningBriefing(activeTripSlug, dayNum);
+      openWhatsAppBriefingShare(res.share_text);
+      void sendMorningBriefing(activeTripSlug, dayNum, activeUser);
+    } catch {
+      openWhatsAppBriefingShare(
+        buildClientFallbackBriefingText(activeDayPlan, places)
+      );
+    }
+  };
+
+  const handleShareDayTelegram = async () => {
+    const dayNum = activeDay ?? 1;
+    try {
+      const res = await sendMorningBriefing(
+        activeTripSlug,
+        dayNum,
+        activeUser
+      );
+      if (res.telegram_sent) {
+        pushActionToast("Утренняя сводка дня отправлена в Telegram-чат");
+      } else {
+        openTelegramBriefingShare(res.share_text);
+      }
+    } catch {
+      openTelegramBriefingShare(
+        buildClientFallbackBriefingText(activeDayPlan, places)
+      );
+    }
   };
 
   const handleAddUnplannedPlace = async (
@@ -1182,6 +1297,9 @@ export const App: React.FC = () => {
         activeUser={activeUser}
         onSelectUser={setActiveUser}
         onSaveParking={handleSaveParking}
+        onOpenParkingModal={() => setIsParkingModalOpen(true)}
+        parkingCountdownLabel={parkingTimer.countdownLabel}
+        isParkingWarning={parkingTimer.isWarning15m}
         parkingPlace={geo.parkingPlace}
         totalSpentEur={totalSpentEur}
         onOpenChat={() => setIsChatOpen(true)}
@@ -1300,6 +1418,7 @@ export const App: React.FC = () => {
           <DayTimelineSheet
             activeDay={activeDay}
             places={places}
+            weatherByPlaceId={dayWeatherMap}
             layers={placeLayers}
             routeResult={routeResult}
             previewPlaceId={previewPlaceId}
@@ -1321,6 +1440,9 @@ export const App: React.FC = () => {
             onReorderPlaces={handleReorderPlaces}
             onUnloopDay={handleUnloopDay}
             onOpenPlaceModal={setSelectedPlace}
+            onOpenMorningBriefing={() => setIsMorningBriefingOpen(true)}
+            onShareDayWhatsApp={handleShareDayWhatsApp}
+            onShareDayTelegram={handleShareDayTelegram}
             focusedPlaceId={focusedPlaceId}
             selectedLegStopId={selectedLegStopId}
             onFocusPlace={handleFocusSinglePlace}
@@ -1365,6 +1487,9 @@ export const App: React.FC = () => {
       <PlaceCardModal
         tripSlug={activeTripSlug}
         place={selectedPlace}
+        weatherInfo={
+          selectedPlace ? dayWeatherMap[selectedPlace.id] || null : null
+        }
         layers={placeLayers}
         onCreateCustomLayer={handleCreateCustomLayer}
         activeUser={activeUser}
@@ -1389,6 +1514,26 @@ export const App: React.FC = () => {
           aiTasks.startPlaceGuideTask(activeTripSlug, pl, mode, activeUser)
         }
         t={t}
+      />
+
+      <MorningBriefingModal
+        tripSlug={activeTripSlug}
+        dayPlan={activeDayPlan}
+        places={places}
+        isOpen={isMorningBriefingOpen}
+        onClose={() => setIsMorningBriefingOpen(false)}
+        onSelectPlace={(pl) => {
+          setIsMorningBriefingOpen(false);
+          setSelectedPlace(pl);
+        }}
+      />
+
+      <ParkingModal
+        isOpen={isParkingModalOpen}
+        parkingPlace={geo.parkingPlace}
+        countdownLabel={parkingTimer.countdownLabel}
+        onClose={() => setIsParkingModalOpen(false)}
+        onSaveParkingWithTimer={handleSaveParkingWithTimer}
       />
 
       <GeminiChatDrawer

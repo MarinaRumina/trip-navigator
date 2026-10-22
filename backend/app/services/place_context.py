@@ -135,6 +135,38 @@ def extract_kml_notes_section(markdown_text: str) -> str:
     return cleaned.strip()
 
 
+def is_food_or_cafe_place(name: str, layer_category: str) -> bool:
+    """Проверяет, относится ли точка к категории еды, кафе, сыроварен или колыб (`snack`, `meal`, `food`).
+
+    Args:
+        name (str): Название точки маршрута.
+        layer_category (str): Категория слоя точки.
+
+    Returns:
+        bool: `True`, если локация является гастрономической точкой.
+    """
+    if (layer_category or "").lower() in ("snack", "meal", "food"):
+        return True
+    n_low = (name or "").lower()
+    return any(
+        kw in n_low
+        for kw in (
+            "колыб",
+            "koliba",
+            "салаш",
+            "salaš",
+            "salas",
+            "ресторан",
+            "reštaurácia",
+            "кафе",
+            "kaviareň",
+            "сыроварн",
+            "пекарн",
+            "кондитер",
+        )
+    )
+
+
 async def build_place_guide_prompt(
     db: Session,
     place: Place,
@@ -142,6 +174,9 @@ async def build_place_guide_prompt(
     mode: str = "generate",
 ) -> tuple[str, str]:
     """Строит верифицированный промпт для генерации/дополнения гида точки без гео-галлюцинаций.
+
+    Для гастрономических точек (`snack`, `meal`, `food`) обязательно включает блок
+    «Что заказать здесь (Шпаргалка по меню)» с 3–5 блюдами на словацком языке, переводом и ценой.
 
     Args:
         db (Session): Сессия базы данных поездки.
@@ -159,6 +194,7 @@ async def build_place_guide_prompt(
         or existing_md_text.strip()
         or "Заметки отсутствуют"
     )
+    is_gastro = is_food_or_cafe_place(place.name, place.layer_category)
 
     facts_header = (
         f"ЛОКАЦИЯ: «{place.name}» (День {place.day_number or 1}, категория: {place.layer_category}, "
@@ -178,11 +214,21 @@ async def build_place_guide_prompt(
         f"где речь идет о грунтовых дорогах/крутых перевалах и реально важен клиренс).\n\n"
     )
 
+    gastro_instruction = (
+        "\nОБЯЗАТЕЛЬНО добавь отдельный раздел `## Что заказать здесь (Шпаргалка по меню)`:\n"
+        "Укажи 3–5 главных местных блюд или специалитетов именно этого места в формате списка:\n"
+        "- **Оригинальное название на местном языке (например, Bryndzové halušky)** — перевод на русский и краткое описание вкуса (~9–12 € / чел.)\n"
+        "Это нужно, чтобы легко найти блюдо в меню или показать официанту."
+        if is_gastro
+        else ""
+    )
+
     if mode == "append" and existing_md_text.strip():
         task_instruction = (
             "Дополни существующую заметку проверенными интересными фактами, практическими советами "
             "(парковка, логистика, билеты или порядок действий на месте), а также укажи актуальный рейтинг Google "
             "(например, ★ 4.8) и ценовой диапазон / стоимость билета в евро (€) на русском языке в формате Markdown."
+            + gastro_instruction
         )
     else:
         task_instruction = (
@@ -192,6 +238,7 @@ async def build_place_guide_prompt(
             "для логистических/дорожных точек — точная памятка действий),\n"
             "2) На что обратить внимание на месте,\n"
             "3) Практические советы (парковка, подъезд, сколько времени заложить, стоимость входа/чека)."
+            + gastro_instruction
         )
 
     return facts_header + task_instruction, verified_address

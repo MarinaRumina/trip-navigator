@@ -180,6 +180,8 @@ def serialize_place(place: Place) -> PlaceResponse:
         rating=place.rating,
         reviews_count=getattr(place, "reviews_count", None),
         price_level=getattr(place, "price_level", None),
+        has_wc=bool(getattr(place, "has_wc", False)),
+        has_coffee=bool(getattr(place, "has_coffee", False)),
         metadata_verified_at=getattr(place, "metadata_verified_at", None),
         user_review=place.user_review,
         photos=photos,
@@ -370,6 +372,16 @@ async def create_place(
     rating_val = payload.rating if payload.rating is not None else enriched_meta["rating"]
     reviews_val = payload.reviews_count if payload.reviews_count is not None else enriched_meta["reviews_count"]
     price_val = payload.price_level if payload.price_level is not None else enriched_meta["price_level"]
+    has_wc_val = (
+        bool(payload.has_wc)
+        if payload.has_wc is not None
+        else bool(enriched_meta.get("has_wc", False))
+    )
+    has_coffee_val = (
+        bool(payload.has_coffee)
+        if payload.has_coffee is not None
+        else bool(enriched_meta.get("has_coffee", False))
+    )
     cached_elev = (
         payload.elevation_m
         if payload.elevation_m is not None
@@ -400,6 +412,8 @@ async def create_place(
         rating=float(rating_val) if rating_val is not None else None,
         reviews_count=int(reviews_val) if reviews_val is not None else None,
         price_level=str(price_val) if price_val else None,
+        has_wc=has_wc_val,
+        has_coffee=has_coffee_val,
         external_links_json=json.dumps(default_links, ensure_ascii=False),
         created_by=payload.created_by,
         updated_by=payload.created_by,

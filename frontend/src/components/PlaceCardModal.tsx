@@ -35,6 +35,7 @@ import {
   Place,
   PlaceLayer,
   PlaceStatus,
+  StopWeatherInfo,
   TransportMode,
 } from "../types";
 import { buildNavigationLinks } from "../utils/navigationLinks";
@@ -45,10 +46,12 @@ import {
   PlaceRatingPriceBadges,
 } from "./PlaceLayerSelector";
 import { PlaceReviewsTab } from "./PlaceReviewsTab";
+import { WeatherBadge } from "./WeatherBadge";
 
 export interface PlaceCardModalProps {
   tripSlug: string;
   place: Place | null;
+  weatherInfo?: StopWeatherInfo | null;
   layers?: PlaceLayer[];
   onCreateCustomLayer?: (payload: {
     title_ru: string;
@@ -78,6 +81,7 @@ export interface PlaceCardModalProps {
 export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
   tripSlug,
   place,
+  weatherInfo,
   layers,
   onCreateCustomLayer,
   activeUser,
@@ -249,6 +253,17 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
     onPlaceUpdated(updated);
   };
 
+  const handleToggleAmenity = async (
+    field: "has_wc" | "has_coffee",
+    nextVal: boolean
+  ) => {
+    const updated = await updatePlace(tripSlug, place.id, {
+      [field]: nextVal,
+      updated_by: activeUser,
+    });
+    onPlaceUpdated(updated);
+  };
+
   return (
     <div
       role="dialog"
@@ -272,7 +287,11 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
                 rating={place.rating}
                 reviewsCount={place.reviews_count}
                 priceLevel={place.price_level}
+                hasWc={place.has_wc}
+                hasCoffee={place.has_coffee}
+                onToggleAmenity={handleToggleAmenity}
               />
+              <WeatherBadge weather={weatherInfo} />
               <a
                 href={navLinks.waze}
                 target="_blank"
@@ -343,6 +362,7 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
           {activeTab === "guide" && (
             <PlaceGuideTab
               placeName={place.name}
+              layerCategory={place.layer_category}
               markdown={markdown}
               onChangeMarkdown={setMarkdown}
               isEditingMd={isEditingMd}

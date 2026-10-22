@@ -5,6 +5,7 @@
  */
 import React, { useState } from "react";
 import {
+  Bath,
   BedDouble,
   Bike,
   Briefcase,
@@ -435,10 +436,14 @@ export interface PlaceRatingPriceBadgesProps {
   rating?: number | null;
   reviewsCount?: number | null;
   priceLevel?: string | null;
+  hasWc?: boolean;
+  hasCoffee?: boolean;
+  onToggleAmenity?: (field: "has_wc" | "has_coffee", nextVal: boolean) => void;
 }
 
 /**
- * Компактные информационные бейджи оценки Google Maps (`4.8`) и стоимости билетов / чека (`€–€€€`).
+ * Компактные информационные бейджи оценки Google Maps (`4.8`), стоимости билетов / чека (`€–€€€`)
+ * и санитарных индикаторов `WC` и `Кофе` (`has_wc`, `has_coffee`).
  *
  * @param props Свойства `PlaceRatingPriceBadgesProps`.
  * @returns JSX-элемент бейджей или `null`.
@@ -447,8 +452,19 @@ export const PlaceRatingPriceBadges: React.FC<PlaceRatingPriceBadgesProps> = ({
   rating,
   reviewsCount,
   priceLevel,
+  hasWc,
+  hasCoffee,
+  onToggleAmenity,
 }) => {
-  if (rating == null && !priceLevel) return null;
+  if (
+    rating == null &&
+    !priceLevel &&
+    !hasWc &&
+    !hasCoffee &&
+    !onToggleAmenity
+  ) {
+    return null;
+  }
 
   const formattedReviews =
     reviewsCount && reviewsCount >= 1000
@@ -485,6 +501,52 @@ export const PlaceRatingPriceBadges: React.FC<PlaceRatingPriceBadgesProps> = ({
           <Ticket className="w-3 h-3 text-primary shrink-0" />
           <span>{priceLevel}</span>
         </span>
+      )}
+      {(hasWc || onToggleAmenity) && (
+        <button
+          type="button"
+          disabled={!onToggleAmenity}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleAmenity?.("has_wc", !hasWc);
+          }}
+          title={
+            onToggleAmenity
+              ? "Нажмите, чтобы отметить/снять наличие туалета (WC)"
+              : "Есть туалет (WC)"
+          }
+          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold border ${
+            hasWc
+              ? "bg-surface text-primary border-border"
+              : "bg-surface text-muted-foreground border-border opacity-55"
+          } ${onToggleAmenity ? "cursor-pointer hover:bg-muted" : "cursor-default"}`}
+        >
+          <Bath className="w-3 h-3 shrink-0" />
+          <span>WC</span>
+        </button>
+      )}
+      {(hasCoffee || onToggleAmenity) && (
+        <button
+          type="button"
+          disabled={!onToggleAmenity}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleAmenity?.("has_coffee", !hasCoffee);
+          }}
+          title={
+            onToggleAmenity
+              ? "Нажмите, чтобы отметить/снять наличие кофе"
+              : "Есть кофе / горячие напитки"
+          }
+          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold border ${
+            hasCoffee
+              ? "bg-surface text-amber-500 border-border"
+              : "bg-surface text-muted-foreground border-border opacity-55"
+          } ${onToggleAmenity ? "cursor-pointer hover:bg-muted" : "cursor-default"}`}
+        >
+          <Coffee className="w-3 h-3 shrink-0" />
+          <span>Кофе</span>
+        </button>
       )}
     </span>
   );

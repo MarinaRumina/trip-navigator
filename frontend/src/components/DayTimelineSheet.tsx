@@ -14,11 +14,14 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  CloudSun,
   ExternalLink as ExternalLinkIcon,
   Eye,
+  MessageCircle,
   RotateCcw,
   Route,
   Search,
+  Send,
   Sparkles,
   Sunset,
   Undo2,
@@ -33,6 +36,7 @@ import {
   PlaceLayer,
   RouteSegmentGroup,
   RouteStopETA,
+  StopWeatherInfo,
   TransportMode,
 } from "../types";
 import { NavCoord } from "../utils/navigationLinks";
@@ -61,6 +65,7 @@ type str = string;
 export interface DayTimelineSheetProps {
   activeDay: number;
   places: Place[];
+  weatherByPlaceId?: Record<number, StopWeatherInfo>;
   layers?: PlaceLayer[];
   routeResult: CalculateRouteResponse | null;
   previewPlaceId: number | null;
@@ -97,6 +102,9 @@ export interface DayTimelineSheetProps {
   onPostponePlace: (place: Place, targetDay: number) => Promise<void>;
   onRestoreSkippedPlace: (place: Place) => Promise<void>;
   onOpenPlaceModal: (place: Place) => void;
+  onOpenMorningBriefing?: () => void;
+  onShareDayWhatsApp?: () => void;
+  onShareDayTelegram?: () => void;
   focusedPlaceId?: number | null;
   selectedLegStopId?: number | null;
   onFocusPlace?: (place: Place) => void;
@@ -139,6 +147,7 @@ export interface DayTimelineSheetProps {
 export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   activeDay,
   places,
+  weatherByPlaceId,
   layers,
   routeResult,
   previewPlaceId,
@@ -160,6 +169,9 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   onPostponePlace,
   onRestoreSkippedPlace,
   onOpenPlaceModal,
+  onOpenMorningBriefing,
+  onShareDayWhatsApp,
+  onShareDayTelegram,
   focusedPlaceId = null,
   selectedLegStopId = null,
   onFocusPlace,
@@ -469,6 +481,45 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {onOpenMorningBriefing && (
+            <button
+              type="button"
+              onClick={onOpenMorningBriefing}
+              data-testid="day-header-briefing-btn"
+              title="Открыть утреннюю сводку погоды и маршрута дня"
+              className="flex items-center gap-1 bg-card hover:bg-muted text-primary border border-primary/40 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+            >
+              <CloudSun className="w-3.5 h-3.5 shrink-0" />
+              <span>Сводка дня</span>
+            </button>
+          )}
+
+          {onShareDayWhatsApp && (
+            <button
+              type="button"
+              onClick={onShareDayWhatsApp}
+              data-testid="day-header-whatsapp-btn"
+              title="Отправить сводку дня в WhatsApp"
+              className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>В WhatsApp</span>
+            </button>
+          )}
+
+          {onShareDayTelegram && (
+            <button
+              type="button"
+              onClick={onShareDayTelegram}
+              data-testid="day-header-telegram-btn"
+              title="Отправить сводку дня в Telegram"
+              className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+            >
+              <Send className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>В Telegram</span>
+            </button>
+          )}
+
           {onUnloopDay && (
             <button
               type="button"
@@ -766,6 +817,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                   followingActiveStops={followingActiveStops}
                   canStartNewSegment={canStartNewSegment}
                   etaInfo={stopEtaMap.get(place.id)}
+                  weatherInfo={weatherByPlaceId?.[place.id]}
                   previewPlaceId={previewPlaceId}
                   isHighlighted={
                     focusedPlaceId === place.id ||
@@ -904,6 +956,8 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                       rating={cand.rating}
                       reviewsCount={cand.reviews_count}
                       priceLevel={cand.price_level}
+                      hasWc={cand.has_wc}
+                      hasCoffee={cand.has_coffee}
                     />
                   </div>
                   <div className="flex items-center gap-1 shrink-0">

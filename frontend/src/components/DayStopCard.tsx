@@ -30,6 +30,7 @@ import {
   PlaceLayer,
   RouteSegmentGroup,
   RouteStopETA,
+  StopWeatherForecast,
   TransportMode,
 } from "../types";
 import { NavCoord } from "../utils/navigationLinks";
@@ -41,6 +42,7 @@ import {
   TransportModeToggle,
 } from "./PlaceLayerSelector";
 import { FollowingStopOption, PlaceGroupBadges } from "./RouteGroupBar";
+import { WeatherBadge } from "./WeatherBadge";
 
 export interface DayStopCardProps {
   place: Place;
@@ -49,6 +51,7 @@ export interface DayStopCardProps {
   followingActiveStops?: FollowingStopOption[];
   canStartNewSegment?: boolean;
   etaInfo?: RouteStopETA;
+  weatherInfo?: StopWeatherForecast | null;
   previewPlaceId: number | null;
   isHighlighted: boolean;
   isLegSelected: boolean;
@@ -117,6 +120,7 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
   followingActiveStops = [],
   canStartNewSegment,
   etaInfo,
+  weatherInfo,
   previewPlaceId,
   isHighlighted,
   isLegSelected,
@@ -490,6 +494,8 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
           rating={place.rating}
           reviewsCount={place.reviews_count}
           priceLevel={place.price_level}
+          hasWc={place.has_wc}
+          hasCoffee={place.has_coffee}
         />
 
         <div onClick={(e) => e.stopPropagation()}>
@@ -551,13 +557,15 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
         )}
       </div>
 
-      {/* РЯД 3 (Тайминг и перегон): Время ETA — ETD + [-15] (X мин осмотр) [+15] + плашка +X мин (Y км) + рельеф */}
+      {/* РЯД 3 (Тайминг и перегон): Время ETA — ETD + Погода + [-15] (X мин осмотр) [+15] + плашка +X мин (Y км) + рельеф */}
       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
         {etaInfo && (
           <span className="font-semibold text-foreground">
             {etaInfo.eta} — {etaInfo.etd}
           </span>
         )}
+
+        <WeatherBadge weather={weatherInfo} />
 
         <div
           onClick={(e) => e.stopPropagation()}

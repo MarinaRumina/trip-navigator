@@ -8,6 +8,7 @@
 - `POST /api/trips/{trip_slug}/parking` — сохранение пина «Где мы припарковались» с маршрутом пешком.
 """
 
+from datetime import datetime, timedelta, timezone
 import json
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
@@ -244,6 +245,21 @@ def save_parking_pin(
     lng = float(payload["lng"])
     note = payload.get("note") or "Парковка автомобиля"
     user_name = payload.get("user_name") or "Марина"
+    duration_min_raw = payload.get("duration_min")
+    paid_until_raw = payload.get("paid_until")
+
+    now_ts = utc_now()
+    paid_until_dt: datetime | None = None
+    if isinstance(paid_until_raw, str) and paid_until_raw.strip():
+        try:
+            parsed_dt = datetime.fromisoformat(paid_until_raw.replace("Z", "+00:00"))
+            if parsed_dt.tzinfo is not None:
+                parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+            paid_until_dt = parsed_dt
+        except Exception:
+            paid_until_dt = None
+    elif isinstance(duration_min_raw, (int, float)) and int(duration_min_raw) > 0:
+        paid_until_dt = now_ts + timedelta(minutes=int(duration_min_raw))
 
     walking_links = [
         {
@@ -269,7 +285,9 @@ def save_parking_pin(
             status="visited",
             is_active_in_route=False,
             is_unplanned=True,
-            arrived_at=utc_now(),
+            arrived_at=now_ts,
+            departed_at=paid_until_dt,
+            planned_duration_min=int(duration_min_raw) if isinstance(duration_min_raw, (int, float)) and int(duration_min_raw) > 0 else 0,
             user_review=note,
             external_links_json=json.dumps(walking_links, ensure_ascii=False),
             created_by=user_name,
@@ -280,11 +298,13 @@ def save_parking_pin(
         parking.name = f"Парковка: {note}"
         parking.lat = lat
         parking.lng = lng
-        parking.arrived_at = utc_now()
+        parking.arrived_at = now_ts
+        parking.departed_at = paid_until_dt
+        parking.planned_duration_min = int(duration_min_raw) if isinstance(duration_min_raw, (int, float)) and int(duration_min_raw) > 0 else 0
         parking.user_review = note
         parking.external_links_json = json.dumps(walking_links, ensure_ascii=False)
         parking.updated_by = user_name
-        parking.updated_at = utc_now()
+        parking.updated_at = now_ts
 
     db.commit()
     db.refresh(parking)
@@ -355,5 +375,7 @@ async def reverse_geocode_point_endpoint(
         rating=float(meta["rating"]) if meta["rating"] is not None else None,
         reviews_count=int(meta["reviews_count"]) if meta["reviews_count"] is not None else None,
         price_level=str(meta["price_level"]) if meta["price_level"] else None,
+        has_wc=bool(meta.get("has_wc", False)),
+        has_coffee=bool(meta.get("has_coffee", False)),
     )
 

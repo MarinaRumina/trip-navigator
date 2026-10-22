@@ -9,7 +9,15 @@
  * при кликах по карте Leaflet и не сдвигало верстку (CLS = 0).
  */
 import React, { useEffect, useRef } from "react";
-import { BookOpen, CheckCircle2, MessageSquare, Undo2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  MessageSquare,
+  Navigation,
+  Undo2,
+  X,
+} from "lucide-react";
 import { CompletedAiToast } from "../hooks/useAiTasks";
 import { ActionToastItem } from "../types";
 
@@ -65,13 +73,34 @@ export const AiToastBanner: React.FC<AiToastBannerProps> = ({
         <div
           key={act.id}
           data-persistent={act.persistent ? "true" : "false"}
-          className="bg-card/95 backdrop-blur-md text-foreground border border-primary rounded-2xl shadow-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold"
+          className={`bg-card/95 backdrop-blur-md text-foreground rounded-2xl shadow-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold ${
+            act.persistent
+              ? "border-2 border-red-500"
+              : "border border-primary"
+          }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
-            <span className="truncate">{act.message}</span>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {act.persistent ? (
+              <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
+            )}
+            <span className={act.persistent ? "leading-snug" : "truncate"}>
+              {act.message}
+            </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {act.actionUrl && act.actionLabel && (
+              <a
+                href={act.actionUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 bg-accent text-primary-foreground px-2.5 py-1 rounded-lg text-[11px] font-bold hover:opacity-90 transition-opacity"
+              >
+                <Navigation className="w-3 h-3 shrink-0" />
+                <span>{act.actionLabel}</span>
+              </a>
+            )}
             {act.onUndo && (
               <button
                 type="button"

@@ -8,8 +8,8 @@
 
 1. **[Архитектура и реализованные модули](./architecture_and_implemented_modules.md)**
    - Файловая архитектура хранения (`File-First + SQLite WAL per Trip` в `data/trips/{trip_slug}/`).
-   - Схема всех таблиц базы данных SQLite ([`backend/app/models.py`](../backend/app/models.py)).
-   - Бизнес-сервисы бэкенда: KML-парсер с неразрушающим Upsert, маршрутизатор OSRM + расчет зимнего заката `astral`, мульти-девайс GPS-консенсус и Stay-Point детектор, цепочка ИИ-моделей Gemini + резервный API.
+   - Схема всех таблиц базы данных SQLite ([`backend/app/models.py`](../backend/app/models.py)), включая `WeatherCache` и индикаторы `has_wc` / `has_coffee`.
+   - Бизнес-сервисы бэкенда: KML-парсер с неразрушающим Upsert, маршрутизатор OSRM + расчет зимнего заката `astral`, живой почасовой погодный радар Open-Meteo (`weather_service.py`), утренняя сводка и авто-рассылка в Telegram / WhatsApp (`notifications.py`), мульти-девайс GPS-консенсус и Stay-Point детектор, цепочка ИИ-моделей Gemini + резервный API с гастро-разговорником.
    - Модульные роутеры FastAPI и компонентная архитектура фронтенда (React 18 + Leaflet).
 
 2. **[Финансовые расчеты и мультивалютная конвертация](./financial_calculations_and_currency.md)**
@@ -22,7 +22,7 @@
    - Правила двунаправленной верстки (`dir="ltr"` для русского языка и `dir="rtl"` для иврита) на логических свойствах Tailwind (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`, `text-end`).
 
 4. **[Каталог тестов и руководство по запуску (`pytest` & `Vitest`)](./run_tests.md)**
-   - Полный реестр всех 37 тестов бэкенда ([`backend/tests/`](../backend/tests/)) и 12 тестов фронтенда ([`frontend/src/__tests__/`](../frontend/src/__tests__/)) с описанием проверяемых сценариев.
+   - Полный реестр всех 41 теста бэкенда ([`backend/tests/`](../backend/tests/)) и 14 тестов фронтенда ([`frontend/src/__tests__/`](../frontend/src/__tests__/)) с описанием проверяемых сценариев.
    - Шпаргалка команд для запуска всех тестов сразу (`make test`), по модулям или по имени одной конкретной функции (`make test-k`, `make test-t`).
 
 5. **[Как запускать и обновлять автодокументацию](./how_to_run_documentation.md)**

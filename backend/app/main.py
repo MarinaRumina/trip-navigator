@@ -5,9 +5,10 @@
 стартовый маршрут поездки по умолчанию `slovakia-2026`.
 """
 
+import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
-from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -15,7 +16,9 @@ from fastapi.responses import FileResponse
 from app.config import DEFAULT_TRIP_SLUG, get_trip_dir
 from app.database import create_session_for_trip
 from app.models import Place
-from app.routers import ai, expenses, geo, places, routing, trips
+from app.routers import ai, expenses, geo, places, routing, trips, weather
+from app.services.notifications import morning_briefing_scheduler_loop
+from app.services.place_metadata import infer_wc_and_coffee
 
 INITIAL_SLOVAKIA_PLACES = [
     {
@@ -101,7 +104,15 @@ INITIAL_SLOVAKIA_PLACES = [
         "rating": 4.7,
         "reviews_count": 14800,
         "price_level": "€–€€",
-        "guide": "# Salaš Krajinka\n\nЗнаменитая ферма-сыроварня у Ружомберока: свежий овечий сыр, брынзовые галушки и горячая выпечка.",
+        "guide": (
+            "# Salaš Krajinka\n\n"
+            "Знаменитая ферма-сыроварня у Ружомберока: свежий овечий сыр, брынзовые галушки и горячая выпечка.\n\n"
+            "## Что заказать здесь (Шпаргалка по меню)\n"
+            "- **Bryndzové halušky so slaninou** — традиционные словацкие картофельные галушки с овечьей брынзой и хрустящими шкварками (~8.50–10 € / чел.)\n"
+            "- **Domáca kapustnica** — густой наваристый суп из квашеной капусты с копчеными колбасками и лесными грибами (~5.50 € / чел.)\n"
+            "- **Čerstvý ovčí syr & Korbačiky** — свежий фермерский овечий сыр и копченые сырные косички из собственной сыроварни (~4–6 €)\n"
+            "- **Teplé oškvarkové pagáče** — горячие слоеные булочки со шкварками прямо из дровяной печи (~1.80 €)\n"
+        ),
     },
     {
         "slug": "fun_besenova_thermal",
@@ -136,6 +147,9 @@ def seed_default_slovakia_trip_if_empty() -> None:
                     "url": f"https://www.google.com/maps/search/?api=1&query={item['lat']},{item['lng']}",
                 }
             ]
+            has_wc, has_coffee = infer_wc_and_coffee(
+                item["name"], item["guide"], item["layer_category"]
+            )
             place = Place(
                 slug=item["slug"],
                 name=item["name"],
@@ -154,6 +168,8 @@ def seed_default_slovakia_trip_if_empty() -> None:
                 rating=item.get("rating"),
                 reviews_count=item.get("reviews_count"),
                 price_level=item.get("price_level"),
+                has_wc=has_wc,
+                has_coffee=has_coffee,
                 external_links_json=json.dumps(links, ensure_ascii=False),
                 created_by="Марина",
                 updated_by="Марина",
@@ -167,10 +183,16 @@ def seed_default_slovakia_trip_if_empty() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Жизненный цикл FastAPI: инициализирует демо-данные Словакии вне тестовой среды."""
+    """Жизненный цикл FastAPI: инициализирует демо-данные Словакии и фоновый планировщик утренней сводки."""
+    scheduler_task: asyncio.Task | None = None
     if not os.getenv("PYTEST_CURRENT_TEST"):
         seed_default_slovakia_trip_if_empty()
-    yield
+        scheduler_task = asyncio.create_task(morning_briefing_scheduler_loop())
+    try:
+        yield
+    finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
 
 
 app = FastAPI(
@@ -193,6 +215,7 @@ app.include_router(places.router)
 app.include_router(places.layers_router)
 app.include_router(places.route_groups_router)
 app.include_router(routing.router)
+app.include_router(weather.router)
 app.include_router(geo.router)
 app.include_router(expenses.router)
 app.include_router(ai.router)
