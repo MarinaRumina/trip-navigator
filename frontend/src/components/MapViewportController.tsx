@@ -3,7 +3,7 @@
  * Отвечает за:
  * - Автоматическое масштабирование (`fitBounds`) по всем точкам дня ТОЛЬКО при переключении таба дня
  *   (`activeDay` / `nearMeMode`) или смене поездки (`tripSlug`), без дрожания при переключении чекбоксов.
- * - Плавный наезд камеры (`flyTo` с зумом `>= 16`) при выборе карточки места в списке или клике по карте.
+ * - Плавный наезд камеры (`flyTo` с комфортным обзорным зумом `15`) при выборе карточки места в списке или клике по карте.
  * - Масштабирование (`fitBounds` с `padding: [40, 40]` и `maxZoom: 15`) при выборе участка дороги (`Leg`).
  */
 import React, { useEffect, useRef } from "react";
@@ -74,7 +74,7 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
   const focusedLat = focusedCoords ? focusedCoords[0] : null;
   const focusedLng = focusedCoords ? focusedCoords[1] : null;
 
-  // Плавное приближение (flyTo, zoom >= 16) к выбранной точке маршрута (когда не выбран участок дороги)
+  // Плавное приближение (flyTo, комфортный обзорный zoom = 15) к выбранной точке маршрута
   useEffect(() => {
     if (
       !map ||
@@ -87,9 +87,7 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
       return;
     }
     try {
-      const currentZoom =
-        typeof map.getZoom === "function" ? map.getZoom() : 13;
-      map.flyTo([focusedLat, focusedLng], Math.max(currentZoom, 16), {
+      map.flyTo([focusedLat, focusedLng], 15, {
         duration: 0.65,
       });
     } catch {
@@ -100,7 +98,7 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
   const previewLat = previewCoords ? previewCoords[0] : null;
   const previewLng = previewCoords ? previewCoords[1] : null;
 
-  // Плавное центрирование и приближение (zoom >= 16) к произвольной точке клика на карте
+  // Плавное центрирование и приближение (zoom = 15) к произвольной точке клика на карте
   useEffect(() => {
     if (
       !map ||
@@ -111,9 +109,7 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
       return;
     }
     try {
-      const currentZoom =
-        typeof map.getZoom === "function" ? map.getZoom() : 13;
-      map.flyTo([previewLat, previewLng], Math.max(currentZoom, 16), {
+      map.flyTo([previewLat, previewLng], 15, {
         duration: 0.6,
       });
     } catch {

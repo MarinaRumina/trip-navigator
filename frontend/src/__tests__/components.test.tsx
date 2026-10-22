@@ -405,6 +405,8 @@ export function testDayTimelineConflictResolutionScenario(): void {
           color: "#3b82f6",
           place_ids: [1, 2],
           is_collapsed: false,
+          created_at: "2026-10-22T10:00:00Z",
+          updated_at: "2026-10-22T10:00:00Z",
         },
         {
           id: 102,
@@ -413,6 +415,8 @@ export function testDayTimelineConflictResolutionScenario(): void {
           color: "#10b981",
           place_ids: [2, 3],
           is_collapsed: false,
+          created_at: "2026-10-22T10:00:00Z",
+          updated_at: "2026-10-22T10:00:00Z",
         },
       ]}
       selectedPlaceIds={[1, 2]}
@@ -423,6 +427,9 @@ export function testDayTimelineConflictResolutionScenario(): void {
       onCreateRouteGroup={vi.fn().mockResolvedValue(undefined)}
       onAddPlacesToGroup={vi.fn().mockResolvedValue(undefined)}
       onRemovePlaceFromGroup={vi.fn().mockResolvedValue(undefined)}
+      canUndo={true}
+      undoLabel="удаление точки"
+      onUndo={vi.fn()}
       hotelLinks={null}
       onLoadHotelLinks={vi.fn()}
       t={TRANSLATIONS.ru}
@@ -432,16 +439,20 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(screen.getByText(/Не успеваем до закрытия/)).toBeInTheDocument();
   expect(screen.getByText(/\+25 мин крюк/)).toBeInTheDocument();
   expect(screen.getByText(/ОПАЗДЫВАЕТЕ В АЭРОПОРТ/)).toBeInTheDocument();
-  expect(screen.getByText("↗ Подъем +42 м")).toBeInTheDocument();
+  expect(screen.getByText("Подъем +42 м")).toBeInTheDocument();
   expect(screen.getByText("Вход ~15 €")).toBeInTheDocument();
   expect(screen.getByText("Пешком от парковки")).toBeInTheDocument();
-  expect(screen.getByText("☑️ Выбор")).toBeInTheDocument();
+  expect(screen.getByText("Выбор")).toBeInTheDocument();
+  expect(screen.getByText("Отменить")).toBeInTheDocument();
+  // Сквозная порядковая нумерация (#1, #2, #3...) активных точек маршрута
+  expect(screen.getByTestId("stop-order-badge-1")).toHaveTextContent("#1");
+  expect(screen.getByTestId("stop-order-badge-2")).toHaveTextContent("#2");
   expect(screen.getAllByText("Участок до замка").length).toBeGreaterThanOrEqual(1);
   expect(screen.getAllByText("Замок и мост").length).toBeGreaterThanOrEqual(1);
-  expect(screen.getAllByText("В навигатор ▾").length).toBeGreaterThanOrEqual(1);
+  expect(screen.getAllByText("В навигатор").length).toBeGreaterThanOrEqual(1);
 
-  // Проверяем кнопку [✓ Принять в маршрут] в баннере What-If
-  fireEvent.click(screen.getByText("✓ Принять в маршрут"));
+  // Проверяем кнопку [Принять в маршрут] в баннере What-If
+  fireEvent.click(screen.getByText("Принять в маршрут"));
   expect(onAcceptPreviewPlace).toHaveBeenCalledWith(3);
 
   // Проверяем кнопки быстрых пресетов над развилкой [Вариант 1] | [Вариант 2] | [Включить оба]
@@ -594,9 +605,10 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
         actionToasts={[
           {
             id: "act-1",
-            message: "Точка «Бойницкий замок» включена в маршрут",
+            message: "Точка «Бойницкий замок» удалена из маршрута",
             createdAtMs: Date.now(),
             persistent: false,
+            onUndo: onOpenToastTarget,
           },
         ]}
         onOpenToastTarget={onOpenToastTarget}
@@ -614,8 +626,10 @@ export async function testChatAndStatsModalsScenario(): Promise<void> {
     screen.getByText(/Гид для «Бойницкий замок» готов!/)
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/Точка «Бойницкий замок» включена в маршрут/)
+    screen.getByText(/Точка «Бойницкий замок» удалена из маршрута/)
   ).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Отменить"));
+  expect(onOpenToastTarget).toHaveBeenCalled();
   fireEvent.click(screen.getByText("Открыть гид"));
   expect(onOpenToastTarget).toHaveBeenCalled();
 

@@ -35,6 +35,10 @@ from app.schemas import (
     PlaceResponse,
     PlaceUpdateRequest,
 )
+from app.services.elevation_walking import (
+    backfill_places_elevations,
+    get_cached_elevation,
+)
 from app.services.gemini_agent import (
     ERROR_PREFIX,
     ask_ai_navigator_with_meta,
@@ -45,6 +49,7 @@ from app.services.geo_insert import (
     normalize_day_sort_orders,
     shift_day_sort_orders_for_insertion,
 )
+from app.services.geo_tracker import reverse_geocode_nominatim
 from app.services.kml_importer import slugify
 from app.services.place_context import build_place_guide_prompt
 from app.services.place_layers import get_layer_by_slug, seed_place_layers
@@ -169,6 +174,7 @@ def serialize_place(place: Place) -> PlaceResponse:
         arrived_at=place.arrived_at,
         departed_at=place.departed_at,
         actual_duration_min=place.actual_duration_min,
+        elevation_m=getattr(place, "elevation_m", None),
         rating=place.rating,
         reviews_count=getattr(place, "reviews_count", None),
         price_level=getattr(place, "price_level", None),
@@ -185,13 +191,18 @@ def serialize_place(place: Place) -> PlaceResponse:
 @router.get("", response_model=list[PlaceResponse])
 def list_places(
     trip_slug: str,
+    background_tasks: BackgroundTasks,
     day_number: int | None = None,
     db: Session = Depends(get_db),
 ) -> list[PlaceResponse]:
     """Возвращает все точки маршрута поездки, отсортированные по дню и порядковому номеру.
 
+    Если в базе есть точки без сохраненной высоты (`elevation_m is None`), запускает
+    разовое фоновое заполнение высот через Open-Meteo Elevation API.
+
     Args:
         trip_slug (str): Идентификатор поездки.
+        background_tasks (BackgroundTasks): Фоновый менеджер задач FastAPI.
         day_number (int | None): Опциональный фильтр по конкретному дню.
         db (Session): Сессия базы данных поездки.
 
@@ -202,6 +213,8 @@ def list_places(
     if day_number is not None:
         query = query.filter(Place.day_number == day_number)
     places = query.order_by(Place.day_number.asc(), Place.sort_order.asc(), Place.id.asc()).all()
+    if any(getattr(p, "elevation_m", None) is None for p in places):
+        background_tasks.add_task(backfill_places_elevations, trip_slug)
     return [serialize_place(p) for p in places]
 
 
@@ -337,6 +350,11 @@ async def create_place(
     rating_val = payload.rating if payload.rating is not None else enriched_meta["rating"]
     reviews_val = payload.reviews_count if payload.reviews_count is not None else enriched_meta["reviews_count"]
     price_val = payload.price_level if payload.price_level is not None else enriched_meta["price_level"]
+    cached_elev = (
+        payload.elevation_m
+        if payload.elevation_m is not None
+        else get_cached_elevation(db, payload.lat, payload.lng)
+    )
 
     place = Place(
         slug=slug,
@@ -358,6 +376,7 @@ async def create_place(
         close_time=payload.close_time,
         requires_daylight=payload.requires_daylight,
         planned_duration_min=planned_duration_min,
+        elevation_m=float(cached_elev) if cached_elev is not None else None,
         rating=float(rating_val) if rating_val is not None else None,
         reviews_count=int(reviews_val) if reviews_val is not None else None,
         price_level=str(price_val) if price_val else None,
@@ -379,6 +398,8 @@ async def create_place(
             encoding="utf-8",
         )
 
+    if place.elevation_m is None:
+        background_tasks.add_task(backfill_places_elevations, trip_slug, [place.id])
     if payload.generate_ai_guide:
         background_tasks.add_task(_generate_place_guide_background, trip_slug, place.id)
 
@@ -391,26 +412,45 @@ async def create_place(
     return serialize_place(place)
 
 
+async def _refresh_dragged_place_background(
+    trip_slug: str, place_id: int, new_lat: float, new_lng: float
+) -> None:
+    """В фоне обновляет высоту над уровнем моря (`elevation_m`) и адрес перетащенной точки."""
+    await backfill_places_elevations(trip_slug, [place_id])
+    try:
+        geo = await reverse_geocode_nominatim(new_lat, new_lng)
+        resolved_title = geo.get("formatted_title") or geo.get("name")
+        if resolved_title:
+            with create_session_for_trip(trip_slug) as bg_db:
+                pl = bg_db.query(Place).filter(Place.id == place_id).first()
+                if pl and (
+                    pl.layer_category == "waypoint"
+                    or pl.name.startswith("Точка трассы")
+                    or pl.name.startswith("Трасса:")
+                    or pl.name.startswith("Точка на карте")
+                ):
+                    pl.name = (
+                        f"Трасса: {resolved_title}"
+                        if pl.layer_category == "waypoint"
+                        and not resolved_title.startswith("Трасса")
+                        else resolved_title
+                    )
+                    bg_db.commit()
+    except Exception:
+        pass
+
+
 @router.patch("/{place_id}", response_model=PlaceResponse)
 def update_place(
     trip_slug: str,
     place_id: int,
     payload: PlaceUpdateRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> PlaceResponse:
-    """Обновляет поля точки маршрута (чекбокс маршрута, пропуск, перенос на другой день, отзыв).
+    """Обновляет поля точки маршрута (координаты после перетаскивания, чекбокс маршрута, пропуск, перенос).
 
-    При переносе точки на другой день (`postponed_to_day`) сохраняет исходный день
-    в `postponed_from_day` и переводит точку на целевой день.
-
-    Args:
-        trip_slug (str): Идентификатор поездки.
-        place_id (int): ID обновляемой точки.
-        payload (PlaceUpdateRequest): Поля для частичного обновления.
-        db (Session): Сессия БД поездки.
-
-    Returns:
-        PlaceResponse: Обновленная точка маршрута.
+    При изменении координат (`lat`, `lng`) запускает фоновое обновление высоты `elevation_m` и адреса.
     """
     place = db.query(Place).filter(Place.id == place_id).first()
     if not place:
@@ -418,6 +458,10 @@ def update_place(
 
     update_data = payload.model_dump(exclude_unset=True)
     user_name = update_data.pop("updated_by", "Марина")
+    coords_changed = (
+        ("lat" in update_data and update_data["lat"] is not None and abs(float(update_data["lat"]) - place.lat) > 1e-6)
+        or ("lng" in update_data and update_data["lng"] is not None and abs(float(update_data["lng"]) - place.lng) > 1e-6)
+    )
 
     if "postponed_to_day" in update_data and update_data["postponed_to_day"] is not None:
         target_day = update_data["postponed_to_day"]
@@ -430,6 +474,17 @@ def update_place(
 
     for field, val in update_data.items():
         setattr(place, field, val)
+
+    if coords_changed and "elevation_m" not in update_data:
+        cached_elev = get_cached_elevation(db, place.lat, place.lng)
+        place.elevation_m = float(cached_elev) if cached_elev is not None else None
+        background_tasks.add_task(
+            _refresh_dragged_place_background,
+            trip_slug,
+            place.id,
+            place.lat,
+            place.lng,
+        )
 
     if place.arrived_at and place.departed_at and place.departed_at >= place.arrived_at:
         place.actual_duration_min = max(
@@ -545,7 +600,7 @@ def save_place_guide(
     md_path = get_trip_dir(trip_slug) / "places" / f"{place.slug}.md"
     if payload.append:
         existing = md_path.read_text(encoding="utf-8") if md_path.exists() else f"# {place.name}\n"
-        final_content = f"{existing.rstrip()}\n\n## 📌 Из беседы с ИИ-Штурманом\n\n{payload.markdown_content.strip()}\n"
+        final_content = f"{existing.rstrip()}\n\n## Из беседы с ИИ-Штурманом\n\n{payload.markdown_content.strip()}\n"
     else:
         final_content = payload.markdown_content
     md_path.write_text(final_content, encoding="utf-8")

@@ -90,6 +90,7 @@ class PlaceCreateRequest(BaseModel):
     close_time: Optional[str] = None
     requires_daylight: bool = True
     planned_duration_min: int = 60
+    elevation_m: Optional[float] = None
     rating: Optional[float] = Field(None, ge=0.0, le=5.0)
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
@@ -124,6 +125,7 @@ class PlaceUpdateRequest(BaseModel):
     arrived_at: Optional[datetime] = None
     departed_at: Optional[datetime] = None
     actual_duration_min: Optional[int] = None
+    elevation_m: Optional[float] = None
     rating: Optional[float] = Field(None, ge=0.0, le=5.0)
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None
@@ -164,6 +166,7 @@ class PlaceResponse(BaseModel):
     arrived_at: Optional[datetime]
     departed_at: Optional[datetime]
     actual_duration_min: Optional[int]
+    elevation_m: Optional[float] = None
     rating: Optional[float]
     reviews_count: Optional[int] = None
     price_level: Optional[str] = None

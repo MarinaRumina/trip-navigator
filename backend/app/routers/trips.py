@@ -11,7 +11,15 @@
 
 import json
 from typing import Any
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
 from sqlalchemy.orm import Session
 
 from app.config import (
@@ -24,6 +32,7 @@ from app.config import (
 from app.database import create_session_for_trip, get_db, log_audit
 from app.models import AuditLog, Expense, Place, TripSettings
 from app.schemas import TripCreateRequest, TripSettingsResponse
+from app.services.elevation_walking import backfill_places_elevations
 from app.services.gemini_agent import load_trip_context
 from app.services.kml_importer import import_kml_to_trip, slugify
 
@@ -187,6 +196,7 @@ def update_trip_context(
 @router.post("/{trip_slug}/import-kml")
 async def upload_and_import_kml(
     trip_slug: str,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     updated_by: str = Form("Марина"),
     db: Session = Depends(get_db),
@@ -195,6 +205,7 @@ async def upload_and_import_kml(
 
     Args:
         trip_slug (str): Идентификатор поездки.
+        background_tasks (BackgroundTasks): Фоновый менеджер задач FastAPI.
         file (UploadFile): Загруженный KML-файл из Google My Maps.
         updated_by (str): Имя участника, загрузившего карту.
         db (Session): Сессия базы данных поездки.
@@ -212,6 +223,7 @@ async def upload_and_import_kml(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Ошибка парсинга KML: {exc}") from exc
 
+    background_tasks.add_task(backfill_places_elevations, trip_slug)
     log_audit(
         db,
         updated_by,

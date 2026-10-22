@@ -9,7 +9,7 @@
  * при кликах по карте Leaflet и не сдвигало верстку (CLS = 0).
  */
 import React, { useEffect, useRef } from "react";
-import { BookOpen, CheckCircle2, MessageSquare, X } from "lucide-react";
+import { BookOpen, CheckCircle2, MessageSquare, Undo2, X } from "lucide-react";
 import { CompletedAiToast } from "../hooks/useAiTasks";
 import { ActionToastItem } from "../types";
 
@@ -60,27 +60,42 @@ export const AiToastBanner: React.FC<AiToastBannerProps> = ({
       aria-live="polite"
       className="fixed bottom-4 end-4 z-[1100] flex flex-col gap-2 max-w-sm w-full p-0 bg-transparent border-0 m-0"
     >
-      {/* Тип Б: Быстрые информационные Toast-уведомления (4 сек) */}
+      {/* Тип Б: Быстрые информационные Toast-уведомления (4 сек) и постоянные статусные уведомления */}
       {actionToasts.map((act) => (
         <div
           key={act.id}
           data-persistent={act.persistent ? "true" : "false"}
           className="bg-card/95 backdrop-blur-md text-foreground border border-primary rounded-2xl shadow-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
-            <span>{act.message}</span>
+            <span className="truncate">{act.message}</span>
           </div>
-          {onDismissActionToast && (
-            <button
-              type="button"
-              onClick={() => onDismissActionToast(act.id)}
-              aria-label="Закрыть уведомление"
-              className="text-muted-foreground hover:text-foreground p-0.5 shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {act.onUndo && (
+              <button
+                type="button"
+                onClick={() => {
+                  act.onUndo?.();
+                  onDismissActionToast?.(act.id);
+                }}
+                className="inline-flex items-center gap-1 bg-accent text-primary-foreground px-2 py-0.5 rounded-lg text-[11px] font-bold hover:opacity-90 transition-opacity"
+              >
+                <Undo2 className="w-3 h-3 shrink-0" />
+                <span>Отменить</span>
+              </button>
+            )}
+            {onDismissActionToast && (
+              <button
+                type="button"
+                onClick={() => onDismissActionToast(act.id)}
+                aria-label="Закрыть уведомление"
+                className="text-muted-foreground hover:text-foreground p-0.5 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       ))}
 

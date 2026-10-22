@@ -76,6 +76,7 @@ export interface MapViewProps {
     nextPlaceId: number | null,
     customName?: string
   ) => Promise<void>;
+  onMovePlace?: (place: Place, lat: number, lng: number) => Promise<void>;
   consensus: ConsensusLocation | null;
   onManualFixGps: (lat: number, lng: number) => Promise<void>;
   onAddUnplannedPlace: (
@@ -122,6 +123,7 @@ export const MapView: React.FC<MapViewProps> = ({
   onSelectPlaceMulti,
   onLongPressPlace,
   onInsertShapingWaypoint,
+  onMovePlace,
   consensus,
   onManualFixGps,
   onAddUnplannedPlace,
@@ -450,6 +452,26 @@ export const MapView: React.FC<MapViewProps> = ({
         : null,
     [places, selectedLegStop]
   );
+
+  // Сквозная порядковая нумерация (1, 2, 3...) для активных точек маршрута дня на карте
+  const stopOrderMap = useMemo(() => {
+    const map = new Map<number, number>();
+    if (activeDay === null && !nearMeMode) return map;
+    const orderedActive = places
+      .filter(
+        (p) =>
+          (activeDay === null ||
+            p.day_number === activeDay ||
+            p.id === previewPlaceId) &&
+          p.status !== "skipped" &&
+          (p.is_active_in_route || p.id === previewPlaceId)
+      )
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    orderedActive.forEach((p, idx) => {
+      map.set(p.id, idx + 1);
+    });
+    return map;
+  }, [places, activeDay, nearMeMode, previewPlaceId]);
 
   return (
     <section className="flex-1 flex flex-col bg-background overflow-hidden relative">
@@ -810,12 +832,33 @@ export const MapView: React.FC<MapViewProps> = ({
               legEndpointIds.has(pl.id) ||
               highlightedRangePlaceIds.has(pl.id) ||
               selectedPlaceIds.includes(pl.id);
+            const stopOrderNum = stopOrderMap.get(pl.id) ?? null;
+            const isDraggable =
+              Boolean(onMovePlace) &&
+              (pl.layer_category === "waypoint" || isHighlighted);
             const baseColor = getLayerColorHex(pl.layer_category, layers);
+            const sizePx = isHighlighted ? 28 : stopOrderNum != null ? 22 : 16;
+            const borderColor = isHighlighted ? "#f59e0b" : "#ffffff";
+            const borderWidth = isHighlighted ? 3 : 2;
+            const opacityVal = isHighlighted ? 1.0 : isDimmed ? 0.45 : 0.95;
+            const placeIcon = L.divIcon({
+              className: "numbered-place-marker",
+              html: `<div data-stop-order="${
+                stopOrderNum ?? ""
+              }" style="width:${sizePx}px;height:${sizePx}px;border-radius:9999px;background:${baseColor};border:${borderWidth}px solid ${borderColor};color:#ffffff;font-weight:800;font-size:${
+                isHighlighted ? 12 : 10
+              }px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.45);opacity:${opacityVal};cursor:${
+                isDraggable ? "grab" : "pointer"
+              };">${stopOrderNum != null ? stopOrderNum : ""}</div>`,
+              iconSize: [sizePx, sizePx],
+              iconAnchor: [sizePx / 2, sizePx / 2],
+            });
             return (
-              <CircleMarker
+              <Marker
                 key={pl.id}
-                center={[pl.lat, pl.lng]}
-                radius={isHighlighted ? 12 : 8}
+                position={[pl.lat, pl.lng]}
+                draggable={isDraggable}
+                icon={placeIcon}
                 eventHandlers={{
                   mousedown: () => {
                     if (!onLongPressPlace) return;
@@ -832,6 +875,18 @@ export const MapView: React.FC<MapViewProps> = ({
                     if (markerLongPressTimerRef.current) {
                       window.clearTimeout(markerLongPressTimerRef.current);
                       markerLongPressTimerRef.current = null;
+                    }
+                  },
+                  dragend: (e) => {
+                    if (!onMovePlace) return;
+                    const marker = e.target as L.Marker;
+                    const pos = marker.getLatLng();
+                    if (pos) {
+                      void onMovePlace(
+                        pl,
+                        Number(pos.lat.toFixed(5)),
+                        Number(pos.lng.toFixed(5))
+                      );
                     }
                   },
                   click: (e: L.LeafletMouseEvent) => {
@@ -862,18 +917,19 @@ export const MapView: React.FC<MapViewProps> = ({
                     onFocusPlace?.(pl);
                   },
                 }}
-                pathOptions={{
-                  color: isHighlighted ? "#f59e0b" : baseColor,
-                  fillColor: baseColor,
-                  weight: isHighlighted ? 4 : 2,
-                  fillOpacity: isHighlighted ? 1.0 : isDimmed ? 0.4 : 0.85,
-                  opacity: isHighlighted ? 1.0 : isDimmed ? 0.4 : 1.0,
-                }}
               >
-                <Tooltip direction="top">{pl.name}</Tooltip>
+                <Tooltip direction="top">
+                  {stopOrderNum != null
+                    ? `#${stopOrderNum} ${pl.name}`
+                    : pl.name}
+                </Tooltip>
                 <Popup>
                   <div className="space-y-1 text-xs">
-                    <div className="font-bold">{pl.name}</div>
+                    <div className="font-bold">
+                      {stopOrderNum != null
+                        ? `#${stopOrderNum} ${pl.name}`
+                        : pl.name}
+                    </div>
                     <PlaceRatingPriceBadges
                       rating={pl.rating}
                       reviewsCount={pl.reviews_count}
@@ -910,7 +966,7 @@ export const MapView: React.FC<MapViewProps> = ({
                     </div>
                   </div>
                 </Popup>
-              </CircleMarker>
+              </Marker>
             );
           })}
         </MapContainer>

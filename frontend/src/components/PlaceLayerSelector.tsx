@@ -1,12 +1,14 @@
 /**
  * Модуль динамической системы слоев / типов точек (`PlaceLayerSelector`),
  * 1-клик переключателя режима движения (`TransportModeToggle`) и бейджей
- * рейтинга Google Maps (`★ 4.8`) и уровня цен (`€–€€€`) (`PlaceRatingPriceBadges`).
+ * рейтинга Google Maps (`4.8`) и уровня цен (`€–€€€`) (`PlaceRatingPriceBadges`).
  */
 import React, { useState } from "react";
 import {
   BedDouble,
+  Bike,
   Briefcase,
+  Bus,
   Camera,
   Car,
   Check,
@@ -365,16 +367,16 @@ export const TRANSPORT_MODE_OPTIONS: Array<{
   value: TransportMode;
   label: string;
 }> = [
-  { value: "driving", label: "🚗 На авто" },
-  { value: "walking", label: "🚶 Пешком" },
-  { value: "pass_through", label: "🛣️ Точка трассы" },
-  { value: "transit", label: "🚌 Транспорт" },
-  { value: "cycling", label: "🚲 Вело/Самокат" },
+  { value: "driving", label: "На авто" },
+  { value: "walking", label: "Пешком" },
+  { value: "pass_through", label: "Точка трассы" },
+  { value: "transit", label: "Транспорт" },
+  { value: "cycling", label: "Вело/Самокат" },
 ];
 
 /**
  * Всегда видимый компактный выпадающий селектор (`<select>`) способа достижения точки:
- * `🚗 На авто`, `🚶 Пешком`, `🛣️ Точка трассы`, `🚌 Транспорт`, `🚲 Вело/Самокат`.
+ * `На авто`, `Пешком`, `Точка трассы`, `Транспорт`, `Вело/Самокат` с векторной SVG-иконкой.
  *
  * @param props Свойства `TransportModeToggleProps`.
  * @returns JSX-элемент выпадающего селектора режима передвижения.
@@ -400,6 +402,10 @@ export const TransportModeToggle: React.FC<TransportModeToggleProps> = ({
         <Footprints className="w-3 h-3 text-green-500 shrink-0" />
       ) : safeMode === "pass_through" ? (
         <Route className="w-3 h-3 text-muted-foreground shrink-0" />
+      ) : safeMode === "transit" ? (
+        <Bus className="w-3 h-3 text-primary shrink-0" />
+      ) : safeMode === "cycling" ? (
+        <Bike className="w-3 h-3 text-primary shrink-0" />
       ) : (
         <Car className="w-3 h-3 text-primary shrink-0" />
       )}
@@ -432,7 +438,7 @@ export interface PlaceRatingPriceBadgesProps {
 }
 
 /**
- * Компактные информационные бейджи оценки Google Maps (`★ 4.8`) и стоимости билетов / чека (`€–€€€`).
+ * Компактные информационные бейджи оценки Google Maps (`4.8`) и стоимости билетов / чека (`€–€€€`).
  *
  * @param props Свойства `PlaceRatingPriceBadgesProps`.
  * @returns JSX-элемент бейджей или `null`.
@@ -457,8 +463,8 @@ export const PlaceRatingPriceBadges: React.FC<PlaceRatingPriceBadgesProps> = ({
         <span
           title={
             reviewsCount
-              ? `Оценка в Google Maps: ★ ${rating.toFixed(1)} (${reviewsCount} отзывов)`
-              : `Оценка в Google Maps: ★ ${rating.toFixed(1)}`
+              ? `Оценка в Google Maps: ${rating.toFixed(1)} (${reviewsCount} отзывов)`
+              : `Оценка в Google Maps: ${rating.toFixed(1)}`
           }
           className="inline-flex items-center gap-0.5 bg-surface text-amber-500 border border-border rounded px-1.5 py-0.5 font-semibold"
         >

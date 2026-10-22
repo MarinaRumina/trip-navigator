@@ -52,6 +52,12 @@ export interface HeaderBarProps {
   locale: SupportedLocale;
   onChangeLocale: (loc: SupportedLocale) => void;
   activeAiTaskLabel?: string | null;
+  enrichProgress?: {
+    isOpen: boolean;
+    stepTitle: string;
+    percent: number;
+    isFinished?: boolean;
+  } | null;
   t: TranslationDictionary;
 }
 
@@ -80,6 +86,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   locale,
   onChangeLocale,
   activeAiTaskLabel,
+  enrichProgress,
   t,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -158,14 +165,30 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               onClick={() => onEnrichPlacesAi()}
+              disabled={Boolean(enrichProgress?.isOpen && !enrichProgress.isFinished)}
               title="Пакетная проверка типов мест, входных билетов (на 1 чел.) и рейтингов Google Maps через ИИ"
-              className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded-lg px-2 py-1.5 text-xs font-semibold"
+              className="relative overflow-hidden flex items-center gap-1.5 bg-surface hover:bg-muted text-primary border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-90"
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">
-                ✨ Обновить данные точек через ИИ
-              </span>
-              <span className="xl:hidden">✨ ИИ-данные</span>
+              {enrichProgress?.isOpen && !enrichProgress.isFinished ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span className="truncate max-w-[240px]">
+                    {enrichProgress.stepTitle} ({Math.round(enrichProgress.percent)}%)
+                  </span>
+                  <span
+                    className="absolute bottom-0 start-0 h-0.5 bg-accent transition-all duration-300"
+                    style={{ width: `${Math.min(100, Math.max(5, Math.round(enrichProgress.percent)))}%` }}
+                  />
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline">
+                    Обновить данные точек через ИИ
+                  </span>
+                  <span className="xl:hidden">ИИ-данные</span>
+                </>
+              )}
             </button>
           )}
         </div>

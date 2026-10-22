@@ -14,13 +14,16 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
-from app.models import ElevationCache, utc_now
+from app.database import create_session_for_trip
+from app.models import ElevationCache, Place, utc_now
 from app.services.kml_importer import haversine_meters
 
 OPEN_METEO_ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
 BASE_WALK_SPEED_M_PER_MIN = 3500.0 / 60.0  # 3.5 км/ч (~58.33 м/мин)
 WALK_PATH_FACTOR = 1.25
 STEEP_DOWNHILL_GRADE_THRESHOLD = 0.08  # 8% уклон
+
+_MEMORY_ELEVATION_CACHE: dict[str, float] = {}
 
 
 def build_elevation_key(lat: float, lng: float) -> str:
@@ -29,31 +32,39 @@ def build_elevation_key(lat: float, lng: float) -> str:
 
 
 def get_cached_elevation(db: Session | None, lat: float, lng: float) -> float | None:
-    """Читает сохраненную высоту над уровнем моря из SQLite (`ElevationCache`)."""
+    """Читает сохраненную высоту над уровнем моря из памяти или SQLite (`ElevationCache`)."""
+    key = build_elevation_key(lat, lng)
+    if key in _MEMORY_ELEVATION_CACHE:
+        return _MEMORY_ELEVATION_CACHE[key]
     if db is None:
         return None
-    key = build_elevation_key(lat, lng)
     row = db.query(ElevationCache).filter(ElevationCache.coord_key == key).first()
-    return float(row.elevation_m) if row else None
+    if row is not None:
+        val = float(row.elevation_m)
+        _MEMORY_ELEVATION_CACHE[key] = val
+        return val
+    return None
 
 
 def save_cached_elevation(
     db: Session | None, lat: float, lng: float, elevation_m: float
 ) -> None:
-    """Сохраняет высоту точки над уровнем моря в таблицу `ElevationCache` (SQLite)."""
+    """Сохраняет высоту точки над уровнем моря в память и таблицу `ElevationCache` (SQLite)."""
+    key = build_elevation_key(lat, lng)
+    val = float(elevation_m)
+    _MEMORY_ELEVATION_CACHE[key] = val
     if db is None:
         return
-    key = build_elevation_key(lat, lng)
     row = db.query(ElevationCache).filter(ElevationCache.coord_key == key).first()
     if not row:
         row = ElevationCache(
             coord_key=key,
-            elevation_m=float(elevation_m),
+            elevation_m=val,
             updated_at=utc_now(),
         )
         db.add(row)
     else:
-        row.elevation_m = float(elevation_m)
+        row.elevation_m = val
         row.updated_at = utc_now()
     db.commit()
 
@@ -153,9 +164,9 @@ def compute_walking_minutes_and_slope(
 
     slope_warning: str | None = None
     if elev_int >= 5:
-        slope_warning = f"↗ Подъем +{elev_int} м"
+        slope_warning = f"Подъем +{elev_int} м"
     elif elev_int <= -5:
-        slope_warning = f"↘ Спуск {elev_int} м"
+        slope_warning = f"Спуск {elev_int} м"
 
     return {
         "walk_min": walk_min,
@@ -171,9 +182,84 @@ async def calculate_walking_leg(
     lng1: float,
     lat2: float,
     lng2: float,
+    h1_override: float | None = None,
+    h2_override: float | None = None,
 ) -> dict[str, Any]:
-    """Полный расчет пешего перехода между двумя координатами с запросом высот Open-Meteo."""
+    """Полный расчет пешего перехода между двумя координатами с приоритетом сохраненных высот из БД (`Place.elevation_m`)."""
     raw_hav_m = haversine_meters(lat1, lng1, lat2, lng2)
     walk_dist_m = raw_hav_m * WALK_PATH_FACTOR
+    if h1_override is not None and h2_override is not None:
+        return compute_walking_minutes_and_slope(
+            walk_dist_m, float(h1_override), float(h2_override)
+        )
     h1, h2 = await fetch_pair_elevations(db, lat1, lng1, lat2, lng2)
-    return compute_walking_minutes_and_slope(walk_dist_m, h1, h2)
+    return compute_walking_minutes_and_slope(
+        walk_dist_m,
+        float(h1_override) if h1_override is not None else h1,
+        float(h2_override) if h2_override is not None else h2,
+    )
+
+
+async def backfill_places_elevations(
+    trip_slug: str,
+    place_ids: list[int] | None = None,
+) -> int:
+    """Пакетно заполняет и сохраняет высоты `Place.elevation_m` в БД для точек поездки.
+
+    Если высота уже есть в `ElevationCache` или `_MEMORY_ELEVATION_CACHE`, записывает её сразу.
+    Для остальных точек делает пакетный запрос (до 80 координат за раз) к Open-Meteo Elevation API.
+
+    Args:
+        trip_slug (str): Идентификатор поездки.
+        place_ids (list[int] | None): Опциональный список конкретных ID точек (например, при создании или `dragend`).
+
+    Returns:
+        int: Количество точек, для которых была сохранена высота `elevation_m`.
+    """
+    updated_count = 0
+    with create_session_for_trip(trip_slug) as db:
+        query = db.query(Place)
+        if place_ids:
+            query = query.filter(Place.id.in_(place_ids))
+        else:
+            query = query.filter(Place.elevation_m.is_(None))
+        places_to_fill = query.all()
+        if not places_to_fill:
+            return 0
+
+        missing_network: list[Place] = []
+        for pl in places_to_fill:
+            cached = get_cached_elevation(db, pl.lat, pl.lng)
+            if cached is not None:
+                pl.elevation_m = float(cached)
+                updated_count += 1
+            else:
+                missing_network.append(pl)
+
+        if updated_count > 0:
+            db.commit()
+
+        batch_size = 80
+        for start_i in range(0, len(missing_network), batch_size):
+            batch = missing_network[start_i : start_i + batch_size]
+            lats_str = ",".join(f"{p.lat:.5f}" for p in batch)
+            lngs_str = ",".join(f"{p.lng:.5f}" for p in batch)
+            url = f"{OPEN_METEO_ELEVATION_URL}?latitude={lats_str}&longitude={lngs_str}"
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    resp = await client.get(url)
+                    resp.raise_for_status()
+                    data = resp.json()
+                    elevs = data.get("elevation")
+                    if isinstance(elevs, list) and len(elevs) == len(batch):
+                        for pl, elev_val in zip(batch, elevs):
+                            if elev_val is not None:
+                                val = float(elev_val)
+                                pl.elevation_m = val
+                                save_cached_elevation(db, pl.lat, pl.lng, val)
+                                updated_count += 1
+                        db.commit()
+            except Exception:
+                continue
+
+    return updated_count

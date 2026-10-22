@@ -1,6 +1,7 @@
 /**
- * Плавающее модальное окно прогресс-бара `AiEnrichProgressModal` для наглядного отображения
- * пошагового импорта KML и пакетной ИИ-проверки типов мест, билетов на 1 человека и рейтингов Google Maps.
+ * Неблокирующая фоновая плашка прогресса `AiEnrichProgressModal` в углу экрана
+ * для наглядного отображения пошагового импорта KML и пакетной ИИ-проверки типов мест,
+ * билетов на 1 человека и рейтингов Google Maps без блокировки работы с картой и списком.
  */
 import React from "react";
 import { Loader2, Sparkles, X } from "lucide-react";
@@ -19,10 +20,11 @@ export interface AiEnrichProgressModalProps {
 }
 
 /**
- * Отображает модальное окно прогресс-бара при импорте KML и пакетном ИИ-обогащении точек маршрута.
+ * Отображает компактную неблокирующую плашку прогресс-бара в углу экрана
+ * при импорте KML и пакетном ИИ-обогащении точек маршрута.
  *
  * @param props Свойства `AiEnrichProgressModalProps`.
- * @returns JSX-элемент модального окна или `null`.
+ * @returns JSX-элемент плашки прогресса или `null`.
  */
 export const AiEnrichProgressModal: React.FC<AiEnrichProgressModalProps> = ({
   progress,
@@ -34,47 +36,43 @@ export const AiEnrichProgressModal: React.FC<AiEnrichProgressModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role="status"
+      aria-live="polite"
       aria-label="Прогресс обработки маршрута и ИИ-обогащения"
-      className="fixed inset-0 z-[1100] flex items-center justify-center bg-background/70 backdrop-blur-sm p-4"
+      className="fixed top-14 end-4 z-[900] w-80 max-w-[calc(100vw-2rem)] pointer-events-auto"
     >
-      <div className="w-full max-w-md rounded-2xl bg-card border border-border shadow-xl p-4 space-y-3 text-start">
+      <div className="w-full rounded-2xl bg-card border-2 border-primary shadow-xl p-3 space-y-2 text-start">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-bold text-sm text-foreground">
+          <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
             {progress.isFinished ? (
-              <Sparkles className="w-4 h-4 text-green-500 shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 text-green-500 shrink-0" />
             ) : (
-              <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 text-primary animate-spin shrink-0" />
             )}
-            <span>{progress.stepTitle}</span>
+            <span className="truncate">{progress.stepTitle}</span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Скрыть окно прогресса"
-            className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="font-bold text-xs text-primary">{safePercent}%</span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Скрыть окно прогресса"
+              className="p-0.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        <p className="text-xs text-muted-foreground">{progress.stepDetail}</p>
+        <p className="text-[11px] text-muted-foreground leading-snug">
+          {progress.stepDetail}
+        </p>
 
-        <div className="w-full h-2.5 bg-surface border border-border rounded-full overflow-hidden">
+        <div className="w-full h-2 bg-surface border border-border rounded-full overflow-hidden">
           <div
             className="h-full bg-accent transition-all duration-300 rounded-full"
             style={{ width: `${safePercent}%` }}
           />
-        </div>
-
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>
-            {progress.isFinished
-              ? "Все данные сохранены в базу поездки"
-              : "Идет пакетная проверка через Gemini + Google Search..."}
-          </span>
-          <span className="font-semibold text-foreground">{safePercent}%</span>
         </div>
       </div>
     </div>

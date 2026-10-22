@@ -59,7 +59,8 @@ import {
   RouteSegmentGroup,
   TransportMode,
   TripSettings,
-  UnconfirmedStop,
+   UnconfirmedStop,
+  UndoHistoryEntry,
 } from "./types";
 
 
@@ -107,6 +108,7 @@ export const App: React.FC = () => {
   const [selectedPlaceIds, setSelectedPlaceIds] = useState<number[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+  const [undoStack, setUndoStack] = useState<UndoHistoryEntry[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [actionToasts, setActionToasts] = useState<ActionToastItem[]>([]);
@@ -118,18 +120,64 @@ export const App: React.FC = () => {
   }, []);
 
   const pushActionToast = useCallback(
-    (message: string) => {
+    (
+      message: string,
+      options?: { persistent?: boolean; onUndo?: () => void }
+    ) => {
       const id = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const isPersistent = Boolean(options?.persistent);
       setActionToasts((prev) => [
         ...prev,
-        { id, message, createdAtMs: Date.now(), persistent: false },
+        {
+          id,
+          message,
+          createdAtMs: Date.now(),
+          persistent: isPersistent,
+          onUndo: options?.onUndo,
+        },
       ]);
-      window.setTimeout(() => {
-        dismissActionToast(id);
-      }, 4000);
+      if (!isPersistent) {
+        window.setTimeout(() => {
+          dismissActionToast(id);
+        }, 4500);
+      }
     },
     [dismissActionToast]
   );
+
+  const executeUndoEntry = useCallback(
+    async (entry: UndoHistoryEntry) => {
+      setUndoStack((prev) => prev.filter((item) => item.id !== entry.id));
+      try {
+        await entry.undo();
+        pushActionToast(`Отменено: ${entry.label}`);
+      } catch {
+        pushActionToast("Не удалось отменить действие");
+      }
+    },
+    [pushActionToast]
+  );
+
+  const pushUndoEntry = useCallback(
+    (label: string, undoFn: () => Promise<void>): (() => void) => {
+      const entry: UndoHistoryEntry = {
+        id: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label,
+        undo: undoFn,
+      };
+      setUndoStack((prev) => [entry, ...prev].slice(0, 15));
+      return () => {
+        void executeUndoEntry(entry);
+      };
+    },
+    [executeUndoEntry]
+  );
+
+  const handleExecuteUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const top = undoStack[0];
+    void executeUndoEntry(top);
+  }, [undoStack, executeUndoEntry]);
 
 
   const refreshTripData = useCallback(async () => {
@@ -179,6 +227,37 @@ export const App: React.FC = () => {
     refreshTripData();
   }, [refreshTripData]);
 
+  // Горячие клавиши: Ctrl+Z / Cmd+Z (Отмена действия) и Escape (Снятие выделения)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if (
+        !isEditable &&
+        (e.metaKey || e.ctrlKey) &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "z"
+      ) {
+        e.preventDefault();
+        handleExecuteUndo();
+        return;
+      }
+      if (e.key === "Escape") {
+        setFocusedPlaceId(null);
+        setSelectedLegStopId(null);
+        setSelectedGroupId(null);
+        setSelectedPlaceIds([]);
+        setIsMultiSelectMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleExecuteUndo]);
+
   useEffect(() => {
     if (activeDay === null) {
       setRouteResult(null);
@@ -210,8 +289,8 @@ export const App: React.FC = () => {
       setEnrichProgress({
         isOpen: true,
         stepTitle: includeStepPrefix
-          ? `Шаг 2/3: ИИ проверяет типы мест, входные билеты и рейтинги (День ${day} из ${totalDays})...`
-          : `ИИ проверяет типы мест, билеты (на 1 чел.) и рейтинги (День ${day} из ${totalDays})...`,
+          ? `Шаг 2/3: ИИ проверяет День ${day} из ${totalDays}...`
+          : `ИИ проверяет День ${day} из ${totalDays}...`,
         stepDetail: `Пакетный запрос к Gemini + Google Search для точек Дня ${day}...`,
         percent: pct,
       });
@@ -256,6 +335,9 @@ export const App: React.FC = () => {
         percent: 100,
         isFinished: true,
       });
+      pushActionToast("Обновление данных и высот завершено", {
+        persistent: true,
+      });
       window.setTimeout(() => setEnrichProgress(null), 1800);
     } catch {
       setEnrichProgress(null);
@@ -265,11 +347,11 @@ export const App: React.FC = () => {
 
   const handleEnrichPlacesAi = async () => {
     try {
-      const updatedCount = await runBatchAiEnrichmentByDays(true, false);
+      const updatedCount = await runBatchAiEnrichmentByDays(true, true);
       setEnrichProgress({
         isOpen: true,
         stepTitle: "Шаг 3/3: Построение маршрута...",
-        stepDetail: "Сохранение проверенных цен (на 1 чел.) и рейтингов в базу поездки...",
+        stepDetail: "Сохранение проверенных цен (на 1 чел.), рейтингов и высот в базу поездки...",
         percent: 95,
       });
       await refreshTripData();
@@ -280,7 +362,10 @@ export const App: React.FC = () => {
         percent: 100,
         isFinished: true,
       });
-      pushActionToast(`ИИ обновил данные ${updatedCount} точек маршрута`);
+      pushActionToast(
+        `Обновление данных и высот завершено (${updatedCount} точек)`,
+        { persistent: true }
+      );
       window.setTimeout(() => setEnrichProgress(null), 1800);
     } catch {
       setEnrichProgress(null);
@@ -360,15 +445,90 @@ export const App: React.FC = () => {
   };
 
   const handleDeletePlace = async (place: Place) => {
+    const snapshot = { ...place };
     await deletePlace(activeTripSlug, place.id, activeUser);
     setPlaces((prev) => prev.filter((p) => p.id !== place.id));
-    pushActionToast(`Точка «${place.name}» удалена из маршрута`);
+    if (focusedPlaceId === place.id) setFocusedPlaceId(null);
+    if (selectedLegStopId === place.id) setSelectedLegStopId(null);
+
+    const onUndo = pushUndoEntry(
+      `удаление «${snapshot.name}»`,
+      async () => {
+        const restored = await createPlace(activeTripSlug, {
+          name: snapshot.name,
+          lat: snapshot.lat,
+          lng: snapshot.lng,
+          day_number: snapshot.day_number ?? 1,
+          sort_order: snapshot.sort_order,
+          layer_category: snapshot.layer_category,
+          transport_mode: snapshot.transport_mode,
+          planned_duration_min: snapshot.planned_duration_min,
+          is_active_in_route: snapshot.is_active_in_route,
+          is_unplanned: snapshot.is_unplanned,
+          open_time: snapshot.open_time,
+          close_time: snapshot.close_time,
+          requires_daylight: snapshot.requires_daylight,
+          rating: snapshot.rating,
+          reviews_count: snapshot.reviews_count,
+          price_level: snapshot.price_level,
+          created_by: activeUser,
+          generate_ai_guide: false,
+        });
+        try {
+          const fresh = await fetchPlaces(activeTripSlug);
+          setPlaces(fresh);
+        } catch {
+          setPlaces((prev) => [...prev, restored]);
+        }
+      }
+    );
+
+    pushActionToast(`Точка «${place.name}» удалена из маршрута`, { onUndo });
+  };
+
+  const handleMovePlace = async (
+    place: Place,
+    nextLat: number,
+    nextLng: number
+  ) => {
+    const prevLat = place.lat;
+    const prevLng = place.lng;
+    const prevName = place.name;
+
+    const updated = await updatePlace(activeTripSlug, place.id, {
+      lat: nextLat,
+      lng: nextLng,
+      updated_by: activeUser,
+    });
+    setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+    const onUndo = pushUndoEntry(
+      `перемещение «${prevName}»`,
+      async () => {
+        const reverted = await updatePlace(activeTripSlug, place.id, {
+          lat: prevLat,
+          lng: prevLng,
+          name: prevName,
+          updated_by: activeUser,
+        });
+        setPlaces((prev) =>
+          prev.map((p) => (p.id === reverted.id ? reverted : p))
+        );
+      }
+    );
+
+    pushActionToast(`Координаты «${place.name}» обновлены`, { onUndo });
   };
 
   const handleReorderPlaces = async (
     dayNumber: number,
     orderedIds: number[]
   ) => {
+    const prevOrderedIds = places
+      .filter((p) => p.day_number === dayNumber)
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+      .map((p) => p.id);
+
     const orderMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
     setPlaces((prev) =>
       prev.map((p) =>
@@ -385,13 +545,29 @@ export const App: React.FC = () => {
     );
     const updMap = new Map(updatedDayList.map((u) => [u.id, u]));
     setPlaces((prev) => prev.map((p) => updMap.get(p.id) || p));
-    pushActionToast(`Порядок точек в Дне ${dayNumber} обновлен`);
+
+    const onUndo = pushUndoEntry(
+      `изменение порядка в Дне ${dayNumber}`,
+      async () => {
+        const revertedList = await reorderDayPlaces(
+          activeTripSlug,
+          dayNumber,
+          prevOrderedIds,
+          activeUser
+        );
+        const revMap = new Map(revertedList.map((u) => [u.id, u]));
+        setPlaces((prev) => prev.map((p) => revMap.get(p.id) || p));
+      }
+    );
+
+    pushActionToast(`Порядок точек в Дне ${dayNumber} обновлен`, { onUndo });
   };
 
   const handleTogglePlaceActive = async (
     place: Place,
     _requestedActive?: boolean
   ) => {
+    const prevActive = place.is_active_in_route;
     const currentlyChecked = Boolean(
       place.is_active_in_route || previewPlaceId === place.id
     );
@@ -408,7 +584,21 @@ export const App: React.FC = () => {
           prev.map((p) => (p.id === updated.id ? updated : p))
         );
       }
-      pushActionToast(`Точка «${place.name}» отключена из маршрута`);
+      const onUndo = pushUndoEntry(
+        `отключение «${place.name}»`,
+        async () => {
+          const reverted = await updatePlace(activeTripSlug, place.id, {
+            is_active_in_route: prevActive,
+            updated_by: activeUser,
+          });
+          setPlaces((prev) =>
+            prev.map((p) => (p.id === reverted.id ? reverted : p))
+          );
+        }
+      );
+      pushActionToast(`Точка «${place.name}» отключена из маршрута`, {
+        onUndo,
+      });
     } else {
       if (previewPlaceId === place.id) {
         setPreviewPlaceId(null);
@@ -422,7 +612,19 @@ export const App: React.FC = () => {
       );
       setFocusedPlaceId(updated.id);
       setSelectedLegStopId(null);
-      pushActionToast(`Точка «${place.name}» включена в маршрут`);
+      const onUndo = pushUndoEntry(
+        `включение «${place.name}»`,
+        async () => {
+          const reverted = await updatePlace(activeTripSlug, place.id, {
+            is_active_in_route: prevActive,
+            updated_by: activeUser,
+          });
+          setPlaces((prev) =>
+            prev.map((p) => (p.id === reverted.id ? reverted : p))
+          );
+        }
+      );
+      pushActionToast(`Точка «${place.name}» включена в маршрут`, { onUndo });
     }
   };
 
@@ -637,7 +839,7 @@ export const App: React.FC = () => {
   };
 
   /**
-   * Мульти-выбор точек маршрута (Ctrl/Cmd + клик, Shift + клик по диапазону или тап в режиме [☑️ Выбор]).
+   * Мульти-выбор точек маршрута (Ctrl/Cmd + клик, Shift + клик по диапазону или тап в режиме [Выбор]).
    */
   const handleSelectPlaceMulti = (
     place: Place,
@@ -704,6 +906,7 @@ export const App: React.FC = () => {
   ) => {
     const targetGrp = routeGroups.find((g) => g.id === groupId);
     if (!targetGrp) return;
+    const prevIds = [...targetGrp.place_ids];
     const combinedSet = new Set([...targetGrp.place_ids, ...placeIdsToAdd]);
     const dayOrderedIds = places
       .filter((p) => p.day_number === targetGrp.day_number)
@@ -721,20 +924,44 @@ export const App: React.FC = () => {
     setSelectedPlaceIds([]);
     setIsMultiSelectMode(false);
     setSelectedGroupId(updated.id);
-    pushActionToast(`Точки добавлены в группу «${updated.title}»`);
+    const onUndo = pushUndoEntry(
+      `добавление в группу «${updated.title}»`,
+      async () => {
+        const reverted = await updateRouteGroup(activeTripSlug, groupId, {
+          place_ids: prevIds,
+        });
+        setRouteGroups((prev) =>
+          prev.map((g) => (g.id === reverted.id ? reverted : g))
+        );
+      }
+    );
+    pushActionToast(`Точки добавлены в группу «${updated.title}»`, { onUndo });
   };
 
   const handleRemovePlaceFromGroup = async (
     groupId: number,
     placeId: number
   ) => {
+    const targetGrp = routeGroups.find((g) => g.id === groupId);
+    const prevIds = targetGrp ? [...targetGrp.place_ids] : [];
     const updated = await updateRouteGroup(activeTripSlug, groupId, {
       remove_place_id: placeId,
     });
     setRouteGroups((prev) =>
       prev.map((g) => (g.id === updated.id ? updated : g))
     );
-    pushActionToast(`Точка убрана из группы «${updated.title}»`);
+    const onUndo = pushUndoEntry(
+      `удаление точки из группы «${updated.title}»`,
+      async () => {
+        const reverted = await updateRouteGroup(activeTripSlug, groupId, {
+          place_ids: prevIds,
+        });
+        setRouteGroups((prev) =>
+          prev.map((g) => (g.id === reverted.id ? reverted : g))
+        );
+      }
+    );
+    pushActionToast(`Точка убрана из группы «${updated.title}»`, { onUndo });
   };
 
   const handleToggleCollapseGroup = async (group: RouteSegmentGroup) => {
@@ -827,6 +1054,38 @@ export const App: React.FC = () => {
     pushActionToast(`Маршрут перестроен через «${created.name}»`);
   };
 
+  const handleFocusSinglePlace = useCallback(
+    (pl: Place) => {
+      setSelectedLegStopId(null);
+      setSelectedGroupId(null);
+      if (selectedPlaceIds.length > 0 || selectedGroupId !== null) {
+        setSelectedPlaceIds([]);
+        setFocusedPlaceId(pl.id);
+        return;
+      }
+      setFocusedPlaceId((prev) => (prev === pl.id ? null : pl.id));
+    },
+    [selectedPlaceIds.length, selectedGroupId]
+  );
+
+  const handleClearAllSelection = useCallback(() => {
+    setFocusedPlaceId(null);
+    setSelectedLegStopId(null);
+    setSelectedGroupId(null);
+    setSelectedPlaceIds([]);
+    setIsMultiSelectMode(false);
+  }, []);
+
+  const handleSelectGroupClean = useCallback((gid: number | null) => {
+    setSelectedGroupId(gid);
+    setSelectedLegStopId(null);
+    setFocusedPlaceId(null);
+    setSelectedPlaceIds([]);
+    if (gid === null) {
+      setIsMultiSelectMode(false);
+    }
+  }, []);
+
   return (
     <div
       dir={dir}
@@ -851,6 +1110,7 @@ export const App: React.FC = () => {
         locale={locale}
         onChangeLocale={setLocale}
         activeAiTaskLabel={activeAiTaskLabel}
+        enrichProgress={enrichProgress}
         t={t}
       />
 
@@ -921,46 +1181,31 @@ export const App: React.FC = () => {
           onSelectDay={(day, nearMe) => {
             setActiveDay(day);
             setNearMeMode(Boolean(nearMe));
-            setFocusedPlaceId(null);
-            setSelectedLegStopId(null);
-            setSelectedGroupId(null);
-            setSelectedPlaceIds([]);
-            setIsMultiSelectMode(false);
+            handleClearAllSelection();
           }}
           routeGeometry={routeResult?.geometry_coords || []}
           routeStops={routeResult?.stops || []}
           focusedPlaceId={focusedPlaceId}
           selectedLegStopId={selectedLegStopId}
-          onFocusPlace={(pl) => {
-            setFocusedPlaceId(pl.id);
-            setSelectedLegStopId(null);
-            setSelectedGroupId(null);
-          }}
+          onFocusPlace={handleFocusSinglePlace}
           onSelectLeg={(stopId) => {
             setSelectedLegStopId(stopId);
             if (stopId) {
               setFocusedPlaceId(stopId);
               setSelectedGroupId(null);
+              setSelectedPlaceIds([]);
             }
           }}
-          onClearSelection={() => {
-            setFocusedPlaceId(null);
-            setSelectedLegStopId(null);
-            setSelectedGroupId(null);
-          }}
+          onClearSelection={handleClearAllSelection}
           routeGroups={routeGroups}
           selectedPlaceIds={selectedPlaceIds}
           selectedGroupId={selectedGroupId}
           isMultiSelectMode={isMultiSelectMode}
-          onSelectGroup={(gid) => {
-            setSelectedGroupId(gid);
-            if (gid !== null) {
-              setSelectedLegStopId(null);
-            }
-          }}
+          onSelectGroup={handleSelectGroupClean}
           onSelectPlaceMulti={handleSelectPlaceMulti}
           onLongPressPlace={handleLongPressPlace}
           onInsertShapingWaypoint={handleInsertShapingWaypoint}
+          onMovePlace={handleMovePlace}
           consensus={geo.consensus}
           onManualFixGps={geo.manualOverridePosition}
           onAddUnplannedPlace={handleAddUnplannedPlace}
@@ -996,16 +1241,13 @@ export const App: React.FC = () => {
             onOpenPlaceModal={setSelectedPlace}
             focusedPlaceId={focusedPlaceId}
             selectedLegStopId={selectedLegStopId}
-            onFocusPlace={(pl) => {
-              setFocusedPlaceId(pl.id);
-              setSelectedLegStopId(null);
-              setSelectedGroupId(null);
-            }}
+            onFocusPlace={handleFocusSinglePlace}
             onSelectLeg={(stopId) => {
               setSelectedLegStopId(stopId);
               if (stopId) {
                 setFocusedPlaceId(stopId);
                 setSelectedGroupId(null);
+                setSelectedPlaceIds([]);
               }
             }}
             routeGroups={routeGroups}
@@ -1021,21 +1263,16 @@ export const App: React.FC = () => {
             }}
             onSelectPlaceMulti={handleSelectPlaceMulti}
             onLongPressPlace={handleLongPressPlace}
-            onClearMultiSelect={() => {
-              setSelectedPlaceIds([]);
-              setIsMultiSelectMode(false);
-            }}
-            onSelectGroup={(gid) => {
-              setSelectedGroupId(gid);
-              if (gid !== null) {
-                setSelectedLegStopId(null);
-              }
-            }}
+            onClearMultiSelect={handleClearAllSelection}
+            onSelectGroup={handleSelectGroupClean}
             onCreateRouteGroup={handleCreateRouteGroup}
             onAddPlacesToGroup={handleAddPlacesToGroup}
             onRemovePlaceFromGroup={handleRemovePlaceFromGroup}
             onToggleCollapseGroup={handleToggleCollapseGroup}
             onDeleteRouteGroup={handleDeleteRouteGroup}
+            canUndo={undoStack.length > 0}
+            undoLabel={undoStack[0]?.label ?? null}
+            onUndo={handleExecuteUndo}
             hotelLinks={hotelLinks}
             onLoadHotelLinks={handleLoadHotelLinks}
             t={t}

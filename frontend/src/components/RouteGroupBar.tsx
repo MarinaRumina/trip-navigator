@@ -39,7 +39,7 @@ export interface RouteMultiSelectBarProps {
 /**
  * Компактная плавающая панель выбранного участка маршрута (при выборе >= 2 точек).
  * Выводит суммарное время и километраж участка (`3 т. • 1 ч 12 м • 64 км`),
- * кнопку `[В группу]` и переиспользуемое меню `[В навигатор ▾]`.
+ * кнопку `[В группу]` и переиспользуемое меню `[В навигатор]`.
  *
  * @param props Свойства `RouteMultiSelectBarProps`.
  * @returns JSX-элемент компактной панели выбранного участка.
@@ -98,7 +98,7 @@ export const RouteMultiSelectBar: React.FC<RouteMultiSelectBarProps> = ({
 
           <NavigatorDropdownButton
             places={selectedPlaces}
-            label="В навигатор ▾"
+            label="В навигатор"
           />
 
           <button
@@ -253,7 +253,7 @@ export const RouteGroupHeader: React.FC<RouteGroupHeaderProps> = ({
         className="flex items-center gap-1 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <NavigatorDropdownButton places={groupPlaces} label="В навигатор ▾" />
+        <NavigatorDropdownButton places={groupPlaces} label="В навигатор" />
 
         <button
           type="button"

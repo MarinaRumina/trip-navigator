@@ -19,6 +19,8 @@ import {
   Mountain,
   Pencil,
   Trash2,
+  TrendingDown,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
@@ -43,6 +45,7 @@ import { PlaceGroupBadges } from "./RouteGroupBar";
 export interface DayStopCardProps {
   place: Place;
   activeDay: number;
+  stopOrderNumber?: number | null;
   etaInfo?: RouteStopETA;
   previewPlaceId: number | null;
   isHighlighted: boolean;
@@ -104,6 +107,7 @@ export interface DayStopCardProps {
 export const DayStopCard: React.FC<DayStopCardProps> = ({
   place,
   activeDay,
+  stopOrderNumber,
   etaInfo,
   previewPlaceId,
   isHighlighted,
@@ -274,6 +278,20 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
             onChange={() => onTogglePlaceActive(place, !isCurrentlyChecked)}
             className="h-4 w-4 rounded border-border shrink-0"
           />
+        )}
+
+        {stopOrderNumber != null && (
+          <span
+            data-testid={`stop-order-badge-${stopOrderNumber}`}
+            title={`Порядковый номер в маршруте дня: #${stopOrderNumber}`}
+            className={`inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-extrabold shrink-0 transition-colors ${
+              isSelectedInMulti || isHighlighted || isLegSelected
+                ? "bg-accent text-primary-foreground ring-2 ring-primary/40 shadow-sm"
+                : "bg-surface text-primary border border-border"
+            }`}
+          >
+            #{stopOrderNumber}
+          </span>
         )}
 
         {isRenaming ? (
@@ -550,8 +568,13 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
             title="Перепад высот на пешем участке (учтено в тайминге)"
             className="inline-flex items-center gap-1 bg-surface text-amber-500 border border-border rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
           >
+            {(etaInfo.elevation_gain_m ?? 0) < 0 ? (
+              <TrendingDown className="w-3 h-3 shrink-0" />
+            ) : (
+              <TrendingUp className="w-3 h-3 shrink-0" />
+            )}
             <Mountain className="w-3 h-3 shrink-0" />
-            <span>{etaInfo.slope_warning}</span>
+            <span>{etaInfo.slope_warning.replace(/^[↗↘]\s*/, "")}</span>
           </span>
         )}
 

@@ -66,7 +66,10 @@ def get_cached_leg(
     try:
         geom = json.loads(row.geometry_json or "[]")
     except Exception:
-        geom = [[lat1, lng1], [lat2, lng2]]
+        return None
+    raw_m = haversine_meters(lat1, lng1, lat2, lng2)
+    if not isinstance(geom, list) or (len(geom) <= 2 and raw_m > 150.0):
+        return None
     return int(row.drive_min), float(row.distance_km), geom
 
 
@@ -83,17 +86,11 @@ def save_cached_leg(
 ) -> None:
     """Сохраняет или обновляет рассчитанный дорожный сегмент `A -> B` в SQLite (`route_leg_cache`).
 
-    Args:
-        db (Session): Активная сессия базы данных поездки.
-        lat1 (float): Широта точки A.
-        lng1 (float): Долгота точки A.
-        lat2 (float): Широта точки B.
-        lng2 (float): Долгота точки B.
-        drive_min (int): Время в пути в минутах.
-        distance_km (float): Дистанция в километрах.
-        geom (list[list[float]]): Координаты полилинии сегмента.
-        mode_suffix (str): Опциональный суффикс режима (`':avoid_motorway'`).
+    Никогда не сохраняет прямую линию из `<= 2` точек для участков длиннее 150 м.
     """
+    raw_m = haversine_meters(lat1, lng1, lat2, lng2)
+    if not isinstance(geom, list) or (len(geom) <= 2 and raw_m > 150.0):
+        return
     key = build_leg_cache_key(lat1, lng1, lat2, lng2, mode_suffix=mode_suffix)
     row = db.query(RouteLegCache).filter(RouteLegCache.leg_key == key).first()
     geom_str = json.dumps(geom)

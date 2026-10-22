@@ -61,12 +61,13 @@ def _ensure_schema_migrations(engine: Engine) -> None:
                 ("reviews_count", "ALTER TABLE places ADD COLUMN reviews_count INTEGER;"),
                 ("price_level", "ALTER TABLE places ADD COLUMN price_level VARCHAR;"),
                 ("metadata_verified_at", "ALTER TABLE places ADD COLUMN metadata_verified_at DATETIME;"),
+                ("elevation_m", "ALTER TABLE places ADD COLUMN elevation_m FLOAT;"),
             ]
             for col_name, ddl in migrations:
                 if col_name not in place_cols:
                     conn.execute(text(ddl))
 
-        # Очистка устаревших эвристических записей кэша маршрутов (обходы коридоров и нулевые сегменты)
+        # Очистка устаревших эвристических записей и прямых линий-фолбэков (<= 2 точек) из кэша маршрутов
         cache_rows = conn.execute(text("PRAGMA table_info(route_leg_cache);")).fetchall()
         if cache_rows:
             conn.execute(
@@ -78,6 +79,22 @@ def _ensure_schema_migrations(engine: Engine) -> None:
                 ),
                 {"p1": "%:scenic_corridor", "p2": "%:avoid_motorway"},
             )
+            all_cached = conn.execute(
+                text("SELECT id, geometry_json FROM route_leg_cache;")
+            ).fetchall()
+            straight_ids: list[int] = []
+            for row_id, geom_str in all_cached:
+                try:
+                    pts = json.loads(geom_str or "[]")
+                    if not isinstance(pts, list) or len(pts) <= 2:
+                        straight_ids.append(int(row_id))
+                except Exception:
+                    straight_ids.append(int(row_id))
+            for sid in straight_ids:
+                conn.execute(
+                    text("DELETE FROM route_leg_cache WHERE id = :sid;"),
+                    {"sid": sid},
+                )
 
 
 

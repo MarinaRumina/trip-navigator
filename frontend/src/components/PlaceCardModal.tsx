@@ -1,8 +1,8 @@
 /**
  * Модальное окно карточки локации `PlaceCardModal` с 3 вкладками:
- * 1) `PlaceGuideTab` (📖 Гид `.md` + Gemini + аудио-рассказчик TTS).
- * 2) `PlaceReviewsTab` (⭐ Впечатления, тайминг прибытия/выезда и загрузка фото).
- * 3) `PlaceExpensesTab` (💶 Мультивалютные расходы `EUR`, `USD`, `ILS`).
+ * 1) `PlaceGuideTab` (Гид `.md` + Gemini + аудио-рассказчик TTS).
+ * 2) `PlaceReviewsTab` (Впечатления, тайминг прибытия/выезда и загрузка фото).
+ * 3) `PlaceExpensesTab` (Мультивалютные расходы `EUR`, `USD`, `ILS`).
  */
 import React, { useEffect, useState } from "react";
 import { BookOpen, Star, Wallet, X } from "lucide-react";

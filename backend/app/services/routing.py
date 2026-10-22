@@ -136,6 +136,83 @@ def _is_airport_return_stop(place: Place, day_number: int) -> bool:
     )
 
 
+OSRM_CAR_MIRROR_URL = "https://routing.openstreetmap.de/routed-car"
+
+
+def _extract_osrm_route_data(
+    route: dict,
+    coords: list[tuple[float, float]],
+    db: Session | None,
+) -> tuple[list[tuple[int, float]], list[list[float]], list[list[list[float]]]] | None:
+    """Извлекает сегменты и полилинии из ответа OSRM и кэширует только реальные дорожные геометрии."""
+    legs: list[tuple[int, float]] = []
+    per_leg_geoms: list[list[list[float]]] = []
+    raw_full_geom = route.get("geometry", {}).get("coordinates", [])
+    full_geom = [[pt[1], pt[0]] for pt in raw_full_geom]
+
+    route_legs = route.get("legs", [])
+    for idx, leg in enumerate(route_legs):
+        raw_m = (
+            haversine_meters(
+                coords[idx][0],
+                coords[idx][1],
+                coords[idx + 1][0],
+                coords[idx + 1][1],
+            )
+            if idx + 1 < len(coords)
+            else 0.0
+        )
+        dist_m = max(float(leg.get("distance", 0.0)), raw_m)
+        dur_s = float(leg.get("duration", 0.0))
+        drive_m = (
+            max(1, round(dur_s / 60.0))
+            if dist_m > MIN_NONZERO_SEGMENT_METERS
+            else 0
+        )
+        dist_km_val = (
+            max(0.01, round(dist_m / 1000.0, 2))
+            if dist_m > MIN_NONZERO_SEGMENT_METERS
+            else 0.0
+        )
+        legs.append((drive_m, dist_km_val))
+        step_pts: list[list[float]] = []
+        for st in leg.get("steps", []):
+            for pt in st.get("geometry", {}).get("coordinates", []):
+                latlng = [pt[1], pt[0]]
+                if not step_pts or step_pts[-1] != latlng:
+                    step_pts.append(latlng)
+        if len(step_pts) <= 2 and len(route_legs) == 1 and len(full_geom) > 2:
+            step_pts = full_geom
+        if len(step_pts) < 2 and idx + 1 < len(coords):
+            step_pts = [
+                [coords[idx][0], coords[idx][1]],
+                [coords[idx + 1][0], coords[idx + 1][1]],
+            ]
+        per_leg_geoms.append(step_pts)
+        # Сохраняем в кэш только реальные дорожные полилинии (> 2 точек для сегментов длиннее 150 м)
+        if db is not None and idx + 1 < len(coords) and (len(step_pts) > 2 or raw_m <= 150.0):
+            save_cached_leg(
+                db,
+                coords[idx][0],
+                coords[idx][1],
+                coords[idx + 1][0],
+                coords[idx + 1][1],
+                drive_m,
+                dist_km_val,
+                step_pts,
+                mode_suffix="",
+            )
+
+    if len(legs) == len(coords) - 1:
+        if not full_geom:
+            for seg in per_leg_geoms:
+                for pt in seg:
+                    if not full_geom or full_geom[-1] != pt:
+                        full_geom.append(pt)
+        return legs, full_geom, per_leg_geoms
+    return None
+
+
 async def fetch_osrm_legs_and_geometry(
     coords: list[tuple[float, float]],
     db: Session | None = None,
@@ -143,9 +220,9 @@ async def fetch_osrm_legs_and_geometry(
     prefer_roads: list[str] | None = None,
     day_waypoints: list[Place] | None = None,
 ) -> tuple[list[tuple[int, float]], list[list[float]], list[list[list[float]]]]:
-    """Запрашивает у OSRM время, дистанцию и полилинию каждого автомобильного сегмента строго по координатам `A -> B`.
+    """Запрашивает у OSRM (и резервного зеркала OpenStreetMap.de) время, дистанцию и полилинию каждого автомобильного сегмента.
 
-    Никогда не подставляет искусственные промежуточные координаты и не обнуляет время для близких точек (`< 500 м`).
+    Никогда не сохраняет в `RouteLegCache` прямые линии-фолбэки при сетевых сбоях.
     """
     _ = (avoid_motorway, prefer_roads, day_waypoints)
     if len(coords) < 2:
@@ -178,75 +255,27 @@ async def fetch_osrm_legs_and_geometry(
             return cached_legs, full_cached_geom, cached_geoms
 
     coord_str = ";".join(f"{lng:.6f},{lat:.6f}" for lat, lng in coords)
-    url = (
-        f"{OSRM_BASE_URL}/route/v1/driving/{coord_str}"
-        "?overview=full&geometries=geojson&steps=true"
-    )
+    candidate_urls = [
+        f"{OSRM_BASE_URL}/route/v1/driving/{coord_str}?overview=full&geometries=geojson&steps=true",
+        f"{OSRM_CAR_MIRROR_URL}/route/v1/driving/{coord_str}?overview=full&geometries=geojson&steps=true",
+    ]
 
-    try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            data = resp.json()
-            if data.get("code") == "Ok" and data.get("routes"):
-                route = data["routes"][0]
-                legs: list[tuple[int, float]] = []
-                per_leg_geoms: list[list[list[float]]] = []
-                for idx, leg in enumerate(route.get("legs", [])):
-                    raw_m = (
-                        haversine_meters(
-                            coords[idx][0],
-                            coords[idx][1],
-                            coords[idx + 1][0],
-                            coords[idx + 1][1],
-                        )
-                        if idx + 1 < len(coords)
-                        else 0.0
+    for url in candidate_urls:
+        try:
+            async with httpx.AsyncClient(timeout=5.5) as client:
+                resp = await client.get(url)
+                resp.raise_for_status()
+                data = resp.json()
+                if data.get("code") == "Ok" and data.get("routes"):
+                    extracted = _extract_osrm_route_data(
+                        data["routes"][0], coords, db
                     )
-                    dist_m = max(float(leg.get("distance", 0.0)), raw_m)
-                    dur_s = float(leg.get("duration", 0.0))
-                    drive_m = (
-                        max(1, round(dur_s / 60.0))
-                        if dist_m > MIN_NONZERO_SEGMENT_METERS
-                        else 0
-                    )
-                    dist_km_val = (
-                        max(0.01, round(dist_m / 1000.0, 2))
-                        if dist_m > MIN_NONZERO_SEGMENT_METERS
-                        else 0.0
-                    )
-                    legs.append((drive_m, dist_km_val))
-                    step_pts: list[list[float]] = []
-                    for st in leg.get("steps", []):
-                        for pt in st.get("geometry", {}).get("coordinates", []):
-                            latlng = [pt[1], pt[0]]
-                            if not step_pts or step_pts[-1] != latlng:
-                                step_pts.append(latlng)
-                    if len(step_pts) < 2 and idx + 1 < len(coords):
-                        step_pts = [
-                            [coords[idx][0], coords[idx][1]],
-                            [coords[idx + 1][0], coords[idx + 1][1]],
-                        ]
-                    per_leg_geoms.append(step_pts)
-                    if db is not None and idx + 1 < len(coords):
-                        save_cached_leg(
-                            db,
-                            coords[idx][0],
-                            coords[idx][1],
-                            coords[idx + 1][0],
-                            coords[idx + 1][1],
-                            drive_m,
-                            dist_km_val,
-                            step_pts,
-                            mode_suffix="",
-                        )
-                raw_geom = route.get("geometry", {}).get("coordinates", [])
-                full_geom = [[pt[1], pt[0]] for pt in raw_geom]
-                if len(legs) == len(coords) - 1:
-                    return legs, full_geom, per_leg_geoms
-    except Exception:
-        pass
+                    if extracted is not None:
+                        return extracted
+        except Exception:
+            continue
 
+    # Оффлайн-фолбэк: считаем по гаверсинусу, но НИКОГДА не сохраняем прямую линию в RouteLegCache!
     legs_fallback: list[tuple[int, float]] = []
     per_leg_fallback: list[list[list[float]]] = []
     speed_kmh = 55.0
@@ -275,18 +304,6 @@ async def fetch_osrm_legs_and_geometry(
         seg_pts = [[lat1, lng1], [lat2, lng2]]
         legs_fallback.append((drive_min, dist_km))
         per_leg_fallback.append(seg_pts)
-        if db is not None:
-            save_cached_leg(
-                db,
-                lat1,
-                lng1,
-                lat2,
-                lng2,
-                drive_min,
-                dist_km,
-                seg_pts,
-                mode_suffix="",
-            )
 
     full_fallback_geom: list[list[float]] = []
     for seg in per_leg_fallback:
@@ -483,6 +500,11 @@ async def calculate_day_route(
     ref_lng = stops_to_route[0].lng if stops_to_route else 19.5
     day_sunset = calculate_sunset_hhmm(ref_lat, ref_lng, target_date)
 
+    place_by_id = {p.id: p for p in day_places}
+    last_car_coord: tuple[float, float] | None = origin_coord
+    last_car_place: Place | None = origin_place
+    prev_was_walking = False
+
     for idx, place in enumerate(stops_to_route):
         if idx == 0:
             leg_start_coord = origin_coord
@@ -512,12 +534,26 @@ async def calculate_day_route(
         dist_km = 0.0
         elev_gain = 0
         slope_warn: str | None = None
+        return_to_car_min = 0
+        return_to_car_km = 0.0
+        return_to_car_warn: str | None = None
         leg_geom: list[list[float]] = []
 
         if leg_start_coord is not None:
             if is_walking_leg:
+                if last_car_coord is None:
+                    last_car_coord = leg_start_coord
+                    last_car_place = leg_start_place
                 walk_info = await calculate_walking_leg(
-                    db, leg_start_coord[0], leg_start_coord[1], place.lat, place.lng
+                    db,
+                    leg_start_coord[0],
+                    leg_start_coord[1],
+                    place.lat,
+                    place.lng,
+                    h1_override=getattr(leg_start_place, "elevation_m", None)
+                    if leg_start_place
+                    else None,
+                    h2_override=getattr(place, "elevation_m", None),
                 )
                 drive_min = walk_info["walk_min"]
                 dist_km = walk_info["distance_km"]
@@ -527,15 +563,110 @@ async def calculate_day_route(
                     [leg_start_coord[0], leg_start_coord[1]],
                     [place.lat, place.lng],
                 ]
+                prev_was_walking = True
             else:
+                # Если предыдущая точка A была пешеходной (напр. 1.4. Замок Бецков), а текущая B — автомобильная (1.5a),
+                # то машина осталась на парковке P_car (1.4а): учитываем короткий пеший спуск к парковке и строим OSRM от P_car -> B!
+                car_origin_coord = leg_start_coord
+                car_origin_place = leg_start_place
+                if prev_was_walking or (
+                    leg_start_place is not None
+                    and getattr(leg_start_place, "transport_mode", "") == "walking"
+                ):
+                    candidate_car_coord: tuple[float, float] | None = None
+                    candidate_car_place: Place | None = None
+                    if (
+                        last_car_coord is not None
+                        and haversine_meters(
+                            leg_start_coord[0],
+                            leg_start_coord[1],
+                            last_car_coord[0],
+                            last_car_coord[1],
+                        )
+                        <= MAX_WALK_SEGMENT_METERS
+                    ):
+                        candidate_car_coord = last_car_coord
+                        candidate_car_place = last_car_place
+                    elif (
+                        leg_start_place is not None
+                        and getattr(leg_start_place, "linked_place_id", None)
+                        is not None
+                    ):
+                        linked_p = place_by_id.get(
+                            int(leg_start_place.linked_place_id)
+                        )
+                        if (
+                            linked_p is not None
+                            and haversine_meters(
+                                leg_start_coord[0],
+                                leg_start_coord[1],
+                                linked_p.lat,
+                                linked_p.lng,
+                            )
+                            <= MAX_WALK_SEGMENT_METERS
+                        ):
+                            candidate_car_coord = (linked_p.lat, linked_p.lng)
+                            candidate_car_place = linked_p
+
+                    if (
+                        candidate_car_coord is not None
+                        and haversine_meters(
+                            leg_start_coord[0],
+                            leg_start_coord[1],
+                            candidate_car_coord[0],
+                            candidate_car_coord[1],
+                        )
+                        > 5.0
+                    ):
+                        ret_walk = await calculate_walking_leg(
+                            db,
+                            leg_start_coord[0],
+                            leg_start_coord[1],
+                            candidate_car_coord[0],
+                            candidate_car_coord[1],
+                            h1_override=getattr(
+                                leg_start_place, "elevation_m", None
+                            )
+                            if leg_start_place
+                            else None,
+                            h2_override=getattr(
+                                candidate_car_place, "elevation_m", None
+                            )
+                            if candidate_car_place
+                            else None,
+                        )
+                        return_to_car_min = ret_walk["walk_min"]
+                        return_to_car_km = ret_walk["distance_km"]
+                        return_to_car_warn = ret_walk["slope_warning"]
+                        car_origin_coord = candidate_car_coord
+                        car_origin_place = candidate_car_place
+
                 pair_legs, _, pair_geoms = await fetch_osrm_legs_and_geometry(
-                    [leg_start_coord, (place.lat, place.lng)],
+                    [car_origin_coord, (place.lat, place.lng)],
                     db=db,
                 )
                 if pair_legs:
                     drive_min, dist_km = pair_legs[0]
                 if pair_geoms:
                     leg_geom = pair_geoms[0]
+
+                if return_to_car_min > 0:
+                    drive_min += return_to_car_min
+                    dist_km = round(dist_km + return_to_car_km, 2)
+                    walk_back_pt = [leg_start_coord[0], leg_start_coord[1]]
+                    if not leg_geom or leg_geom[0] != walk_back_pt:
+                        leg_geom = [walk_back_pt] + list(leg_geom)
+
+                last_car_coord = (place.lat, place.lng)
+                last_car_place = place
+                prev_was_walking = False
+        else:
+            if getattr(place, "transport_mode", "") != "walking":
+                last_car_coord = (place.lat, place.lng)
+                last_car_place = place
+                prev_was_walking = False
+            else:
+                prev_was_walking = True
 
         is_pass_through = (
             getattr(place, "layer_category", "") == "waypoint"
@@ -568,7 +699,7 @@ async def calculate_day_route(
             has_conflict = True
             conflict_type = "airport_deadline"
             conflict_reason = (
-                f"⚠️ КРИТИЧЕСКИЙ ДЕДЛАЙН АЭРОПОРТА (14:30): прибытие в {minutes_to_hhmm(eta_min)} "
+                f"КРИТИЧЕСКИЙ ДЕДЛАЙН АЭРОПОРТА (14:30): прибытие в {minutes_to_hhmm(eta_min)} "
                 f"(позже 14:15) — риск опоздания на сдачу авто и рейс!"
             )
         elif not place.force_keep_despite_conflict:
@@ -605,9 +736,9 @@ async def calculate_day_route(
                 transport_mode=stop_transport,
                 elevation_gain_m=elev_gain,
                 slope_warning=slope_warn,
-                return_to_car_min=0,
-                return_to_car_km=0.0,
-                return_to_car_warning=None,
+                return_to_car_min=return_to_car_min,
+                return_to_car_km=return_to_car_km,
+                return_to_car_warning=return_to_car_warn,
                 prev_place_id=leg_start_place.id if leg_start_place else None,
                 prev_place_name=leg_start_place.name if leg_start_place else None,
                 leg_coords=leg_geom,
@@ -651,7 +782,7 @@ async def calculate_day_route(
     if any(s.conflict_type == "airport_deadline" for s in stop_schemas):
         day_warnings.insert(
             0,
-            "⚠️ ВНИМАНИЕ: ВЫ ОПАЗДЫВАЕТЕ В АЭРОПОРТ БРАТИСЛАВЫ (возврат машины к 14:30)! Отключите часть точек Дня 8.",
+            "ВНИМАНИЕ: ВЫ ОПАЗДЫВАЕТЕ В АЭРОПОРТ БРАТИСЛАВЫ (возврат машины к 14:30)! Отключите часть точек Дня 8.",
         )
 
     return CalculateRouteResponse(

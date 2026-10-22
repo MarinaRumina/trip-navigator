@@ -71,6 +71,7 @@ export interface Place {
   name: string;
   lat: number;
   lng: number;
+  elevation_m?: number | null;
   day_number: number | null;
   sort_order: number;
   layer_category: LayerCategory;
@@ -264,6 +265,14 @@ export interface ActionToastItem {
   message: string;
   createdAtMs: number;
   persistent?: boolean;
+  onUndo?: () => void;
+}
+
+/** Элемент стека отмены действий (Undo — Ctrl+Z / Cmd+Z, до 15 шагов). */
+export interface UndoHistoryEntry {
+  id: string;
+  label: string;
+  undo: () => Promise<void>;
 }
 
 /** Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек. */

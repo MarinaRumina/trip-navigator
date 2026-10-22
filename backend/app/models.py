@@ -106,6 +106,7 @@ class Place(Base):
     arrived_at = Column(DateTime, nullable=True)
     departed_at = Column(DateTime, nullable=True)
     actual_duration_min = Column(Integer, nullable=True)
+    elevation_m = Column(Float, nullable=True)
     rating = Column(Float, nullable=True)
     reviews_count = Column(Integer, nullable=True)
     price_level = Column(String, nullable=True)

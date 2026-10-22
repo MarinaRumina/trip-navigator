@@ -3,7 +3,7 @@
  * (`Waze`, `Google Maps`, `Mapy.cz`) для адаптивного отображения на мобильных и широких экранах.
  */
 import React, { useState } from "react";
-import { Footprints, Navigation } from "lucide-react";
+import { ChevronDown, Footprints, Navigation } from "lucide-react";
 import { Place, TransportMode } from "../types";
 import { NavCoord, buildNavigationLinks } from "../utils/navigationLinks";
 
@@ -103,7 +103,7 @@ export interface NavigatorLinksRowProps {
 /**
  * Отображает компактный ряд кнопок навигаторов (`[Waze]`, `[Maps]`, `[Mapy]`) с цветными SVG-логотипами.
  * Поддерживает передачу транзитных точек трассы (`waypoints`), пешеходного режима (`transportMode === "walking"`)
- * и привязанной парковки (`parkingCoords` -> авто до парковки + кнопка `🚶 Пешком от парковки`).
+ * и привязанной парковки (`parkingCoords` -> авто до парковки + кнопка `Пешком от парковки`).
  *
  * @param props Координаты `lat`, `lng` и опции маршрутизации.
  * @returns JSX-элемент группы ссылок навигаторов.
@@ -194,7 +194,7 @@ export const NavigatorLinksRow: React.FC<NavigatorLinksRowProps> = ({
 export interface NavigatorDropdownButtonProps {
   /** Упорядоченный список точек выбранного участка или группы (от первой до последней). */
   places: Place[];
-  /** Текст на кнопке открытия меню (по умолчанию `В навигатор ▾`). */
+  /** Текст на кнопке открытия меню (по умолчанию `В навигатор`). */
   label?: string;
 }
 
@@ -207,7 +207,7 @@ export interface NavigatorDropdownButtonProps {
  */
 export const NavigatorDropdownButton: React.FC<NavigatorDropdownButtonProps> = ({
   places,
-  label = "В навигатор ▾",
+  label = "В навигатор",
 }) => {
   const [open, setOpen] = useState(false);
 
@@ -236,6 +236,7 @@ export const NavigatorDropdownButton: React.FC<NavigatorDropdownButtonProps> = (
       >
         <Navigation className="w-3 h-3 shrink-0" />
         <span>{label}</span>
+        <ChevronDown className="w-3 h-3 shrink-0" />
       </button>
 
       {open && (

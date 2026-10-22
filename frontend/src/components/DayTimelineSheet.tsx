@@ -1,7 +1,7 @@
 /**
  * Компонент расписания и симуляции маршрута дня `DayTimelineSheet`.
  * Использует подкомпонент `DayStopCard` для отображения остановок, двусторонней
- * синхронизации с картой (`scrollIntoView` / `flyTo`), бейджиков `🔀 Альтернатива`,
+ * синхронизации с картой (`scrollIntoView` / `flyTo`), бейджиков `Альтернатива`,
  * быстрого редактирования времени осмотра (`-15` / `+15` мин) и разрешения конфликтов.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +20,8 @@ import {
   Search,
   Sparkles,
   Sunset,
+  Undo2,
+  X,
 } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
 import {
@@ -115,6 +117,9 @@ export interface DayTimelineSheetProps {
   onRemovePlaceFromGroup?: (groupId: number, placeId: number) => Promise<void>;
   onToggleCollapseGroup?: (group: RouteSegmentGroup) => Promise<void>;
   onDeleteRouteGroup?: (group: RouteSegmentGroup) => Promise<void>;
+  canUndo?: boolean;
+  undoLabel?: string | null;
+  onUndo?: () => void;
   hotelLinks: HotelLinksResponse | null;
   onLoadHotelLinks: () => Promise<void>;
   t: TranslationDictionary;
@@ -167,6 +172,9 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   onRemovePlaceFromGroup,
   onToggleCollapseGroup,
   onDeleteRouteGroup,
+  canUndo = false,
+  undoLabel = null,
+  onUndo,
   hotelLinks,
   onLoadHotelLinks,
   t,
@@ -277,6 +285,33 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
     [visiblePlaces, selectedSet]
   );
 
+  // Сквозная порядковая нумерация (#1, #2, #3...) для активных точек маршрута дня
+  const stopOrderMap = useMemo(() => {
+    const map = new Map<number, number>();
+    let seq = 1;
+    for (const p of visiblePlaces) {
+      const isPostponed =
+        p.postponed_from_day === activeDay && p.day_number !== activeDay;
+      if (
+        !isPostponed &&
+        p.status !== "skipped" &&
+        (p.is_active_in_route || p.id === previewPlaceId)
+      ) {
+        map.set(p.id, seq++);
+      }
+    }
+    return map;
+  }, [visiblePlaces, activeDay, previewPlaceId]);
+
+  const isMultiSelectFrameActive =
+    isMultiSelectMode || selectedPlacesOrdered.length >= 2;
+  const hasAnyActiveSelection =
+    isMultiSelectMode ||
+    selectedPlacesOrdered.length > 0 ||
+    selectedGroupId !== null ||
+    focusedPlaceId !== null ||
+    selectedLegStopId !== null;
+
   const handleDropOnCard = async (targetPlaceId: number) => {
     setDragOverPlaceId(null);
     if (
@@ -345,8 +380,20 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   const renderedBranchGroups = new Set<string>();
 
   return (
-    <aside className="w-full lg:w-[430px] bg-card border-t lg:border-t-0 lg:border-s border-border flex flex-col max-h-[52vh] lg:max-h-full overflow-y-auto p-3 gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border border-border">
+    <aside
+      className={`w-full lg:w-[430px] bg-card border-t lg:border-t-0 lg:border-s flex flex-col max-h-[52vh] lg:max-h-full overflow-y-auto p-3 gap-3 transition-all ${
+        isMultiSelectFrameActive
+          ? "border-primary ring-2 ring-primary/35"
+          : "border-border"
+      }`}
+    >
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border transition-colors ${
+          isMultiSelectFrameActive
+            ? "border-primary ring-1 ring-primary/30"
+            : "border-border"
+        }`}
+      >
         <div>
           <h2 className="font-bold text-sm text-foreground">
             {t.dayPrefix} {activeDay}{" "}
@@ -366,6 +413,28 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {onUndo && (
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Отменить последнее действие"
+              title={
+                undoLabel
+                  ? `Отменить: ${undoLabel} (Ctrl+Z / Cmd+Z)`
+                  : "Отменить последнее действие (Ctrl+Z / Cmd+Z)"
+              }
+              className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                canUndo
+                  ? "bg-card hover:bg-muted text-primary border-primary/50"
+                  : "bg-card text-muted-foreground border-border opacity-50 cursor-not-allowed"
+              }`}
+            >
+              <Undo2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Отменить</span>
+            </button>
+          )}
+
           {onToggleMultiSelectMode && (
             <button
               type="button"
@@ -378,7 +447,20 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
               }`}
             >
               <CheckSquare className="w-3.5 h-3.5 shrink-0" />
-              <span>☑️ Выбор</span>
+              <span>Выбор</span>
+            </button>
+          )}
+
+          {hasAnyActiveSelection && onClearMultiSelect && (
+            <button
+              type="button"
+              onClick={onClearMultiSelect}
+              aria-label="Снять выделение"
+              title="Снять выделение точек, сегмента или группы (Esc)"
+              className="flex items-center gap-1 bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold"
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              <span>Снять выделение</span>
             </button>
           )}
 
@@ -444,7 +526,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
               className="inline-flex items-center gap-1 bg-accent text-primary-foreground rounded-lg px-2.5 py-1 font-semibold"
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
-              <span>✓ Принять в маршрут</span>
+              <span>Принять в маршрут</span>
             </button>
             <button
               type="button"
@@ -591,6 +673,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
                 <DayStopCard
                   place={place}
                   activeDay={activeDay}
+                  stopOrderNumber={stopOrderMap.get(place.id) ?? null}
                   etaInfo={stopEtaMap.get(place.id)}
                   previewPlaceId={previewPlaceId}
                   isHighlighted={

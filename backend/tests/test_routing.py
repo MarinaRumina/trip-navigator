@@ -181,11 +181,21 @@ async def test_calculate_day_route_and_conflicts_and_what_if():
         assert rec_day == 3
         assert rec_km >= 0.0
 
-        # Проверяем, что сегменты сохранены в кэше SQLite (RouteLegCache)
-        assert db.query(RouteLegCache).count() >= 1
+        # Проверяем, что аварийные прямые линии (len <= 2) при недоступности сети НЕ засоряют RouteLegCache,
+        # а полноценные дорожные геометрии (len >= 3) сохраняются и читаются из кэша
+        from app.services.geo_insert import save_cached_leg
+
+        save_cached_leg(
+            db, p1.lat, p1.lng, p2.lat, p2.lng, 25, 18.4, [[p1.lat, p1.lng], [p2.lat, p2.lng]]
+        )
+        assert get_cached_leg(db, p1.lat, p1.lng, p2.lat, p2.lng) is None
+
+        real_geom = [[p1.lat, p1.lng], [49.1800, 19.4200], [p2.lat, p2.lng]]
+        save_cached_leg(db, p1.lat, p1.lng, p2.lat, p2.lng, 25, 18.4, real_geom)
         cached = get_cached_leg(db, p1.lat, p1.lng, p2.lat, p2.lng)
         assert cached is not None
-        assert cached[0] > 0
+        assert cached[0] == 25
+        assert len(cached[2]) == 3
 
 
 def test_smart_geo_insertion_between_nearest_stops_and_across_days():
@@ -312,12 +322,12 @@ async def test_walking_elevation_and_day8_airport_deadline():
     up_res = compute_walking_minutes_and_slope(350.0, 220.0, 260.0)
     assert up_res["walk_min"] == 16
     assert up_res["elevation_gain_m"] == 40
-    assert up_res["slope_warning"] == "↗ Подъем +40 м"
+    assert up_res["slope_warning"] == "Подъем +40 м"
 
     # Крутой спуск (-30 м на 200 м дистанции, уклон 15% > 8%) -> штраф +2 мин
     down_res = compute_walking_minutes_and_slope(200.0, 300.0, 270.0)
     assert down_res["elevation_gain_m"] == -30
-    assert down_res["slope_warning"] == "↘ Спуск -30 м"
+    assert down_res["slope_warning"] == "Спуск -30 м"
     assert down_res["walk_min"] >= 5
 
     with create_session_for_trip("slovakia-2026") as db:
@@ -479,6 +489,84 @@ async def test_deterministic_routing_includes_close_stops_and_3km_walk_rule():
         # 4) Следующая точка 1.5 стартует строго от предыдущей точки (1.4в), без прыжка назад к далекой парковке
         assert s_trencin.prev_place_id == window_view.id
         assert s_trencin.transport_mode == "driving"
+
+
+@pytest.mark.asyncio
+async def test_driving_from_walking_stop_starts_from_parking_and_uses_db_elevation():
+    """Проверяет, что выезд на авто после пешей точки (1.4 Замок Бецков) строится от парковки (1.4а), а высоты берутся из Place.elevation_m."""
+    from app.services.geo_insert import save_cached_leg
+
+    with create_session_for_trip("slovakia-2026") as db:
+        park_14a = Place(
+            slug="d1_14a_park",
+            name="1.4а. Парковка у замка Бецков",
+            lat=48.7895,
+            lng=17.8975,
+            elevation_m=195.0,
+            day_number=1,
+            sort_order=1,
+            layer_category="parking",
+            transport_mode="driving",
+            is_active_in_route=True,
+            planned_duration_min=0,
+        )
+        castle_14 = Place(
+            slug="d1_14_castle",
+            name="1.4. Замок Бецков",
+            lat=48.7911,
+            lng=17.8981,
+            elevation_m=245.0,
+            day_number=1,
+            sort_order=2,
+            layer_category="attraction",
+            transport_mode="walking",
+            is_active_in_route=True,
+            planned_duration_min=60,
+        )
+        road_15a = Place(
+            slug="d1_15a_road",
+            name="1.5a. Трасса 507 вдоль Вага",
+            lat=48.8420,
+            lng=17.9650,
+            elevation_m=205.0,
+            day_number=1,
+            sort_order=3,
+            layer_category="waypoint",
+            transport_mode="driving",
+            is_active_in_route=True,
+            planned_duration_min=0,
+        )
+        db.add_all([park_14a, castle_14, road_15a])
+        db.commit()
+
+        # Кэшируем дорожный сегмент именно от ПАРКОВКИ 1.4а (48.7895, 17.8975) до 1.5a
+        road_geom = [
+            [park_14a.lat, park_14a.lng],
+            [48.8100, 17.9200],
+            [48.8280, 17.9450],
+            [road_15a.lat, road_15a.lng],
+        ]
+        save_cached_leg(
+            db, park_14a.lat, park_14a.lng, road_15a.lat, road_15a.lng, 9, 8.2, road_geom
+        )
+
+        res = await calculate_day_route(db=db, day_number=1, start_time="10:00")
+        assert len(res.stops) == 3
+        s_castle = res.stops[1]
+        s_road = res.stops[2]
+
+        # Набор высоты от 195 м до 245 м (+50 м) вычислен мгновенно из БД Place.elevation_m без эмодзи
+        assert s_castle.elevation_gain_m == 50
+        assert s_castle.slope_warning == "Подъем +50 м"
+
+        # Выезд к 1.5a построился по дорожному кэшу от парковки 1.4а + возврат пешком со скалы к парковке
+        assert s_road.prev_place_id == castle_14.id
+        assert s_road.distance_from_prev_km > 8.2
+        assert s_road.drive_from_prev_min > 9
+        # Полилиния включает спуск от замка к парковке и весь дорожный сегмент из кэша (5 точек)
+        assert len(s_road.leg_coords) >= 5
+        assert len(res.geometry_coords) >= 5
+
 
 
 
