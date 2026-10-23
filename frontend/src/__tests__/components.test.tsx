@@ -8,11 +8,20 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AiEnrichProgressModal } from "../components/AiEnrichProgressModal";
 import { AiToastBanner } from "../components/AiToastBanner";
-import { DayTimelineSheet } from "../components/DayTimelineSheet";
+import {
+  DayTimelineSheet,
+  getNextSheetSnapOnTap,
+  resolveSheetSnapFromDrag,
+} from "../components/DayTimelineSheet";
 import { GeminiChatDrawer } from "../components/GeminiChatDrawer";
 import { HeaderBar } from "../components/HeaderBar";
 import { MapPreviewOverlay } from "../components/MapPreviewOverlay";
-import { MapToolbar } from "../components/MapToolbar";
+import {
+  MapToolbar,
+  computeDayDateIso,
+  isDayArchived,
+  partitionTripDays,
+} from "../components/MapToolbar";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import {
   MorningBriefingModal,
@@ -324,12 +333,23 @@ export function testHeaderBarAndParkingScenario(): void {
   expect(formatAiProgressStage(1)).toContain("Определяем локацию");
   expect(formatAiProgressStage(3)).toContain("Собираем легенды и факты");
   expect(formatAiProgressStage(7)).toContain("Оформляем рассказ");
-  expect(screen.getByText(TRANSLATIONS.ru.walkToCar)).toBeInTheDocument();
+
+  // В HeaderBar оставлена ТОЛЬКО ОДНА компактная кнопка парковки "Где [Car]?", кнопка [Пешком к машине] убрана из шапки
+  expect(screen.queryByText(TRANSLATIONS.ru.walkToCar)).toBeNull();
+  const parkingHeaderBtn = screen.getByTestId("header-parking-btn");
+  expect(parkingHeaderBtn).toHaveTextContent("Где");
+  expect(parkingHeaderBtn).toHaveTextContent("?");
+
+  // Проверяем адаптивный CSS Flex order верхней панели: Лого слева (order-1), Поездка+Юзер всегда справа (order-2 md:order-3 ms-auto), Инструменты (order-3 md:order-2)
+  expect(screen.getByTestId("header-logo-group").className).toContain("order-1");
+  expect(screen.getByTestId("header-right-group").className).toContain("order-2");
+  expect(screen.getByTestId("header-right-group").className).toContain("ms-auto");
+  expect(screen.getByTestId("header-tools-group").className).toContain("order-3");
 
   // Старый селектор участников удален из шапки
   expect(screen.queryByLabelText("Активный участник")).toBeNull();
 
-  fireEvent.click(screen.getByText(TRANSLATIONS.ru.saveParking));
+  fireEvent.click(parkingHeaderBtn);
   expect(onSaveParking).toHaveBeenCalled();
 
   // Проверяем кнопку текущей поездки слева от кружка пользователя («Словакия 2026»)
@@ -360,12 +380,21 @@ export function testHeaderBarAndParkingScenario(): void {
   );
   expect(onChangeLocale).toHaveBeenCalledWith("he");
 
-  // Пункт «Поездки» открывает переиспользуемый список TripsSubmenuList с поиском и звездочками
+  // Пункт «Поездки» открывает переиспользуемый единый список TripsSubmenuList без секций АКТИВНАЯ / ВСЕ ПОЕЗДКИ и без двойного плюса
   fireEvent.click(screen.getByTestId("user-menu-trips-item"));
   expect(screen.getByTestId("trips-submenu-list")).toBeInTheDocument();
   expect(screen.getByTestId("trips-search-input")).toBeInTheDocument();
-  expect(screen.getByTestId("submenu-new-trip-btn")).toHaveTextContent(
-    "+ Новая поездка"
+  expect(screen.queryByText("АКТИВНАЯ")).toBeNull();
+  expect(screen.queryByText("ВСЕ ПОЕЗДКИ")).toBeNull();
+  const newTripBtn = screen.getByTestId("submenu-new-trip-btn");
+  expect(newTripBtn).toHaveTextContent("Новая поездка");
+  expect(newTripBtn.textContent).not.toContain("+");
+
+  // В едином списке активная поездка со звездочкой всегда отображается первой
+  const unifiedList = screen.getByTestId("trips-unified-list");
+  expect(unifiedList.children[0]).toHaveAttribute(
+    "data-testid",
+    "trip-item-slovakia-2026"
   );
 
   // Клик по звездочке неактивной поездки «Австрия 2027» делает её единственной активной
@@ -611,6 +640,30 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(screen.getByText("Распутать петли")).toBeInTheDocument();
   expect(screen.getByText("Выбор")).toBeInTheDocument();
   expect(screen.getByText("Отменить")).toBeInTheDocument();
+
+  // Проверяем выдвижной сайдбар на десктопе (lg:) и шторку Bottom Sheet (30% / 50% / 100%) на мобильном
+  expect(getNextSheetSnapOnTap(30)).toBe(50);
+  expect(getNextSheetSnapOnTap(50)).toBe(100);
+  expect(getNextSheetSnapOnTap(100)).toBe(30);
+  expect(resolveSheetSnapFromDrag(50, 60)).toBe(100);
+  expect(resolveSheetSnapFromDrag(50, -60)).toBe(30);
+
+  const timelineSheet = screen.getByTestId("day-timeline-sheet");
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "50");
+  expect(timelineSheet).toHaveAttribute("data-desktop-collapsed", "false");
+
+  // Быстрый тап по ручке шторки переключает 50% -> 100% -> 30%
+  fireEvent.click(screen.getByTestId("bottom-sheet-tap-pill"));
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "100");
+  fireEvent.click(screen.getByTestId("sheet-snap-30"));
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "30");
+
+  // Кнопка-переключатель боковой панели на десктопе сворачивает и разворачивает панель
+  const desktopToggleBtn = screen.getByTestId("desktop-sidebar-toggle-btn");
+  fireEvent.click(desktopToggleBtn);
+  expect(timelineSheet).toHaveAttribute("data-desktop-collapsed", "true");
+  fireEvent.click(desktopToggleBtn);
+  expect(timelineSheet).toHaveAttribute("data-desktop-collapsed", "false");
   // Сквозная порядковая нумерация (#1, #2, #3...) активных точек маршрута
   expect(screen.getByTestId("stop-order-badge-1")).toHaveTextContent("#1");
   expect(screen.getByTestId("stop-order-badge-2")).toHaveTextContent("#2");
@@ -1085,6 +1138,8 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
       <MapToolbar
         activeDay={1}
         nearMeMode={false}
+        tripStartDate="2026-10-24"
+        todayIsoOverride="2026-10-26"
         onSelectDay={vi.fn()}
         wcCoffeeCorridorMode={true}
         onToggleWcCoffeeCorridor={onToggleWcCoffee}
@@ -1151,15 +1206,51 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     </>
   );
 
-  // 1. Таймер парковки в HeaderBar, быстрые кнопки в ParkingModal и Persistent Toast с кнопкой «Пешком к машине»
+  // 1. Таймер парковки в HeaderBar, карточка активной парковки с крупной кнопкой «Пешком к машине» в ParkingModal и Persistent Toast
   expect(
     screen.getByTestId("parking-countdown-badge")
   ).toHaveTextContent("Парковка: осталось 42 мин");
+  expect(screen.getByTestId("active-parking-card")).toBeInTheDocument();
+  expect(screen.getByTestId("parking-modal-walk-btn")).toHaveTextContent(
+    "Пешком к машине"
+  );
   expect(
     screen.getByText(
       "Внимание: оплаченное время парковки заканчивается через 15 минут!"
     )
   ).toBeInTheDocument();
+
+  // Проверяем группировку прошедших дней в выпадающий список «Архив (2)» в MapToolbar
+  expect(computeDayDateIso("2026-10-24", 1)).toBe("2026-10-24");
+  expect(computeDayDateIso("2026-10-24", 3)).toBe("2026-10-26");
+  expect(
+    isDayArchived(2, {
+      tripStartDate: "2026-10-24",
+      todayIso: "2026-10-26",
+    })
+  ).toBe(true);
+  expect(
+    isDayArchived(3, {
+      tripStartDate: "2026-10-24",
+      todayIso: "2026-10-26",
+    })
+  ).toBe(false);
+  const partitioned = partitionTripDays([1, 2, 3, 4], {
+    tripStartDate: "2026-10-24",
+    todayIso: "2026-10-26",
+  });
+  expect(partitioned.archivedDays).toEqual([1, 2]);
+  expect(partitioned.upcomingDays).toEqual([3, 4]);
+
+  const archiveBtn = screen.getByTestId("days-archive-dropdown-btn");
+  expect(archiveBtn).toHaveTextContent("Архив (2) • День 1");
+  fireEvent.click(archiveBtn);
+  expect(screen.getByTestId("days-archive-dropdown-menu")).toBeInTheDocument();
+  expect(screen.getByTestId("archive-day-option-1")).toBeInTheDocument();
+  expect(screen.getByTestId("archive-day-option-2")).toBeInTheDocument();
+  expect(screen.getByTestId("layers-chip-strip").className).toContain(
+    "no-scrollbar"
+  );
 
   fireEvent.click(screen.getByTestId("parking-preset-60"));
   await waitFor(() => {

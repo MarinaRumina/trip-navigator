@@ -462,7 +462,7 @@ export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
             className="inline-flex items-center gap-0.5 bg-surface hover:bg-muted text-muted-foreground hover:text-primary border border-border rounded px-1.5 py-0.5 text-[10px] font-semibold"
           >
             <Layers className="w-2.5 h-2.5 shrink-0" />
-            <span>В группу</span>
+            <span className="hidden sm:inline">В группу</span>
           </button>
 
           {menuOpen && (

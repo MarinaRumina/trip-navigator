@@ -1,8 +1,8 @@
 /**
  * Переиспользуемый компонент подменю списка поездок `TripsSubmenuList`.
- * Отображает поле быстрого поиска с иконкой лупы, строку «+ Новая поездка»,
- * секцию «АКТИВНАЯ» и список «ВСЕ ПОЕЗДКИ» с интерактивными SVG-звездочками (`Star`),
- * где одновременно может быть выбрана только одна активная поездка.
+ * Отображает поле быстрого поиска с иконкой лупы, кнопку «Новая поездка» с одной SVG-иконкой `<Plus />`
+ * и единый список поездок без разделения на секции, где текущая активная поездка со звездочкой (`Star`)
+ * всегда отображается первой, а за ней идут остальные поездки.
  */
 import React, { useMemo, useState } from "react";
 import { Plus, Search, Star, X } from "lucide-react";
@@ -17,7 +17,7 @@ export interface TripsSubmenuListProps {
 }
 
 /**
- * Отображает выпадающий список поездок с поиском и выбором единственной активной поездки со звездочкой.
+ * Отображает выпадающий единый список поездок с поиском и активной поездкой со звездочкой на первом месте.
  *
  * @param props Свойства `TripsSubmenuListProps`.
  * @returns JSX-элемент списка поездок.
@@ -33,23 +33,23 @@ export const TripsSubmenuList: React.FC<TripsSubmenuListProps> = ({
 
   const normalizedQuery = query.trim().toLowerCase();
 
-  const filteredTrips = useMemo(() => {
-    if (!normalizedQuery) return trips;
-    return trips.filter(
-      (tr) =>
-        tr.name.toLowerCase().includes(normalizedQuery) ||
-        tr.slug.toLowerCase().includes(normalizedQuery)
-    );
-  }, [trips, normalizedQuery]);
-
-  const activeTrip = useMemo(
-    () =>
-      filteredTrips.find((tr) => tr.slug === activeTripSlug) ||
-      (!normalizedQuery
-        ? trips.find((tr) => tr.slug === activeTripSlug) || null
-        : null),
-    [filteredTrips, trips, activeTripSlug, normalizedQuery]
-  );
+  /**
+   * Единый отфильтрованный список поездок, где текущая активная поездка всегда идет первой.
+   */
+  const orderedTrips = useMemo(() => {
+    const filtered = !normalizedQuery
+      ? trips
+      : trips.filter(
+          (tr) =>
+            tr.name.toLowerCase().includes(normalizedQuery) ||
+            tr.slug.toLowerCase().includes(normalizedQuery)
+        );
+    return [...filtered].sort((a, b) => {
+      const aActive = a.slug === activeTripSlug ? 1 : 0;
+      const bActive = b.slug === activeTripSlug ? 1 : 0;
+      return bActive - aActive;
+    });
+  }, [trips, normalizedQuery, activeTripSlug]);
 
   return (
     <div
@@ -81,7 +81,7 @@ export const TripsSubmenuList: React.FC<TripsSubmenuListProps> = ({
         )}
       </div>
 
-      {/* Первая строка в списке: + Новая поездка */}
+      {/* Первая строка в списке: SVG <Plus /> + текст Новая поездка (без дублирующего текстового '+') */}
       <button
         type="button"
         onClick={onOpenNewTrip}
@@ -89,100 +89,67 @@ export const TripsSubmenuList: React.FC<TripsSubmenuListProps> = ({
         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-primary font-semibold transition-colors text-start"
       >
         <Plus className="w-3.5 h-3.5 shrink-0" />
-        <span>+ {newTripLabel}</span>
+        <span>{newTripLabel.replace(/^\+\s*/, "")}</span>
       </button>
 
-      {/* Секция АКТИВНАЯ */}
-      {activeTrip && (
-        <div className="pt-1 space-y-1">
-          <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            АКТИВНАЯ
+      {/* Единый список поездок: активная поездка со звездочкой всегда первая */}
+      <div
+        data-testid="trips-unified-list"
+        className="max-h-56 overflow-y-auto space-y-0.5 pt-0.5"
+      >
+        {orderedTrips.length === 0 ? (
+          <div className="px-2.5 py-2 text-muted-foreground text-center">
+            Поездки не найдены
           </div>
-          <div
-            role="button"
-            tabIndex={0}
-            data-testid={`active-section-trip-${activeTrip.slug}`}
-            onClick={() => onSelectTrip(activeTrip.slug)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onSelectTrip(activeTrip.slug);
-              }
-            }}
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted border border-primary/30 text-foreground font-semibold cursor-pointer"
-          >
-            <span className="truncate">{activeTrip.name}</span>
-            <button
-              type="button"
-              aria-label={`Активная поездка ${activeTrip.name}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectTrip(activeTrip.slug);
-              }}
-              className="shrink-0 p-0.5"
-            >
-              <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Секция ВСЕ ПОЕЗДКИ */}
-      <div className="pt-1 space-y-1">
-        <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-          ВСЕ ПОЕЗДКИ
-        </div>
-        <div className="max-h-48 overflow-y-auto space-y-0.5">
-          {filteredTrips.length === 0 ? (
-            <div className="px-2.5 py-2 text-muted-foreground text-center">
-              Поездки не найдены
-            </div>
-          ) : (
-            filteredTrips.map((tr) => {
-              const isSelected = tr.slug === activeTripSlug;
-              return (
-                <div
-                  key={tr.slug}
-                  role="button"
-                  tabIndex={0}
-                  data-testid={`trip-item-${tr.slug}`}
-                  onClick={() => onSelectTrip(tr.slug)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelectTrip(tr.slug);
-                    }
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+        ) : (
+          orderedTrips.map((tr) => {
+            const isSelected = tr.slug === activeTripSlug;
+            return (
+              <div
+                key={tr.slug}
+                role="button"
+                tabIndex={0}
+                data-testid={`trip-item-${tr.slug}`}
+                onClick={() => onSelectTrip(tr.slug)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectTrip(tr.slug);
+                  }
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isSelected
+                    ? "bg-surface border border-primary/30 text-foreground font-semibold"
+                    : "hover:bg-muted text-foreground"
+                }`}
+              >
+                <span className="truncate">{tr.name}</span>
+                <button
+                  type="button"
+                  aria-label={
                     isSelected
-                      ? "bg-surface text-foreground font-semibold"
-                      : "hover:bg-muted text-foreground"
-                  }`}
+                      ? `Активная поездка ${tr.name}`
+                      : `Выбрать поездку ${tr.name}`
+                  }
+                  data-testid={`trip-star-${tr.slug}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTrip(tr.slug);
+                  }}
+                  className="shrink-0 p-0.5"
                 >
-                  <span className="truncate">{tr.name}</span>
-                  <button
-                    type="button"
-                    aria-label={`Выбрать поездку ${tr.name}`}
-                    data-testid={`trip-star-${tr.slug}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectTrip(tr.slug);
-                    }}
-                    className="shrink-0 p-0.5"
-                  >
-                    <Star
-                      className={
-                        isSelected
-                          ? "w-3.5 h-3.5 fill-amber-500 text-amber-500"
-                          : "w-3.5 h-3.5 text-text-muted text-muted-foreground hover:text-amber-500"
-                      }
-                    />
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
+                  <Star
+                    className={
+                      isSelected
+                        ? "w-3.5 h-3.5 fill-amber-500 text-amber-500"
+                        : "w-3.5 h-3.5 text-muted-foreground hover:text-amber-500"
+                    }
+                  />
+                </button>
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );

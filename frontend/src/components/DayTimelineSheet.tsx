@@ -12,6 +12,8 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   CloudSun,
@@ -62,6 +64,45 @@ function getBaseNumber(name: str): string | null {
 }
 
 type str = string;
+
+/** Допустимые фиксированные положения высоты нижней шторки (Bottom Sheet) на мобильных экранах (% vh). */
+export type BottomSheetSnap = 30 | 50 | 100;
+
+/**
+ * Вычисляет следующую ступень высоты шторки (`30 -> 50 -> 100 -> 30`) при быстром тапе по ручке.
+ *
+ * @param current Текущее положение шторки (`30`, `50` или `100`).
+ * @returns Следующее положение шторки `BottomSheetSnap`.
+ */
+export function getNextSheetSnapOnTap(
+  current: BottomSheetSnap
+): BottomSheetSnap {
+  if (current === 30) return 50;
+  if (current === 50) return 100;
+  return 30;
+}
+
+/**
+ * Вычисляет новое положение шторки (`30`, `50` или `100`) по вертикальному смещению пальца/мыши (`deltaY = startY - currentY`).
+ *
+ * @param startSnap Исходное положение шторки до начала перетаскивания.
+ * @param deltaY Вертикальное смещение в пикселях (`> 0` — вверх, `< 0` — вниз).
+ * @returns Новое положение шторки `BottomSheetSnap`.
+ */
+export function resolveSheetSnapFromDrag(
+  startSnap: BottomSheetSnap,
+  deltaY: number
+): BottomSheetSnap {
+  if (Math.abs(deltaY) < 12) {
+    return getNextSheetSnapOnTap(startSnap);
+  }
+  if (deltaY >= 140) return 100;
+  if (deltaY <= -140) return 30;
+  if (deltaY > 0) {
+    return startSnap === 30 ? 50 : 100;
+  }
+  return startSnap === 100 ? 50 : 30;
+}
 
 export interface DayTimelineSheetProps {
   activeDay: number;
@@ -201,6 +242,11 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   const [showSkipped, setShowSkipped] = useState(false);
   const [draggedPlaceId, setDraggedPlaceId] = useState<number | null>(null);
   const [dragOverPlaceId, setDragOverPlaceId] = useState<number | null>(null);
+  const [sheetSnap, setSheetSnap] = useState<BottomSheetSnap>(50);
+  const [isDesktopCollapsed, setIsDesktopCollapsed] = useState(false);
+  const sheetDragStartYRef = useRef<number | null>(null);
+  const sheetDragStartSnapRef = useRef<BottomSheetSnap>(50);
+  const handledByPointerRef = useRef(false);
   const cardRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
   const dayGroups = useMemo(
@@ -448,153 +494,276 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
 
   const renderedBranchGroups = new Set<string>();
 
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement)?.closest("[data-snap-btn]")) return;
+    sheetDragStartYRef.current = e.clientY;
+    sheetDragStartSnapRef.current = sheetSnap;
+    handledByPointerRef.current = false;
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (sheetDragStartYRef.current === null) return;
+    const deltaY = sheetDragStartYRef.current - e.clientY;
+    if (Math.abs(deltaY) >= 40) {
+      setSheetSnap(
+        resolveSheetSnapFromDrag(sheetDragStartSnapRef.current, deltaY)
+      );
+    }
+  };
+
+  const handleSheetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (sheetDragStartYRef.current === null) return;
+    const deltaY = sheetDragStartYRef.current - e.clientY;
+    sheetDragStartYRef.current = null;
+    handledByPointerRef.current = true;
+    setSheetSnap(
+      resolveSheetSnapFromDrag(sheetDragStartSnapRef.current, deltaY)
+    );
+  };
+
   return (
-    <aside
-      className={`w-full lg:w-[430px] bg-card border-t lg:border-t-0 lg:border-s flex flex-col max-h-[52vh] lg:max-h-full overflow-y-auto p-3 gap-3 transition-all ${
-        isMultiSelectFrameActive
-          ? "border-primary ring-2 ring-primary/35"
-          : "border-border"
-      }`}
+    <div
+      data-testid="day-timeline-container"
+      className={`fixed inset-x-0 bottom-0 z-30 lg:static lg:z-auto flex items-stretch transition-all duration-200 ${
+        sheetSnap === 30
+          ? "h-[30vh] max-h-[30vh]"
+          : sheetSnap === 50
+          ? "h-[50vh] max-h-[50vh]"
+          : "h-[92vh] max-h-[92vh]"
+      } lg:h-full lg:max-h-full`}
     >
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border transition-colors ${
+      {/* Кнопка-переключатель боковой панели на больших экранах (lg: справа) */}
+      <button
+        type="button"
+        data-testid="desktop-sidebar-toggle-btn"
+        onClick={() => setIsDesktopCollapsed((prev) => !prev)}
+        aria-label={
+          isDesktopCollapsed
+            ? "Развернуть панель точек маршрута"
+            : "Свернуть панель точек маршрута вправо"
+        }
+        title={
+          isDesktopCollapsed
+            ? "Показать список точек дня"
+            : "Скрыть панель вправо (100% экрана под карту)"
+        }
+        className="hidden lg:flex items-center justify-center self-center -ms-3 z-30 w-6 h-14 rounded-s-xl bg-card hover:bg-muted text-primary border border-e-0 border-border shadow-md transition-colors shrink-0"
+      >
+        {isDesktopCollapsed ? (
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+        ) : (
+          <ChevronRight className="w-4 h-4 shrink-0" />
+        )}
+      </button>
+
+      <aside
+        data-testid="day-timeline-sheet"
+        data-sheet-snap={sheetSnap}
+        data-desktop-collapsed={isDesktopCollapsed}
+        className={`w-full bg-card border-t lg:border-t-0 lg:border-s flex flex-col h-full overflow-y-auto rounded-t-2xl lg:rounded-none shadow-2xl lg:shadow-none transition-all duration-200 ${
+          isDesktopCollapsed
+            ? "lg:w-0 lg:p-0 lg:overflow-hidden lg:border-0"
+            : "lg:w-[450px] p-3 gap-3"
+        } ${
           isMultiSelectFrameActive
-            ? "border-primary ring-1 ring-primary/30"
+            ? "border-primary ring-2 ring-primary/35"
             : "border-border"
         }`}
       >
-        <div>
-          <h2 className="font-bold text-sm text-foreground">
-            {t.dayPrefix} {activeDay}{" "}
-            {routeResult?.date_str ? `(${routeResult.date_str})` : ""}
-          </h2>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
-            <span className="flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-primary" />
-              {routeResult ? `${routeResult.total_drive_min} мин в пути` : "—"} (
-              {routeResult ? `${routeResult.total_distance_km} км` : "0 км"})
-            </span>
-            <span className="flex items-center gap-1 text-amber-800 dark:text-amber-300 font-semibold">
-              <Sunset className="w-3.5 h-3.5" />
-              Закат: {routeResult?.sunset_time || "16:45"}
-            </span>
+        {/* Область захвата пальцем (Bottom Sheet Drag Handle) для мобильных и планшетов (< lg) */}
+        <div
+          data-testid="bottom-sheet-drag-handle"
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={handleSheetPointerUp}
+          className="lg:hidden sticky top-0 z-20 -mx-3 -mt-3 px-3 pt-2 pb-1.5 bg-card border-b border-border flex items-center justify-between gap-2 select-none touch-none cursor-grab active:cursor-grabbing"
+        >
+          <button
+            type="button"
+            data-testid="bottom-sheet-tap-pill"
+            aria-label="Переключить высоту панели маршрута (30% / 50% / 100%)"
+            title="Потяните вверх/вниз или нажмите для переключения высоты (30% -> 50% -> 100%)"
+            onClick={() => {
+              if (handledByPointerRef.current) {
+                handledByPointerRef.current = false;
+                return;
+              }
+              setSheetSnap((prev) => getNextSheetSnapOnTap(prev));
+            }}
+            className="flex-1 flex flex-col items-center justify-center py-1"
+          >
+            <span className="w-10 h-1.5 rounded-full bg-muted-foreground/40" />
+          </button>
+
+          <div
+            data-snap-btn="true"
+            className="flex items-center gap-1 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {([30, 50, 100] as BottomSheetSnap[]).map((snapVal) => (
+              <button
+                key={snapVal}
+                type="button"
+                data-snap-btn="true"
+                data-testid={`sheet-snap-${snapVal}`}
+                onClick={() => setSheetSnap(snapVal)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+                  sheetSnap === snapVal
+                    ? "bg-accent text-primary-foreground border-primary"
+                    : "bg-surface text-muted-foreground border-border hover:text-foreground"
+                }`}
+              >
+                {snapVal}%
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {onOpenMorningBriefing && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border transition-colors ${
+            isMultiSelectFrameActive
+              ? "border-primary ring-1 ring-primary/30"
+              : "border-border"
+          }`}
+        >
+          <div>
+            <h2 className="font-bold text-sm text-foreground">
+              {t.dayPrefix} {activeDay}{" "}
+              {routeResult?.date_str ? `(${routeResult.date_str})` : ""}
+            </h2>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
+              <span className="flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-primary" />
+                {routeResult ? `${routeResult.total_drive_min} мин в пути` : "—"} (
+                {routeResult ? `${routeResult.total_distance_km} км` : "0 км"})
+              </span>
+              <span className="flex items-center gap-1 text-amber-800 dark:text-amber-300 font-semibold">
+                <Sunset className="w-3.5 h-3.5" />
+                Закат: {routeResult?.sunset_time || "16:45"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onOpenMorningBriefing && (
+              <button
+                type="button"
+                onClick={onOpenMorningBriefing}
+                data-testid="day-header-briefing-btn"
+                aria-label="Сводка дня"
+                title="Открыть сводку погоды и маршрута дня"
+                className="flex items-center gap-1 bg-card hover:bg-muted text-primary border border-primary/40 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+              >
+                <CloudSun className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Сводка дня</span>
+              </button>
+            )}
+
+            {SHOW_WHATSAPP_SHARE && onShareDayWhatsApp && (
+              <button
+                type="button"
+                onClick={onShareDayWhatsApp}
+                data-testid="day-header-whatsapp-btn"
+                aria-label="Отправить сводку дня в WhatsApp"
+                title="Отправить сводку дня в WhatsApp"
+                className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span className="hidden sm:inline">В WhatsApp</span>
+              </button>
+            )}
+
+            {onShareDayTelegram && (
+              <button
+                type="button"
+                onClick={onShareDayTelegram}
+                data-testid="day-header-telegram-btn"
+                aria-label="Отправить сводку дня в Telegram"
+                title="Отправить сводку дня в Telegram"
+                className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+              >
+                <Send className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span className="hidden sm:inline">В Telegram</span>
+              </button>
+            )}
+
+            {onUnloopDay && (
+              <button
+                type="button"
+                onClick={() => onUnloopDay(activeDay)}
+                aria-label="Распутать петли маршрута"
+                title="Автоматически распутать возвратные петли (2-opt), сохраняя старт и финиш дня"
+                className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+              >
+                <Route className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span className="hidden sm:inline">Распутать петли</span>
+              </button>
+            )}
+
+            {onUndo && (
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={!canUndo}
+                aria-label="Отменить последнее действие"
+                title={
+                  undoLabel
+                    ? `Отменить: ${undoLabel} (Ctrl+Z / Cmd+Z)`
+                    : "Отменить последнее действие (Ctrl+Z / Cmd+Z)"
+                }
+                className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                  canUndo
+                    ? "bg-card hover:bg-muted text-primary border-primary/50"
+                    : "bg-card text-muted-foreground border-border opacity-50 cursor-not-allowed"
+                }`}
+              >
+                <Undo2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Отменить</span>
+              </button>
+            )}
+
+            {onToggleMultiSelectMode && (
+              <button
+                type="button"
+                onClick={onToggleMultiSelectMode}
+                aria-label="Режим выбора точек"
+                title="Режим выбора нескольких точек для создания участка"
+                className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                  isMultiSelectMode
+                    ? "bg-accent text-primary-foreground border-primary"
+                    : "bg-card hover:bg-muted text-foreground border-border"
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Выбор</span>
+              </button>
+            )}
+
+            {hasAnyActiveSelection && onClearMultiSelect && (
+              <button
+                type="button"
+                onClick={onClearMultiSelect}
+                aria-label="Снять выделение"
+                title="Снять выделение точек, сегмента или группы (Esc)"
+                className="flex items-center gap-1 bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Снять выделение</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onOpenMorningBriefing}
-              data-testid="day-header-briefing-btn"
-              title="Открыть сводку погоды и маршрута дня"
-              className="flex items-center gap-1 bg-card hover:bg-muted text-primary border border-primary/40 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
+              onClick={onLoadHotelLinks}
+              aria-label={t.findEveningHotel}
+              title={t.findEveningHotel}
+              className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold"
             >
-              <CloudSun className="w-3.5 h-3.5 shrink-0" />
-              <span>Сводка дня</span>
+              <BedDouble className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span className="hidden sm:inline">{t.findEveningHotel}</span>
             </button>
-          )}
-
-          {SHOW_WHATSAPP_SHARE && onShareDayWhatsApp && (
-            <button
-              type="button"
-              onClick={onShareDayWhatsApp}
-              data-testid="day-header-whatsapp-btn"
-              title="Отправить сводку дня в WhatsApp"
-              className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
-            >
-              <MessageCircle className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span>В WhatsApp</span>
-            </button>
-          )}
-
-          {onShareDayTelegram && (
-            <button
-              type="button"
-              onClick={onShareDayTelegram}
-              data-testid="day-header-telegram-btn"
-              title="Отправить сводку дня в Telegram"
-              className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
-            >
-              <Send className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span>В Telegram</span>
-            </button>
-          )}
-
-          {onUnloopDay && (
-            <button
-              type="button"
-              onClick={() => onUnloopDay(activeDay)}
-              aria-label="Распутать петли маршрута"
-              title="Автоматически распутать возвратные петли (2-opt), сохраняя старт и финиш дня"
-              className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors"
-            >
-              <Route className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span>Распутать петли</span>
-            </button>
-          )}
-
-          {onUndo && (
-            <button
-              type="button"
-              onClick={onUndo}
-              disabled={!canUndo}
-              aria-label="Отменить последнее действие"
-              title={
-                undoLabel
-                  ? `Отменить: ${undoLabel} (Ctrl+Z / Cmd+Z)`
-                  : "Отменить последнее действие (Ctrl+Z / Cmd+Z)"
-              }
-              className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
-                canUndo
-                  ? "bg-card hover:bg-muted text-primary border-primary/50"
-                  : "bg-card text-muted-foreground border-border opacity-50 cursor-not-allowed"
-              }`}
-            >
-              <Undo2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Отменить</span>
-            </button>
-          )}
-
-          {onToggleMultiSelectMode && (
-            <button
-              type="button"
-              onClick={onToggleMultiSelectMode}
-              aria-label="Режим выбора точек"
-              className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
-                isMultiSelectMode
-                  ? "bg-accent text-primary-foreground border-primary"
-                  : "bg-card hover:bg-muted text-foreground border-border"
-              }`}
-            >
-              <CheckSquare className="w-3.5 h-3.5 shrink-0" />
-              <span>Выбор</span>
-            </button>
-          )}
-
-          {hasAnyActiveSelection && onClearMultiSelect && (
-            <button
-              type="button"
-              onClick={onClearMultiSelect}
-              aria-label="Снять выделение"
-              title="Снять выделение точек, сегмента или группы (Esc)"
-              className="flex items-center gap-1 bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border rounded-lg px-2 py-1.5 text-xs font-semibold"
-            >
-              <X className="w-3.5 h-3.5 shrink-0" />
-              <span>Снять выделение</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onLoadHotelLinks}
-            className="flex items-center gap-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-          >
-            <BedDouble className="w-3.5 h-3.5 text-primary" />
-            <span>{t.findEveningHotel}</span>
-          </button>
+          </div>
         </div>
-      </div>
 
       {selectedPlacesOrdered.length >= 2 &&
         onCreateRouteGroup &&
@@ -1034,6 +1203,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             </div>
           ))}
       </div>
-    </aside>
+      </aside>
+    </div>
   );
 };

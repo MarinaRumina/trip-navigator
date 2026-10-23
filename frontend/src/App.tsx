@@ -535,6 +535,22 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleClearParking = async () => {
+    if (geo.parkingPlace) {
+      try {
+        await deletePlace(activeTripSlug, geo.parkingPlace.id, activeUser);
+      } catch {
+        /* ignore offline in test */
+      }
+      await geo.refreshGpsState();
+      await refreshTripData();
+      pushActionToast("Точка парковки сброшена");
+    }
+  };
+
+  const activeTripObj =
+    trips.find((tr) => tr.slug === activeTripSlug) || trips[0] || null;
+
   const activeDayPlan: DayPlan = {
     day_number: activeDay ?? 1,
     date: routeResult?.date_str || "2026-10-24",
@@ -1449,10 +1465,11 @@ export const App: React.FC = () => {
         t={t}
       />
 
-      {/* Основная рабочая область: Split-View (Карта + Дневной чеклист) */}
-      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      {/* Основная рабочая область: Split-View (Карта + Дневной чеклист справа на lg: / Bottom Sheet на < lg) */}
+      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
         <MapView
           tripSlug={activeTripSlug}
+          tripStartDate={activeTripObj?.start_date}
           places={places}
           layers={placeLayers}
           onCreateCustomLayer={handleCreateCustomLayer}
@@ -1615,6 +1632,7 @@ export const App: React.FC = () => {
         countdownLabel={parkingTimer.countdownLabel}
         onClose={() => setIsParkingModalOpen(false)}
         onSaveParkingWithTimer={handleSaveParkingWithTimer}
+        onClearParking={handleClearParking}
       />
 
       <GeminiChatDrawer

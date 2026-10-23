@@ -466,11 +466,12 @@ export const DayStopCard: React.FC<DayStopCardProps> = ({
             e.stopPropagation();
             onOpenPlaceModal(place);
           }}
+          aria-label={`Гид и детали ${place.name}`}
           title="Гид и детали точки"
           className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-border rounded px-2 py-0.5 text-[11px] font-semibold"
         >
           <BookOpen className="w-3 h-3 shrink-0" />
-          <span>Гид / Детали</span>
+          <span className="hidden sm:inline">Гид / Детали</span>
         </button>
 
         {onChangeLayer && (

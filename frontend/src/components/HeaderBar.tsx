@@ -1,9 +1,13 @@
 /**
  * Верхняя навигационная панель `HeaderBar`.
- * Включает: логотип TripPilot, кнопку 1-клик сохранения парковки («Где мы припарковались»)
- * с таймером паркомата и маршрутом «Пешком к машине», сводку бюджета в EUR, кнопку ИИ-штурмана,
- * единую кнопку и контекстное меню текущей поездки (`TripActionsMenu`) слева от профиля
- * и круглую кнопку аккаунта Google с меню пользователя (`UserMenuPopover`) в правом верхнем углу.
+ * Архитектура макета (CSS Flex `order`):
+ * - Первая строка слева (`order-1`): Логотип и название `TripPilot`.
+ * - Первая строка справа (`order-2 md:order-3 ms-auto`): Кнопка текущей поездки (`TripActionsMenu`)
+ *   и круглая кнопка профиля пользователя (`UserMenuPopover`) — всегда зафиксированы в правом верхнем углу.
+ * - Инструменты (`order-3 md:order-2 w-full md:w-auto`): единая компактная кнопка парковки `Где [Car]?`
+ *   (с обратным отсчетом таймера, если парковка активна), сводка бюджета и кнопка `ИИ-Штурман`.
+ *   На широких экранах (`md:`) располагаются в центре первой строки, а на мобильных (`< md`)
+ *   переносятся компактной полосой на второй ряд.
  */
 import React, { useRef, useState } from "react";
 import {
@@ -12,7 +16,6 @@ import {
   Clock,
   Compass,
   Loader2,
-  Navigation,
   Wallet,
 } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
@@ -23,7 +26,6 @@ import {
   TripSettings,
   UserAccount,
 } from "../types";
-import { buildNavigationLinks } from "../utils/navigationLinks";
 import { TripActionsMenu } from "./TripActionsMenu";
 import { UserMenuPopover } from "./UserMenuPopover";
 
@@ -117,15 +119,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     setShowNewTripPrompt(false);
   };
 
-  const parkingWalkUrl = parkingPlace
-    ? buildNavigationLinks(parkingPlace.lat, parkingPlace.lng).googleWalking
-    : null;
-
   return (
-    <header className="sticky top-0 z-30 w-full bg-card border-b border-border px-3 py-2 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {/* Левая группа: логотип TripPilot */}
-        <div className="flex items-center gap-2">
+    <header className="sticky top-0 z-30 w-full bg-card border-b border-border px-3 py-1.5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+        {/* 1. Всегда слева вверху (order-1): логотип и название TripPilot */}
+        <div
+          data-testid="header-logo-group"
+          className="order-1 flex items-center gap-2 shrink-0"
+        >
           <span className="inline-flex items-center gap-1.5 font-bold text-base text-primary tracking-tight">
             <Compass className="w-4 h-4 shrink-0" />
             <span>{t.appTitle}</span>
@@ -141,11 +142,21 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           />
         </div>
 
-        {/* Правая группа: парковка, бюджет, ИИ-штурман, меню текущей поездки и круглая кнопка аккаунта */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* 1-клик сохранение парковки + таймер паркомата + Пешком к машине */}
+        {/* 2. Инструменты: на широких экранах в центре 1-й строки (md:order-2), на мобильных — компактной полосой ниже (order-3 w-full) */}
+        <div
+          data-testid="header-tools-group"
+          className="order-3 md:order-2 w-full md:w-auto flex flex-wrap items-center justify-start md:justify-center gap-1.5 pt-1 md:pt-0 border-t md:border-t-0 border-border"
+        >
+          {/* Единая компактная кнопка парковки: Где [Car]? + живой таймер */}
           <button
             type="button"
+            data-testid="header-parking-btn"
+            aria-label={t.saveParking}
+            title={
+              parkingPlace
+                ? `${t.saveParking} / ${t.walkToCar}`
+                : t.saveParking
+            }
             onClick={() => {
               if (onOpenParkingModal) {
                 onOpenParkingModal();
@@ -153,48 +164,39 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 void onSaveParking("Парковка группы");
               }
             }}
-            className="flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-medium"
+            className={`inline-flex items-center gap-1 border rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              isParkingWarning
+                ? "bg-surface text-red-500 border-red-500 animate-pulse"
+                : parkingPlace || parkingCountdownLabel
+                ? "bg-surface hover:bg-muted text-primary border-primary/50"
+                : "bg-surface hover:bg-muted text-foreground border-border"
+            }`}
           >
-            <Car className="w-3.5 h-3.5 text-primary" />
-            <span>{t.saveParking}</span>
+            <span className="hidden sm:inline">
+              {locale === "he" ? "איפה" : "Где"}
+            </span>
+            <Car className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>?</span>
+            {parkingCountdownLabel && (
+              <span
+                data-testid="parking-countdown-badge"
+                className="inline-flex items-center gap-1 ms-1 ps-1.5 border-s border-border font-bold"
+              >
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>{parkingCountdownLabel}</span>
+              </span>
+            )}
           </button>
-
-          {parkingCountdownLabel && (
-            <button
-              type="button"
-              onClick={() => onOpenParkingModal?.()}
-              data-testid="parking-countdown-badge"
-              title="Нажмите для изменения таймера парковки"
-              className={`flex items-center gap-1 border rounded-lg px-2 py-1.5 text-xs font-bold transition-colors ${
-                isParkingWarning
-                  ? "bg-surface text-red-500 border-red-500 animate-pulse"
-                  : "bg-surface text-primary border-primary/50"
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>{parkingCountdownLabel}</span>
-            </button>
-          )}
-
-          {parkingWalkUrl && (
-            <a
-              href={parkingWalkUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1 bg-muted hover:bg-surface text-primary border border-border rounded-lg px-2 py-1.5 text-xs font-semibold"
-            >
-              <Navigation className="w-3.5 h-3.5" />
-              <span>{t.walkToCar}</span>
-            </a>
-          )}
 
           {/* Бюджет */}
           <button
             type="button"
             onClick={() => onOpenStats(null)}
-            className="flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+            title="Бюджет и статистика расходов"
+            aria-label="Бюджет и статистика расходов"
+            className="inline-flex items-center gap-1 bg-surface hover:bg-muted text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold"
           >
-            <Wallet className="w-3.5 h-3.5 text-green-500" />
+            <Wallet className="w-3.5 h-3.5 text-green-500 shrink-0" />
             <span>{totalSpentEur.toFixed(2)} €</span>
           </button>
 
@@ -202,10 +204,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-1.5 bg-surface text-primary border border-primary rounded-lg px-2.5 py-1 text-xs font-semibold animate-pulse"
+              className="inline-flex items-center gap-1.5 bg-surface text-primary border border-primary rounded-lg px-2 py-1 text-xs font-semibold animate-pulse"
             >
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              <span>{activeAiTaskLabel}</span>
+              <span className="truncate max-w-[180px] sm:max-w-none">
+                {activeAiTaskLabel}
+              </span>
             </div>
           )}
 
@@ -213,13 +217,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             type="button"
             onClick={onOpenChat}
-            className="flex items-center gap-1 bg-accent text-primary-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold shadow-sm"
+            title={t.aiCoPilot}
+            aria-label={t.aiCoPilot}
+            className="inline-flex items-center gap-1 bg-accent text-primary-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-semibold shadow-sm"
           >
-            <Bot className="w-3.5 h-3.5" />
-            <span>{t.aiCoPilot}</span>
+            <Bot className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{t.aiCoPilot}</span>
           </button>
+        </div>
 
-          {/* Единая кнопка и контекстное меню Текущей Поездки (слева от кружка пользователя) */}
+        {/* 3. Всегда справа вверху (order-2 md:order-3 ms-auto): Поездка + Круглый профиль пользователя */}
+        <div
+          data-testid="header-right-group"
+          className="order-2 md:order-3 ms-auto flex items-center gap-1.5 shrink-0"
+        >
           <TripActionsMenu
             trips={trips}
             activeTripSlug={activeTripSlug}
@@ -233,7 +244,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             t={t}
           />
 
-          {/* Круглая кнопка аккаунта в правом верхнем углу */}
           <UserMenuPopover
             userAccount={userAccount}
             onGoogleLogin={onGoogleLogin}

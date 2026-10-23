@@ -42,6 +42,7 @@ import {
 
 export interface MapViewProps {
   tripSlug?: string;
+  tripStartDate?: string;
   places: Place[];
   layers?: PlaceLayer[];
   onCreateCustomLayer?: (payload: {
@@ -102,6 +103,7 @@ export interface MapViewProps {
  */
 export const MapView: React.FC<MapViewProps> = ({
   tripSlug = "slovakia-2026",
+  tripStartDate,
   places,
   layers = DEFAULT_PLACE_LAYERS,
   onCreateCustomLayer,
@@ -537,6 +539,8 @@ export const MapView: React.FC<MapViewProps> = ({
       <MapToolbar
         activeDay={activeDay}
         nearMeMode={nearMeMode}
+        tripStartDate={tripStartDate}
+        places={places}
         onSelectDay={(day, nearMe) => {
           setPreviewPin(null);
           onSelectDay(day, nearMe);
