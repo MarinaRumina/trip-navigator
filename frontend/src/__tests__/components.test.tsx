@@ -30,6 +30,7 @@ import {
   TransportModeToggle,
 } from "../components/PlaceLayerSelector";
 import { StatsExportModal } from "../components/StatsExportModal";
+import { TelegramSettingsModal } from "../components/TelegramSettingsModal";
 import { UnplannedStopsBar } from "../components/UnplannedStopsBar";
 import { formatAiProgressStage } from "../hooks/useAiTasks";
 import { TRANSLATIONS } from "../i18n/translations";
@@ -261,13 +262,18 @@ const MOCK_PLACE: Place = {
 };
 
 /**
- * Тест 1: Проверяет отображение `HeaderBar`, сохранение парковки, ссылку «Пешком к машине», бюджет в EUR и переключение языка RU/HE.
+ * Тест 1: Проверяет редизайн `HeaderBar`, круглую кнопку аккаунта `UserMenuPopover` (3 круглые кнопки: Google Login/Logout, язык, тема),
+ * подменю поездок со звездочками `TripsSubmenuList`, меню текущей поездки `TripActionsMenu` («Отчет» по всей поездке и дням) и парковку.
  */
 export function testHeaderBarAndParkingScenario(): void {
   const onSaveParking = vi.fn().mockResolvedValue(undefined);
   const onChangeLocale = vi.fn();
+  const onSelectTrip = vi.fn();
+  const onGoogleLogin = vi.fn();
+  const onOpenTelegramSettings = vi.fn();
+  const onOpenStats = vi.fn();
 
-  render(
+  const { rerender } = render(
     <HeaderBar
       trips={[
         {
@@ -279,18 +285,29 @@ export function testHeaderBarAndParkingScenario(): void {
           end_date: "2026-10-31",
           fx_rates: { EUR: 1 },
         },
+        {
+          id: 2,
+          name: "Австрия 2027",
+          slug: "austria-2027",
+          base_currency: "EUR",
+          start_date: "2027-05-01",
+          end_date: "2027-05-07",
+          fx_rates: { EUR: 1 },
+        },
       ]}
       activeTripSlug="slovakia-2026"
-      onSelectTrip={vi.fn()}
+      onSelectTrip={onSelectTrip}
       onCreateTrip={vi.fn()}
       onImportKml={vi.fn()}
-      activeUser="Марина"
-      onSelectUser={vi.fn()}
+      onEnrichPlacesAi={vi.fn()}
+      userAccount={null}
+      onGoogleLogin={onGoogleLogin}
+      onOpenTelegramSettings={onOpenTelegramSettings}
       onSaveParking={onSaveParking}
       parkingPlace={{ ...MOCK_PLACE, layer_category: "parking" }}
       totalSpentEur={125.5}
       onOpenChat={vi.fn()}
-      onOpenStats={vi.fn()}
+      onOpenStats={onOpenStats}
       theme="light"
       onToggleTheme={vi.fn()}
       locale="ru"
@@ -309,13 +326,86 @@ export function testHeaderBarAndParkingScenario(): void {
   expect(formatAiProgressStage(7)).toContain("Оформляем рассказ");
   expect(screen.getByText(TRANSLATIONS.ru.walkToCar)).toBeInTheDocument();
 
+  // Старый селектор участников удален из шапки
+  expect(screen.queryByLabelText("Активный участник")).toBeNull();
+
   fireEvent.click(screen.getByText(TRANSLATIONS.ru.saveParking));
   expect(onSaveParking).toHaveBeenCalled();
+
+  // Проверяем кнопку текущей поездки слева от кружка пользователя («Словакия 2026»)
+  const tripMenuBtn = screen.getByTestId("trip-actions-menu-btn");
+  expect(tripMenuBtn).toHaveTextContent("Словакия 2026");
+  fireEvent.click(tripMenuBtn);
+  expect(screen.getByTestId("trip-menu-import-kml")).toBeInTheDocument();
+  expect(screen.getByTestId("trip-menu-ai-enrich")).toBeInTheDocument();
+
+  // Открываем подменю «Отчет ▸» и выбираем «День 2»
+  fireEvent.click(screen.getByTestId("trip-menu-report-item"));
+  expect(screen.getByTestId("report-option-all")).toHaveTextContent(
+    "Вся поездка"
+  );
+  fireEvent.click(screen.getByTestId("report-option-day-2"));
+  expect(onOpenStats).toHaveBeenCalledWith(2);
+
+  // Открываем кружок аккаунта в правом верхнем углу
+  fireEvent.click(screen.getByTestId("user-account-button"));
+  expect(screen.getByTestId("user-menu-popover")).toBeInTheDocument();
+
+  // Верхняя строка: 3 круглые кнопки (Google G, язык RU/עב, тема)
+  fireEvent.click(screen.getByTestId("google-login-btn"));
+  expect(onGoogleLogin).toHaveBeenCalled();
 
   fireEvent.click(
     screen.getByLabelText("Переключить язык и направление текста")
   );
   expect(onChangeLocale).toHaveBeenCalledWith("he");
+
+  // Пункт «Поездки» открывает переиспользуемый список TripsSubmenuList с поиском и звездочками
+  fireEvent.click(screen.getByTestId("user-menu-trips-item"));
+  expect(screen.getByTestId("trips-submenu-list")).toBeInTheDocument();
+  expect(screen.getByTestId("trips-search-input")).toBeInTheDocument();
+  expect(screen.getByTestId("submenu-new-trip-btn")).toHaveTextContent(
+    "+ Новая поездка"
+  );
+
+  // Клик по звездочке неактивной поездки «Австрия 2027» делает её единственной активной
+  fireEvent.click(screen.getByTestId("trip-star-austria-2027"));
+  expect(onSelectTrip).toHaveBeenCalledWith("austria-2027");
+
+  // Проверяем кнопку текущей поездки, когда поездок нет вообще («Новая поездка»)
+  rerender(
+    <HeaderBar
+      trips={[]}
+      activeTripSlug=""
+      onSelectTrip={onSelectTrip}
+      onCreateTrip={vi.fn()}
+      onImportKml={vi.fn()}
+      userAccount={{
+        id: 1,
+        google_sub: "sub-1",
+        email: "marina@gmail.com",
+        name: "Марина",
+        picture_url: "",
+        active_trip_slug: null,
+        preferred_lang: "ru",
+        preferred_theme: "light",
+      }}
+      onSaveParking={onSaveParking}
+      parkingPlace={null}
+      totalSpentEur={0}
+      onOpenChat={vi.fn()}
+      onOpenStats={onOpenStats}
+      theme="light"
+      onToggleTheme={vi.fn()}
+      locale="ru"
+      onChangeLocale={onChangeLocale}
+      t={TRANSLATIONS.ru}
+    />
+  );
+  expect(screen.getByTestId("trip-actions-menu-btn")).toHaveTextContent(
+    "Новая поездка"
+  );
+  expect(screen.getByTestId("user-avatar-initials")).toHaveTextContent("МА");
 }
 
 /**
@@ -985,6 +1075,13 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
         onClose={vi.fn()}
       />
 
+      <TelegramSettingsModal
+        tripSlug="slovakia-2026"
+        activeDayNumber={1}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+
       <MapToolbar
         activeDay={1}
         nearMeMode={false}
@@ -995,7 +1092,7 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
         onSelectPitStop={onSelectPitStop}
         enabledLayers={{}}
         onToggleLayer={vi.fn()}
-        dimPrimaryRoute={false}
+        dimPrimaryRoute={true}
         onToggleDimPrimary={vi.fn()}
         searchQuery=""
         onChangeSearchQuery={vi.fn()}
@@ -1156,11 +1253,24 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     ).toBeInTheDocument();
   });
 
-  // Открываем панель настройки Telegram-рассылки, проверяем пустое поле Chat ID и авто-определение
+  // Внутри MorningBriefingModal кнопка настройки Telegram удалена (перенесена в TelegramSettingsModal из меню пользователя)
+  expect(screen.queryByTestId("briefing-telegram-settings-btn")).toBeNull();
+
+  // В MapToolbar оставлена только одна кнопка «Основной план» (при dimPrimaryRoute=true отображает (40%)), без второй кнопки EyeOff
+  expect(screen.getByTestId("primary-plan-layer-btn")).toHaveTextContent(
+    "Основной план"
+  );
+  expect(screen.getByTestId("primary-plan-dim-badge")).toHaveTextContent(
+    "(40%)"
+  );
+  expect(
+    screen.queryByText(TRANSLATIONS.ru.dimPrimaryRoute)
+  ).not.toBeInTheDocument();
+
+  // Проверяем отдельное модальное окно настройки Telegram (TelegramSettingsModal), пустое поле Chat ID и авто-определение
   expect(sanitizeChatIdInput("-100123456789")).toBe("");
   expect(sanitizeChatIdInput("-5561332063")).toBe("-5561332063");
 
-  fireEvent.click(screen.getByTestId("briefing-telegram-settings-btn"));
   const initialChatIdInput = screen.getByTestId(
     "telegram-chat-id-input"
   ) as HTMLInputElement;

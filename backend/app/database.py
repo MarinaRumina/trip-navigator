@@ -22,6 +22,7 @@ from app.config import (
     DEFAULT_TRIP_NAME,
     DEFAULT_TRIP_SLUG,
     PRE_SEEDED_EXPENSE_CATEGORIES,
+    get_data_root,
     get_trip_dir,
     sanitize_trip_slug,
 )
@@ -216,6 +217,43 @@ def create_session_for_trip(trip_slug: str) -> Session:
 def get_db(trip_slug: str) -> Generator[Session, None, None]:
     """FastAPI-зависимость (Dependency), предоставляющая сессию БД для `trip_slug` из URL."""
     db = create_session_for_trip(trip_slug)
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def get_global_engine() -> Engine:
+    """Возвращает или создает SQLAlchemy Engine для глобальной базы данных пользователей (`users.db`).
+
+    Returns:
+        Engine: Настроенный экземпляр SQLAlchemy Engine в режиме WAL.
+    """
+    db_path = (get_data_root() / "users.db").resolve()
+    cache_key = str(db_path)
+
+    if cache_key not in _ENGINE_CACHE:
+        engine = create_engine(
+            f"sqlite:///{db_path}",
+            connect_args={"check_same_thread": False},
+        )
+        event.listen(engine, "connect", _configure_sqlite_pragma)
+        Base.metadata.create_all(bind=engine)
+        _ENGINE_CACHE[cache_key] = engine
+
+    return _ENGINE_CACHE[cache_key]
+
+
+def create_global_session() -> Session:
+    """Создает и возвращает новую сессию SQLAlchemy для глобальной БД пользователей."""
+    engine = get_global_engine()
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    return session_factory()
+
+
+def get_global_db() -> Generator[Session, None, None]:
+    """FastAPI-зависимость (Dependency), предоставляющая сессию глобальной БД пользователей (`UserAccount`)."""
+    db = create_global_session()
     try:
         yield db
     finally:

@@ -3,7 +3,7 @@
  * Отображает прогноз погоды на утро/день/вечер (с переключателем «На ДД.ММ.ГГГГ» / «Погода сегодня»),
  * скелетонами-плейсхолдерами (`CLS = 0`), перепадами температур между долинами и горами,
  * списком предстоящих активных точек маршрута с единой плашкой погоды (`WeatherBadge`),
- * свернутым по умолчанию аккордеоном «Посещенные места (N)», а также отправкой и 1-клик настройкой Telegram-бота.
+ * свернутым по умолчанию аккордеоном «Посещенные места (N)» и отправкой в Telegram.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -17,51 +17,27 @@ import {
   Loader2,
   MessageCircle,
   Send,
-  Settings,
-  Sparkles,
   Sun,
   Sunset,
   X,
 } from "lucide-react";
-import {
-  detectTelegramChat,
-  fetchMorningBriefing,
-  fetchTelegramConfig,
-  saveTelegramConfig,
-  sendMorningBriefing,
-} from "../api";
+import { fetchMorningBriefing, sendMorningBriefing } from "../api";
 import {
   DayPlan,
   MorningBriefingResponse,
   Place,
   StopWeatherForecast,
 } from "../types";
+import { sanitizeChatIdInput } from "./TelegramSettingsModal";
 import { WeatherBadge, formatSignedTemp } from "./WeatherBadge";
+
+export { sanitizeChatIdInput };
 
 /** Флаг отображения кнопок шаринга в WhatsApp (скрыто по требованию, функции сохранены). */
 export const SHOW_WHATSAPP_SHARE = false;
 
 /** Максимальная длина текста для фолбэк-ссылки `https://t.me/share/url` во избежание 400 Bad Request (nginx). */
 export const MAX_TELEGRAM_SHARE_URL_TEXT_LEN = 1500;
-
-/** Запрещенные фейковые значения-заглушки Chat ID, которые никогда не должны подставляться как реальный ID. */
-const FAKE_CHAT_ID_PLACEHOLDERS = new Set(["-100123456789", "123456789"]);
-
-/**
- * Очищает значение `Chat ID` от пробелов и отбрасывает фейковые значения-заглушки (`-100123456789`).
- *
- * @param rawChatId Исходная строка `Chat ID` из настроек или поля ввода.
- * @returns Реальный `Chat ID` или пустая строка `""`.
- */
-export function sanitizeChatIdInput(
-  rawChatId: string | null | undefined
-): string {
-  const cleaned = (rawChatId || "").trim();
-  if (FAKE_CHAT_ID_PLACEHOLDERS.has(cleaned)) {
-    return "";
-  }
-  return cleaned;
-}
 
 export interface MorningBriefingModalProps {
   tripSlug: string;
@@ -286,14 +262,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     "success" | "warning" | "error" | "info"
   >("info");
 
-  const [showTelegramConfig, setShowTelegramConfig] = useState(false);
-  const [botTokenDraft, setBotTokenDraft] = useState("");
-  const [chatIdDraft, setChatIdDraft] = useState("");
-  const [chatTitleDraft, setChatTitleDraft] = useState("");
-  const [morningTimeDraft, setMorningTimeDraft] = useState("08:00");
-  const [detectingChat, setDetectingChat] = useState(false);
-  const [savingConfig, setSavingConfig] = useState(false);
-
   const dialogCardRef = useRef<HTMLDivElement | null>(null);
 
   const todayIso = getTodayIso();
@@ -305,6 +273,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     if (!isOpen) return;
     let cancelled = false;
     setLoading(true);
+    setSendStatusMessage(null);
     fetchMorningBriefing(
       tripSlug,
       dayPlan.day_number,
@@ -331,25 +300,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     dayPlan.start_time,
     effectiveDateMode,
   ]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    setSendStatusMessage(null);
-    fetchTelegramConfig(tripSlug)
-      .then((cfg) => {
-        if (!cancelled && cfg) {
-          setBotTokenDraft((cfg.bot_token || "").trim());
-          setChatIdDraft(sanitizeChatIdInput(cfg.chat_id));
-          setMorningTimeDraft(cfg.morning_briefing_time || "08:00");
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, tripSlug]);
 
   const dayActivePlaces = useMemo(
     () =>
@@ -494,12 +444,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
         effectiveDateMode
       );
       if (res.telegram_sent) {
-        if (res.chat_id) {
-          setChatIdDraft(sanitizeChatIdInput(res.chat_id));
-        }
-        if (res.chat_title) {
-          setChatTitleDraft(res.chat_title);
-        }
         setSendStatusTone("success");
         setSendStatusMessage(
           "Сводка погоды и маршрута напрямую отправлена ботом в семейный чат Telegram!"
@@ -514,7 +458,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
         setSendStatusMessage(
           res.detail && res.detail.includes("Ошибка")
             ? `${res.detail} (открыто окно ручной отправки в Telegram).`
-            : "Открыто окно отправки в Telegram (для прямой отправки в 1 клик нажмите шестеренку «Настроить Telegram-рассылку»)."
+            : "Открыто окно отправки в Telegram (для прямой отправки в 1 клик настройте бота в меню пользователя «Настройка Telegram»)."
         );
       }
     } catch {
@@ -523,111 +467,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
       setSendStatusMessage("Открыто окно отправки сводки в Telegram.");
     } finally {
       setSendingChannel(null);
-    }
-  };
-
-  const handleAutoDetectChatId = async () => {
-    if (!botTokenDraft.trim()) {
-      setSendStatusTone("warning");
-      setSendStatusMessage(
-        "Сначала вставьте токен бота от @BotFather в поле выше."
-      );
-      return;
-    }
-    setDetectingChat(true);
-    setSendStatusMessage(null);
-    try {
-      const res = await detectTelegramChat(tripSlug, botTokenDraft.trim());
-      if (res.ok && res.chat_id) {
-        const cleanId = sanitizeChatIdInput(res.chat_id);
-        setChatIdDraft(cleanId);
-        setChatTitleDraft(res.chat_title || "");
-        setSendStatusTone("success");
-        setSendStatusMessage(
-          `Найден чат: «${res.chat_title || "Семейный чат"}» (ID: ${cleanId})`
-        );
-      } else {
-        setSendStatusTone("warning");
-        setSendStatusMessage(
-          res.detail ||
-            "Бот еще не видит сообщений. Откройте вашего бота в Telegram, нажмите /start (или напишите любое сообщение в семейную группу с ботом) и нажмите кнопку еще раз!"
-        );
-      }
-    } catch {
-      setSendStatusTone("error");
-      setSendStatusMessage("Ошибка при запросе getUpdates к Telegram Bot API.");
-    } finally {
-      setDetectingChat(false);
-    }
-  };
-
-  const handleSaveAndTestTelegram = async () => {
-    const cleanToken = botTokenDraft.trim();
-    if (!cleanToken) {
-      setSendStatusTone("warning");
-      setSendStatusMessage(
-        "Сначала вставьте токен бота от @BotFather в поле выше."
-      );
-      return;
-    }
-
-    setSavingConfig(true);
-    setSendStatusMessage(null);
-    try {
-      let resolvedChatId = sanitizeChatIdInput(chatIdDraft);
-      let resolvedTitle = chatTitleDraft;
-
-      if (!resolvedChatId) {
-        setChatIdDraft("");
-        const detRes = await detectTelegramChat(tripSlug, cleanToken);
-        if (detRes.ok && detRes.chat_id) {
-          resolvedChatId = sanitizeChatIdInput(detRes.chat_id);
-          resolvedTitle = detRes.chat_title || "";
-          setChatIdDraft(resolvedChatId);
-          setChatTitleDraft(resolvedTitle);
-        }
-      }
-
-      const res = await saveTelegramConfig(tripSlug, {
-        bot_token: cleanToken,
-        chat_id: resolvedChatId,
-        morning_briefing_time: morningTimeDraft.trim() || "08:00",
-        day_number: dayPlan.day_number,
-        date_mode: effectiveDateMode,
-        send_test: true,
-      });
-
-      const finalChatId = sanitizeChatIdInput(res.chat_id || resolvedChatId);
-      const finalTitle = res.chat_title || resolvedTitle;
-      if (finalChatId) {
-        setChatIdDraft(finalChatId);
-      }
-      if (finalTitle) {
-        setChatTitleDraft(finalTitle);
-      }
-
-      if (res.telegram_sent) {
-        const chatLabel = finalTitle
-          ? `«${finalTitle}», ID: ${finalChatId}`
-          : finalChatId;
-        setSendStatusTone("success");
-        setSendStatusMessage(
-          `Настройки сохранены, тестовая сводка успешно отправлена в Telegram (чат: ${chatLabel})`
-        );
-      } else {
-        setSendStatusTone("error");
-        setSendStatusMessage(
-          res.detail ||
-            "Настройки токена сохранены, но тестовая сводка не отправлена. Откройте вашего бота в Telegram, нажмите /start (или напишите сообщение в семейную группу) и повторите попытку!"
-        );
-      }
-    } catch {
-      setSendStatusTone("error");
-      setSendStatusMessage(
-        "Не удалось сохранить настройки или связаться с сервером Telegram Bot API."
-      );
-    } finally {
-      setSavingConfig(false);
     }
   };
 
@@ -970,119 +809,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
             </div>
           )}
 
-          {showTelegramConfig && (
-            <div
-              data-testid="telegram-config-panel"
-              className="bg-surface border border-primary/40 rounded-xl p-3 space-y-2.5 text-xs"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-foreground flex items-center gap-1.5">
-                  <Settings className="w-3.5 h-3.5 text-primary" />
-                  <span>Настройка Telegram-рассылки в семейный чат</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowTelegramConfig(false)}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  Скрыть
-                </button>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="telegram-bot-token-field"
-                    className="text-[11px] text-muted-foreground font-medium block"
-                  >
-                    1. Токен бота (@BotFather)
-                  </label>
-                  <input
-                    id="telegram-bot-token-field"
-                    name="telegram_bot_token"
-                    type="text"
-                    value={botTokenDraft}
-                    onChange={(e) => setBotTokenDraft(e.target.value)}
-                    placeholder="123456789:AAH..."
-                    data-testid="telegram-bot-token-input"
-                    className="w-full bg-card text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="telegram-chat-id-field"
-                    className="text-[11px] text-muted-foreground font-medium block"
-                  >
-                    2. Chat ID семейной группы / чата
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      id="telegram-chat-id-field"
-                      name="telegram_chat_id"
-                      type="text"
-                      value={chatIdDraft}
-                      onChange={(e) => setChatIdDraft(e.target.value)}
-                      placeholder="Определится автоматически"
-                      data-testid="telegram-chat-id-input"
-                      className="min-w-[160px] flex-1 bg-card text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                    />
-                    <button
-                      type="button"
-                      disabled={detectingChat}
-                      onClick={handleAutoDetectChatId}
-                      data-testid="telegram-detect-chat-btn"
-                      title="Напишите сообщение боту в группе и нажмите, чтобы подставить Chat ID автоматически"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-card hover:bg-muted text-primary border border-primary/40 font-semibold shrink-0"
-                    >
-                      {detectingChat ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5" />
-                      )}
-                      <span>Определить Chat ID автоматически</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-end justify-between gap-2 pt-1">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="telegram-morning-time-field"
-                    className="text-[11px] text-muted-foreground font-medium block"
-                  >
-                    3. Время утренней авто-рассылки
-                  </label>
-                  <input
-                    id="telegram-morning-time-field"
-                    name="morning_briefing_time"
-                    type="time"
-                    value={morningTimeDraft}
-                    onChange={(e) => setMorningTimeDraft(e.target.value)}
-                    data-testid="telegram-morning-time-input"
-                    className="bg-card text-foreground border border-border rounded-lg px-2.5 py-1 text-xs"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  disabled={savingConfig}
-                  onClick={handleSaveAndTestTelegram}
-                  data-testid="telegram-save-test-btn"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-primary-foreground text-xs font-semibold shadow-sm"
-                >
-                  {savingConfig ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Send className="w-3.5 h-3.5" />
-                  )}
-                  <span>Сохранить и отправить тест</span>
-                </button>
-              </div>
-            </div>
-          )}
-
           {sendStatusMessage && (
             <div
               role="status"
@@ -1140,17 +866,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                 <Send className="w-3.5 h-3.5" />
               )}
               <span>В Telegram</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowTelegramConfig((v) => !v)}
-              data-testid="briefing-telegram-settings-btn"
-              title="Настроить Telegram-рассылку (токен бота и авто-поиск Chat ID)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-card hover:bg-muted text-foreground border border-border text-xs font-semibold"
-            >
-              <Settings className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span>Настроить Telegram-рассылку</span>
             </button>
           </div>
 

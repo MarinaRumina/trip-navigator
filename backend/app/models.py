@@ -48,6 +48,34 @@ class TripSettings(Base):
     morning_briefing_time = Column(String, nullable=False, default="08:00")
 
 
+class UserAccount(Base):
+    """Аккаунт пользователя TripPilot (Google OAuth / локальный профиль) с привязкой единственной активной поездки.
+
+    Attributes:
+        id (int): Первичный ключ пользователя.
+        google_sub (str): Уникальный идентификатор субъекта Google OAuth (`sub`).
+        email (str): Электронная почта пользователя.
+        name (str): Отображаемое имя пользователя.
+        picture_url (str): URL круглой аватарки профиля Google.
+        active_trip_slug (str): Уникальный slug единственной выбранной (отмеченной звездочкой) поездки.
+        preferred_lang (str): Предпочитаемый язык интерфейса (`ru` | `he`).
+        preferred_theme (str): Предпочитаемая цветовая тема (`light` | `dark`).
+        created_at (datetime): Дата и время регистрации аккаунта в UTC.
+    """
+
+    __tablename__ = "user_accounts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    google_sub = Column(String, unique=True, index=True, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=False)
+    name = Column(String, nullable=False)
+    picture_url = Column(String, nullable=True, default="")
+    active_trip_slug = Column(String, nullable=True, default="slovakia-2026")
+    preferred_lang = Column(String, nullable=False, default="ru")
+    preferred_theme = Column(String, nullable=False, default="light")
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+
+
 class PlaceLayer(Base):
     """Динамический слой / тип точек маршрута (предзаполненные системные + пользовательские).
 

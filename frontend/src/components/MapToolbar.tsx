@@ -9,7 +9,6 @@ import L from "leaflet";
 import {
   Coffee,
   Crosshair,
-  EyeOff,
   Landmark,
   MapPin,
   Search,
@@ -190,23 +189,32 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
 
       <div className="bg-surface border-b border-border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card border border-border font-semibold text-foreground">
-            <Landmark className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span>{t.layerMain}</span>
-          </span>
-
           <button
             type="button"
             onClick={onToggleDimPrimary}
-            title={t.dimPrimaryRoute}
-            className={`flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-medium ${
+            data-testid="primary-plan-layer-btn"
+            aria-pressed={dimPrimaryRoute}
+            title={
               dimPrimaryRoute
-                ? "bg-accent text-primary-foreground"
-                : "bg-card text-muted-foreground"
+                ? "Вернуть яркость основного плана (100%)"
+                : t.dimPrimaryRoute
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border transition-opacity ${
+              dimPrimaryRoute
+                ? "bg-muted text-muted-foreground opacity-60 font-medium"
+                : "bg-card text-foreground font-semibold"
             }`}
           >
-            <EyeOff className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden md:inline">{t.dimPrimaryRoute}</span>
+            <Landmark className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>{t.layerMain}</span>
+            {dimPrimaryRoute && (
+              <span
+                data-testid="primary-plan-dim-badge"
+                className="text-[10px] font-bold text-muted-foreground"
+              >
+                (40%)
+              </span>
+            )}
           </button>
 
           {effectiveLayers.map((layer) => {

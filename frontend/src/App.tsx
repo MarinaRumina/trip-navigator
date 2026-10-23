@@ -17,6 +17,7 @@ import {
   deleteRouteGroup,
   discardUnconfirmedStop,
   enrichPlacesWithAI,
+  fetchCurrentUser,
   fetchDayWeather,
   fetchEveningHotelLinks,
   fetchExpenses,
@@ -26,6 +27,8 @@ import {
   fetchRouteGroups,
   fetchTrips,
   importKmlFile,
+  loginWithGoogle,
+  logoutUserAccount,
   promoteUnconfirmedStop,
   reorderDayPlaces,
   reverseGeocodePoint,
@@ -34,6 +37,7 @@ import {
   unloopDayPlaces,
   updatePlace,
   updateRouteGroup,
+  updateUserActiveTrip,
 } from "./api";
 
 import {
@@ -55,6 +59,7 @@ import { ParkingModal } from "./components/ParkingModal";
 import { PlaceCardModal } from "./components/PlaceCardModal";
 import { DEFAULT_PLACE_LAYERS } from "./components/PlaceLayerSelector";
 import { StatsExportModal } from "./components/StatsExportModal";
+import { TelegramSettingsModal } from "./components/TelegramSettingsModal";
 import { UnplannedStopsBar } from "./components/UnplannedStopsBar";
 import { formatAiProgressStage, useAiTasks } from "./hooks/useAiTasks";
 import { useGeoTracker } from "./hooks/useGeoTracker";
@@ -75,6 +80,7 @@ import {
   TripSettings,
   UnconfirmedStop,
   UndoHistoryEntry,
+  UserAccount,
 } from "./types";
 
 
@@ -100,6 +106,7 @@ export const App: React.FC = () => {
   ]);
   const [activeTripSlug, setActiveTripSlug] = useState("slovakia-2026");
   const [activeUser, setActiveUser] = useState<ParticipantName>("Марина");
+  const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
 
   const [places, setPlaces] = useState<Place[]>([]);
   const [placeLayers, setPlaceLayers] =
@@ -125,6 +132,8 @@ export const App: React.FC = () => {
   const [undoStack, setUndoStack] = useState<UndoHistoryEntry[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+  const [statsDayFilter, setStatsDayFilter] = useState<number | null>(null);
+  const [isTelegramSettingsOpen, setIsTelegramSettingsOpen] = useState(false);
   const [isMorningBriefingOpen, setIsMorningBriefingOpen] = useState(false);
   const [isParkingModalOpen, setIsParkingModalOpen] = useState(false);
   const [dayWeatherMap, setDayWeatherMap] = useState<
@@ -269,6 +278,71 @@ export const App: React.FC = () => {
     refreshTripData();
   }, [refreshTripData]);
 
+  // Восстановление авторизованного профиля Google и активной поездки при загрузке
+  useEffect(() => {
+    fetchCurrentUser()
+      .then((account) => {
+        if (account) {
+          setUserAccount(account);
+          if (account.name) {
+            setActiveUser(account.name);
+          }
+          if (account.active_trip_slug) {
+            setActiveTripSlug(account.active_trip_slug);
+          }
+        }
+      })
+      .catch(() => {
+        /* Пользователь еще не вошел в аккаунт */
+      });
+  }, []);
+
+  const handleSelectTrip = useCallback(
+    (slug: string) => {
+      setActiveTripSlug(slug);
+      setUserAccount((prev) =>
+        prev ? { ...prev, active_trip_slug: slug } : prev
+      );
+      void updateUserActiveTrip({ active_trip_slug: slug }).catch(() => {
+        /* ignore offline in test */
+      });
+    },
+    []
+  );
+
+  const handleGoogleLogin = useCallback(async () => {
+    try {
+      const account = await loginWithGoogle({
+        name: "Марина",
+        email: "marina.trippilot@gmail.com",
+        active_trip_slug: activeTripSlug,
+        preferred_lang: locale,
+        preferred_theme: theme,
+      });
+      setUserAccount(account);
+      if (account.name) {
+        setActiveUser(account.name);
+      }
+      if (account.active_trip_slug) {
+        setActiveTripSlug(account.active_trip_slug);
+      }
+      pushActionToast(`Вход выполнен: ${account.name} (${account.email})`);
+    } catch {
+      pushActionToast("Не удалось выполнить вход через Google");
+    }
+  }, [activeTripSlug, locale, theme, pushActionToast]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logoutUserAccount();
+    } catch {
+      /* ignore network errors on logout */
+    }
+    setUserAccount(null);
+    setActiveUser("Марина");
+    pushActionToast("Вы вышли из аккаунта Google");
+  }, [pushActionToast]);
+
   // Горячие клавиши: Ctrl+Z / Cmd+Z (Отмена действия) и Escape (Снятие выделения)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -328,7 +402,7 @@ export const App: React.FC = () => {
   const handleCreateTrip = async (name: string) => {
     const created = await createNewTrip({ name });
     setTrips((prev) => [...prev, created]);
-    setActiveTripSlug(created.slug);
+    handleSelectTrip(created.slug);
   };
 
   const runBatchAiEnrichmentByDays = async (
@@ -1290,12 +1364,16 @@ export const App: React.FC = () => {
       <HeaderBar
         trips={trips}
         activeTripSlug={activeTripSlug}
-        onSelectTrip={setActiveTripSlug}
+        onSelectTrip={handleSelectTrip}
         onCreateTrip={handleCreateTrip}
         onImportKml={handleImportKml}
         onEnrichPlacesAi={handleEnrichPlacesAi}
         activeUser={activeUser}
         onSelectUser={setActiveUser}
+        userAccount={userAccount}
+        onGoogleLogin={handleGoogleLogin}
+        onLogout={handleLogout}
+        onOpenTelegramSettings={() => setIsTelegramSettingsOpen(true)}
         onSaveParking={handleSaveParking}
         onOpenParkingModal={() => setIsParkingModalOpen(true)}
         parkingCountdownLabel={parkingTimer.countdownLabel}
@@ -1303,7 +1381,10 @@ export const App: React.FC = () => {
         parkingPlace={geo.parkingPlace}
         totalSpentEur={totalSpentEur}
         onOpenChat={() => setIsChatOpen(true)}
-        onOpenStats={() => setIsStatsOpen(true)}
+        onOpenStats={(dayFilter) => {
+          setStatsDayFilter(dayFilter ?? null);
+          setIsStatsOpen(true);
+        }}
         theme={theme}
         onToggleTheme={toggleTheme}
         locale={locale}
@@ -1576,8 +1657,16 @@ export const App: React.FC = () => {
 
       <StatsExportModal
         isOpen={isStatsOpen}
+        dayFilter={statsDayFilter}
         onClose={() => setIsStatsOpen(false)}
         tripSlug={activeTripSlug}
+      />
+
+      <TelegramSettingsModal
+        tripSlug={activeTripSlug}
+        activeDayNumber={activeDay ?? 1}
+        isOpen={isTelegramSettingsOpen}
+        onClose={() => setIsTelegramSettingsOpen(false)}
       />
 
       <AiEnrichProgressModal

@@ -458,6 +458,84 @@ class RouteSegmentGroupResponse(BaseModel):
     updated_at: datetime
 
 
+class GoogleAuthRequest(BaseModel):
+    """Запрос на авторизацию пользователя через Google OAuth (ID Token или dev-профиль)."""
+
+    id_token: Optional[str] = Field(
+        None,
+        description="JWT ID Token от Google Identity Services или токен dev-режима",
+    )
+    google_sub: Optional[str] = Field(
+        None,
+        description="Уникальный Google Subject ID (для dev-режима или прямого OAuth)",
+    )
+    email: Optional[str] = Field(
+        None,
+        description="Email аккаунта Google",
+    )
+    name: Optional[str] = Field(
+        None,
+        description="Отображаемое имя пользователя",
+    )
+    picture_url: Optional[str] = Field(
+        "",
+        description="URL аватарки пользователя",
+    )
+    active_trip_slug: Optional[str] = Field(
+        None,
+        description="Идентификатор активной поездки для сохранения при входе",
+    )
+    preferred_lang: Optional[str] = Field(
+        None,
+        description="Предпочитаемый язык интерфейса (ru | he)",
+    )
+    preferred_theme: Optional[str] = Field(
+        None,
+        description="Предпочитаемая тема интерфейса (light | dark)",
+    )
+
+
+class ActiveTripUpdateRequest(BaseModel):
+    """Запрос на сохранение единственной выбранной (активной) поездки в аккаунте пользователя."""
+
+    active_trip_slug: Optional[str] = Field(
+        None,
+        description="Уникальный slug выбранной активной поездки (только 1 активная поездка со звездочкой)",
+    )
+    preferred_lang: Optional[str] = Field(
+        None,
+        description="Опциональное обновление языка интерфейса (ru | he)",
+    )
+    preferred_theme: Optional[str] = Field(
+        None,
+        description="Опциональное обновление темы интерфейса (light | dark)",
+    )
+    user_id: Optional[int] = Field(
+        None,
+        description="Опциональный ID пользователя",
+    )
+    email: Optional[str] = Field(
+        None,
+        description="Опциональный email пользователя",
+    )
+
+
+class UserAccountResponse(BaseModel):
+    """Профиль авторизованного пользователя TripPilot с привязанной активной поездкой."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    google_sub: str
+    email: str
+    name: str
+    picture_url: Optional[str] = ""
+    active_trip_slug: Optional[str] = None
+    preferred_lang: str = "ru"
+    preferred_theme: str = "light"
+    created_at: datetime
+
+
 from app.weather_schemas import (  # noqa: E402, F401
     DayWeatherResponse,
     MorningBriefingResponse,

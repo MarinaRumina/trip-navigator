@@ -30,9 +30,27 @@ export type PlaceStatus = "planned" | "visited" | "skipped" | "postponed";
 
 export type CurrencyCode = "EUR" | "USD" | "ILS";
 
-export type ParticipantName = "Марина" | "Дима" | "Вика" | "Светлана";
+export type ParticipantName =
+  | "Марина"
+  | "Дима"
+  | "Вика"
+  | "Светлана"
+  | (string & {});
 
 export type SupportedLocale = "ru" | "he";
+
+/** Профиль авторизованного пользователя TripPilot (Google OAuth) с единственной активной поездкой. */
+export interface UserAccount {
+  id: number;
+  google_sub: string;
+  email: string;
+  name: string;
+  picture_url?: string | null;
+  active_trip_slug?: string | null;
+  preferred_lang: SupportedLocale;
+  preferred_theme: "light" | "dark";
+  created_at?: string;
+}
 
 /** Динамический слой / тип точек маршрута (системный или созданный пользователем). */
 export interface PlaceLayer {

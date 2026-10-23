@@ -22,6 +22,8 @@ import {
   TransportMode,
   TripSettings,
   TripStatsReport,
+  SupportedLocale,
+  UserAccount,
 } from "./types";
 
 
@@ -410,11 +412,16 @@ export async function clearChatHistory(
   });
 }
 
-/** Получает полный статистический отчет по поездке для экспорта в MD/JSON. */
+/** Получает полный статистический отчет по поездке (или конкретному дню) для экспорта в MD/JSON. */
 export async function fetchTripStatsReport(
-  tripSlug: string
+  tripSlug: string,
+  dayNumber?: number | null
 ): Promise<TripStatsReport> {
-  return requestJson<TripStatsReport>(`/api/trips/${tripSlug}/stats-export`);
+  const qs =
+    dayNumber !== undefined && dayNumber !== null
+      ? `?day_number=${dayNumber}`
+      : "";
+  return requestJson<TripStatsReport>(`/api/trips/${tripSlug}/stats-export${qs}`);
 }
 
 /** Удаляет точку маршрута из поездки и пересчитывает порядковые номера дня. */
@@ -698,6 +705,50 @@ export async function fetchPitstopsAlongRoute(
   if (params.lng != null) qs.set("lng", String(params.lng));
   if (params.radius_km != null) qs.set("radius_km", String(params.radius_km));
   return requestJson<Place[]>(`/api/trips/${tripSlug}/pitstops?${qs}`);
+}
+
+/** Авторизует пользователя через Google ID Token или данные профиля (dev-режим на localhost). */
+export async function loginWithGoogle(payload: {
+  id_token?: string;
+  google_sub?: string;
+  email?: string;
+  name?: string;
+  picture_url?: string;
+  active_trip_slug?: string;
+  preferred_lang?: SupportedLocale;
+  preferred_theme?: "light" | "dark";
+}): Promise<UserAccount> {
+  return requestJson<UserAccount>("/api/auth/google", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Получает текущий профиль авторизованного пользователя и его активную поездку (`active_trip_slug`). */
+export async function fetchCurrentUser(userId?: number): Promise<UserAccount> {
+  const qs = userId != null ? `?user_id=${userId}` : "";
+  return requestJson<UserAccount>(`/api/auth/me${qs}`);
+}
+
+/** Сохраняет в БД пользователя единственную выбранную (активную) поездку (`active_trip_slug`) со звездочкой. */
+export async function updateUserActiveTrip(payload: {
+  active_trip_slug: string | null;
+  preferred_lang?: SupportedLocale;
+  preferred_theme?: "light" | "dark";
+  user_id?: number;
+  email?: string;
+}): Promise<UserAccount> {
+  return requestJson<UserAccount>("/api/auth/me/active-trip", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Выходит из аккаунта пользователя. */
+export async function logoutUserAccount(): Promise<{ status: string }> {
+  return requestJson<{ status: string }>("/api/auth/logout", {
+    method: "POST",
+  });
 }
 
 

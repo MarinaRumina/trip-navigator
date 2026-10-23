@@ -236,20 +236,28 @@ async def upload_and_import_kml(
 @router.get("/{trip_slug}/stats-export")
 def export_trip_statistics(
     trip_slug: str,
+    day_number: int | None = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Генерирует итоговый отчет по дням и всей поездке (посещенные, пропущенные, тайминг, бюджет).
 
     Args:
         trip_slug (str): Идентификатор поездки.
+        day_number (int | None): Опциональный фильтр по конкретному дню маршрута.
         db (Session): Сессия базы данных поездки.
 
     Returns:
         dict[str, Any]: Детальная статистика в JSON и готовый Markdown-документ для экспорта.
     """
     settings = db.query(TripSettings).first()
-    places = db.query(Place).order_by(Place.day_number.asc(), Place.sort_order.asc()).all()
-    expenses = db.query(Expense).order_by(Expense.day_number.asc(), Expense.id.asc()).all()
+    places_query = db.query(Place)
+    expenses_query = db.query(Expense)
+    if day_number is not None:
+        places_query = places_query.filter(Place.day_number == day_number)
+        expenses_query = expenses_query.filter(Expense.day_number == day_number)
+
+    places = places_query.order_by(Place.day_number.asc(), Place.sort_order.asc()).all()
+    expenses = expenses_query.order_by(Expense.day_number.asc(), Expense.id.asc()).all()
 
     visited = [p for p in places if p.status == "visited"]
     skipped = [p for p in places if p.status == "skipped"]
@@ -258,8 +266,9 @@ def export_trip_statistics(
     actual_total_min = sum(p.actual_duration_min or p.planned_duration_min or 0 for p in visited)
     total_spent_eur = round(sum(e.amount_base for e in expenses), 2)
 
+    day_range = [day_number] if day_number is not None else list(range(1, 9))
     by_day: dict[int, dict[str, Any]] = {}
-    for day in range(1, 9):
+    for day in day_range:
         day_places = [p for p in places if p.day_number == day]
         day_exp = [e for e in expenses if e.day_number == day]
         by_day[day] = {
@@ -274,8 +283,9 @@ def export_trip_statistics(
             "expenses_base_eur": round(sum(e.amount_base for e in day_exp), 2),
         }
 
+    scope_suffix = f" (День {day_number})" if day_number is not None else ""
     md_lines = [
-        f"# Отчет по поездке: {settings.name if settings else trip_slug}",
+        f"# Отчет по поездке: {(settings.name if settings else trip_slug)}{scope_suffix}",
         "",
         f"- **Всего посещено мест:** {len(visited)} (из них незапланированных открытий: {len(unplanned)})",
         f"- **Пропущено мест:** {len(skipped)}",

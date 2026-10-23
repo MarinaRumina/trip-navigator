@@ -1044,6 +1044,90 @@
                 </ul>
 
             </li>
+            <li>
+                    <a class="class" href="#GoogleAuthRequest">GoogleAuthRequest</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.id_token">id_token</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.google_sub">google_sub</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.email">email</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.picture_url">picture_url</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.active_trip_slug">active_trip_slug</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.preferred_lang">preferred_lang</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#GoogleAuthRequest.preferred_theme">preferred_theme</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#ActiveTripUpdateRequest">ActiveTripUpdateRequest</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#ActiveTripUpdateRequest.active_trip_slug">active_trip_slug</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ActiveTripUpdateRequest.preferred_lang">preferred_lang</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ActiveTripUpdateRequest.preferred_theme">preferred_theme</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ActiveTripUpdateRequest.user_id">user_id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ActiveTripUpdateRequest.email">email</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#UserAccountResponse">UserAccountResponse</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.id">id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.google_sub">google_sub</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.email">email</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.picture_url">picture_url</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.active_trip_slug">active_trip_slug</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.preferred_lang">preferred_lang</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.preferred_theme">preferred_theme</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UserAccountResponse.created_at">created_at</a>
+                        </li>
+                </ul>
+
+            </li>
     </ul>
 
 
@@ -1530,16 +1614,94 @@ OSRM/пешей симуляции с учетом высот, GPS-трекин�
 </span><span id="L-458"><a href="#L-458"><span class="linenos">458</span></a>    <span class="n">updated_at</span><span class="p">:</span> <span class="n">datetime</span>
 </span><span id="L-459"><a href="#L-459"><span class="linenos">459</span></a>
 </span><span id="L-460"><a href="#L-460"><span class="linenos">460</span></a>
-</span><span id="L-461"><a href="#L-461"><span class="linenos">461</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">app.weather_schemas</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>  <span class="c1"># noqa: E402, F401</span>
-</span><span id="L-462"><a href="#L-462"><span class="linenos">462</span></a>    <span class="n">DayWeatherResponse</span><span class="p">,</span>
-</span><span id="L-463"><a href="#L-463"><span class="linenos">463</span></a>    <span class="n">MorningBriefingResponse</span><span class="p">,</span>
-</span><span id="L-464"><a href="#L-464"><span class="linenos">464</span></a>    <span class="n">SendBriefingResponse</span><span class="p">,</span>
-</span><span id="L-465"><a href="#L-465"><span class="linenos">465</span></a>    <span class="n">StopWeatherSchema</span><span class="p">,</span>
-</span><span id="L-466"><a href="#L-466"><span class="linenos">466</span></a>    <span class="n">TelegramConfigResponse</span><span class="p">,</span>
-</span><span id="L-467"><a href="#L-467"><span class="linenos">467</span></a>    <span class="n">TelegramConfigUpdateRequest</span><span class="p">,</span>
-</span><span id="L-468"><a href="#L-468"><span class="linenos">468</span></a>    <span class="n">TelegramDetectChatRequest</span><span class="p">,</span>
-</span><span id="L-469"><a href="#L-469"><span class="linenos">469</span></a>    <span class="n">TelegramDetectChatResponse</span><span class="p">,</span>
-</span><span id="L-470"><a href="#L-470"><span class="linenos">470</span></a><span class="p">)</span>
+</span><span id="L-461"><a href="#L-461"><span class="linenos">461</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GoogleAuthRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-462"><a href="#L-462"><span class="linenos">462</span></a><span class="w">    </span><span class="sd">"""Запрос на авторизацию пользователя через Google OAuth (ID Token или dev-профиль)."""</span>
+</span><span id="L-463"><a href="#L-463"><span class="linenos">463</span></a>
+</span><span id="L-464"><a href="#L-464"><span class="linenos">464</span></a>    <span class="n">id_token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-465"><a href="#L-465"><span class="linenos">465</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-466"><a href="#L-466"><span class="linenos">466</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"JWT ID Token от Google Identity Services или токен dev-режима"</span><span class="p">,</span>
+</span><span id="L-467"><a href="#L-467"><span class="linenos">467</span></a>    <span class="p">)</span>
+</span><span id="L-468"><a href="#L-468"><span class="linenos">468</span></a>    <span class="n">google_sub</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-469"><a href="#L-469"><span class="linenos">469</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-470"><a href="#L-470"><span class="linenos">470</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Уникальный Google Subject ID (для dev-режима или прямого OAuth)"</span><span class="p">,</span>
+</span><span id="L-471"><a href="#L-471"><span class="linenos">471</span></a>    <span class="p">)</span>
+</span><span id="L-472"><a href="#L-472"><span class="linenos">472</span></a>    <span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-473"><a href="#L-473"><span class="linenos">473</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-474"><a href="#L-474"><span class="linenos">474</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Email аккаунта Google"</span><span class="p">,</span>
+</span><span id="L-475"><a href="#L-475"><span class="linenos">475</span></a>    <span class="p">)</span>
+</span><span id="L-476"><a href="#L-476"><span class="linenos">476</span></a>    <span class="n">name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-477"><a href="#L-477"><span class="linenos">477</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-478"><a href="#L-478"><span class="linenos">478</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Отображаемое имя пользователя"</span><span class="p">,</span>
+</span><span id="L-479"><a href="#L-479"><span class="linenos">479</span></a>    <span class="p">)</span>
+</span><span id="L-480"><a href="#L-480"><span class="linenos">480</span></a>    <span class="n">picture_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-481"><a href="#L-481"><span class="linenos">481</span></a>        <span class="s2">""</span><span class="p">,</span>
+</span><span id="L-482"><a href="#L-482"><span class="linenos">482</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"URL аватарки пользователя"</span><span class="p">,</span>
+</span><span id="L-483"><a href="#L-483"><span class="linenos">483</span></a>    <span class="p">)</span>
+</span><span id="L-484"><a href="#L-484"><span class="linenos">484</span></a>    <span class="n">active_trip_slug</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-485"><a href="#L-485"><span class="linenos">485</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-486"><a href="#L-486"><span class="linenos">486</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Идентификатор активной поездки для сохранения при входе"</span><span class="p">,</span>
+</span><span id="L-487"><a href="#L-487"><span class="linenos">487</span></a>    <span class="p">)</span>
+</span><span id="L-488"><a href="#L-488"><span class="linenos">488</span></a>    <span class="n">preferred_lang</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-489"><a href="#L-489"><span class="linenos">489</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-490"><a href="#L-490"><span class="linenos">490</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Предпочитаемый язык интерфейса (ru | he)"</span><span class="p">,</span>
+</span><span id="L-491"><a href="#L-491"><span class="linenos">491</span></a>    <span class="p">)</span>
+</span><span id="L-492"><a href="#L-492"><span class="linenos">492</span></a>    <span class="n">preferred_theme</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-493"><a href="#L-493"><span class="linenos">493</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-494"><a href="#L-494"><span class="linenos">494</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Предпочитаемая тема интерфейса (light | dark)"</span><span class="p">,</span>
+</span><span id="L-495"><a href="#L-495"><span class="linenos">495</span></a>    <span class="p">)</span>
+</span><span id="L-496"><a href="#L-496"><span class="linenos">496</span></a>
+</span><span id="L-497"><a href="#L-497"><span class="linenos">497</span></a>
+</span><span id="L-498"><a href="#L-498"><span class="linenos">498</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ActiveTripUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-499"><a href="#L-499"><span class="linenos">499</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение единственной выбранной (активной) поездки в аккаунте пользователя."""</span>
+</span><span id="L-500"><a href="#L-500"><span class="linenos">500</span></a>
+</span><span id="L-501"><a href="#L-501"><span class="linenos">501</span></a>    <span class="n">active_trip_slug</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-502"><a href="#L-502"><span class="linenos">502</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-503"><a href="#L-503"><span class="linenos">503</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Уникальный slug выбранной активной поездки (только 1 активная поездка со звездочкой)"</span><span class="p">,</span>
+</span><span id="L-504"><a href="#L-504"><span class="linenos">504</span></a>    <span class="p">)</span>
+</span><span id="L-505"><a href="#L-505"><span class="linenos">505</span></a>    <span class="n">preferred_lang</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-506"><a href="#L-506"><span class="linenos">506</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-507"><a href="#L-507"><span class="linenos">507</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное обновление языка интерфейса (ru | he)"</span><span class="p">,</span>
+</span><span id="L-508"><a href="#L-508"><span class="linenos">508</span></a>    <span class="p">)</span>
+</span><span id="L-509"><a href="#L-509"><span class="linenos">509</span></a>    <span class="n">preferred_theme</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-510"><a href="#L-510"><span class="linenos">510</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-511"><a href="#L-511"><span class="linenos">511</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное обновление темы интерфейса (light | dark)"</span><span class="p">,</span>
+</span><span id="L-512"><a href="#L-512"><span class="linenos">512</span></a>    <span class="p">)</span>
+</span><span id="L-513"><a href="#L-513"><span class="linenos">513</span></a>    <span class="n">user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-514"><a href="#L-514"><span class="linenos">514</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-515"><a href="#L-515"><span class="linenos">515</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональный ID пользователя"</span><span class="p">,</span>
+</span><span id="L-516"><a href="#L-516"><span class="linenos">516</span></a>    <span class="p">)</span>
+</span><span id="L-517"><a href="#L-517"><span class="linenos">517</span></a>    <span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-518"><a href="#L-518"><span class="linenos">518</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-519"><a href="#L-519"><span class="linenos">519</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональный email пользователя"</span><span class="p">,</span>
+</span><span id="L-520"><a href="#L-520"><span class="linenos">520</span></a>    <span class="p">)</span>
+</span><span id="L-521"><a href="#L-521"><span class="linenos">521</span></a>
+</span><span id="L-522"><a href="#L-522"><span class="linenos">522</span></a>
+</span><span id="L-523"><a href="#L-523"><span class="linenos">523</span></a><span class="k">class</span><span class="w"> </span><span class="nc">UserAccountResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-524"><a href="#L-524"><span class="linenos">524</span></a><span class="w">    </span><span class="sd">"""Профиль авторизованного пользователя TripPilot с привязанной активной поездкой."""</span>
+</span><span id="L-525"><a href="#L-525"><span class="linenos">525</span></a>
+</span><span id="L-526"><a href="#L-526"><span class="linenos">526</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-527"><a href="#L-527"><span class="linenos">527</span></a>
+</span><span id="L-528"><a href="#L-528"><span class="linenos">528</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-529"><a href="#L-529"><span class="linenos">529</span></a>    <span class="n">google_sub</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-530"><a href="#L-530"><span class="linenos">530</span></a>    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-531"><a href="#L-531"><span class="linenos">531</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-532"><a href="#L-532"><span class="linenos">532</span></a>    <span class="n">picture_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-533"><a href="#L-533"><span class="linenos">533</span></a>    <span class="n">active_trip_slug</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-534"><a href="#L-534"><span class="linenos">534</span></a>    <span class="n">preferred_lang</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ru"</span>
+</span><span id="L-535"><a href="#L-535"><span class="linenos">535</span></a>    <span class="n">preferred_theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"light"</span>
+</span><span id="L-536"><a href="#L-536"><span class="linenos">536</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="L-537"><a href="#L-537"><span class="linenos">537</span></a>
+</span><span id="L-538"><a href="#L-538"><span class="linenos">538</span></a>
+</span><span id="L-539"><a href="#L-539"><span class="linenos">539</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">app.weather_schemas</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>  <span class="c1"># noqa: E402, F401</span>
+</span><span id="L-540"><a href="#L-540"><span class="linenos">540</span></a>    <span class="n">DayWeatherResponse</span><span class="p">,</span>
+</span><span id="L-541"><a href="#L-541"><span class="linenos">541</span></a>    <span class="n">MorningBriefingResponse</span><span class="p">,</span>
+</span><span id="L-542"><a href="#L-542"><span class="linenos">542</span></a>    <span class="n">SendBriefingResponse</span><span class="p">,</span>
+</span><span id="L-543"><a href="#L-543"><span class="linenos">543</span></a>    <span class="n">StopWeatherSchema</span><span class="p">,</span>
+</span><span id="L-544"><a href="#L-544"><span class="linenos">544</span></a>    <span class="n">TelegramConfigResponse</span><span class="p">,</span>
+</span><span id="L-545"><a href="#L-545"><span class="linenos">545</span></a>    <span class="n">TelegramConfigUpdateRequest</span><span class="p">,</span>
+</span><span id="L-546"><a href="#L-546"><span class="linenos">546</span></a>    <span class="n">TelegramDetectChatRequest</span><span class="p">,</span>
+</span><span id="L-547"><a href="#L-547"><span class="linenos">547</span></a>    <span class="n">TelegramDetectChatResponse</span><span class="p">,</span>
+</span><span id="L-548"><a href="#L-548"><span class="linenos">548</span></a><span class="p">)</span>
 </span></pre></div>
 
 
@@ -5865,6 +6027,425 @@ OSRM/пешей симуляции с учетом высот, GPS-трекин�
         
     </div>
     <a class="headerlink" href="#RouteSegmentGroupResponse.updated_at"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="GoogleAuthRequest">
+                            <input id="GoogleAuthRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">GoogleAuthRequest</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="GoogleAuthRequest-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="GoogleAuthRequest-462"><a href="#GoogleAuthRequest-462"><span class="linenos">462</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GoogleAuthRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="GoogleAuthRequest-463"><a href="#GoogleAuthRequest-463"><span class="linenos">463</span></a><span class="w">    </span><span class="sd">"""Запрос на авторизацию пользователя через Google OAuth (ID Token или dev-профиль)."""</span>
+</span><span id="GoogleAuthRequest-464"><a href="#GoogleAuthRequest-464"><span class="linenos">464</span></a>
+</span><span id="GoogleAuthRequest-465"><a href="#GoogleAuthRequest-465"><span class="linenos">465</span></a>    <span class="n">id_token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-466"><a href="#GoogleAuthRequest-466"><span class="linenos">466</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-467"><a href="#GoogleAuthRequest-467"><span class="linenos">467</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"JWT ID Token от Google Identity Services или токен dev-режима"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-468"><a href="#GoogleAuthRequest-468"><span class="linenos">468</span></a>    <span class="p">)</span>
+</span><span id="GoogleAuthRequest-469"><a href="#GoogleAuthRequest-469"><span class="linenos">469</span></a>    <span class="n">google_sub</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-470"><a href="#GoogleAuthRequest-470"><span class="linenos">470</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-471"><a href="#GoogleAuthRequest-471"><span class="linenos">471</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Уникальный Google Subject ID (для dev-режима или прямого OAuth)"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-472"><a href="#GoogleAuthRequest-472"><span class="linenos">472</span></a>    <span class="p">)</span>
+</span><span id="GoogleAuthRequest-473"><a href="#GoogleAuthRequest-473"><span class="linenos">473</span></a>    <span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-474"><a href="#GoogleAuthRequest-474"><span class="linenos">474</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-475"><a href="#GoogleAuthRequest-475"><span class="linenos">475</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Email аккаунта Google"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-476"><a href="#GoogleAuthRequest-476"><span class="linenos">476</span></a>    <span class="p">)</span>
+</span><span id="GoogleAuthRequest-477"><a href="#GoogleAuthRequest-477"><span class="linenos">477</span></a>    <span class="n">name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-478"><a href="#GoogleAuthRequest-478"><span class="linenos">478</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-479"><a href="#GoogleAuthRequest-479"><span class="linenos">479</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Отображаемое имя пользователя"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-480"><a href="#GoogleAuthRequest-480"><span class="linenos">480</span></a>    <span class="p">)</span>
+</span><span id="GoogleAuthRequest-481"><a href="#GoogleAuthRequest-481"><span class="linenos">481</span></a>    <span class="n">picture_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-482"><a href="#GoogleAuthRequest-482"><span class="linenos">482</span></a>        <span class="s2">""</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-483"><a href="#GoogleAuthRequest-483"><span class="linenos">483</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"URL аватарки пользователя"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-484"><a href="#GoogleAuthRequest-484"><span class="linenos">484</span></a>    <span class="p">)</span>
+</span><span id="GoogleAuthRequest-485"><a href="#GoogleAuthRequest-485"><span class="linenos">485</span></a>    <span class="n">active_trip_slug</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-486"><a href="#GoogleAuthRequest-486"><span class="linenos">486</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-487"><a href="#GoogleAuthRequest-487"><span class="linenos">487</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Идентификатор активной поездки для сохранения при входе"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-488"><a href="#GoogleAuthRequest-488"><span class="linenos">488</span></a>    <span class="p">)</span>
+</span><span id="GoogleAuthRequest-489"><a href="#GoogleAuthRequest-489"><span class="linenos">489</span></a>    <span class="n">preferred_lang</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-490"><a href="#GoogleAuthRequest-490"><span class="linenos">490</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-491"><a href="#GoogleAuthRequest-491"><span class="linenos">491</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Предпочитаемый язык интерфейса (ru | he)"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-492"><a href="#GoogleAuthRequest-492"><span class="linenos">492</span></a>    <span class="p">)</span>
+</span><span id="GoogleAuthRequest-493"><a href="#GoogleAuthRequest-493"><span class="linenos">493</span></a>    <span class="n">preferred_theme</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleAuthRequest-494"><a href="#GoogleAuthRequest-494"><span class="linenos">494</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-495"><a href="#GoogleAuthRequest-495"><span class="linenos">495</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Предпочитаемая тема интерфейса (light | dark)"</span><span class="p">,</span>
+</span><span id="GoogleAuthRequest-496"><a href="#GoogleAuthRequest-496"><span class="linenos">496</span></a>    <span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Запрос на авторизацию пользователя через Google OAuth (ID Token или dev-профиль).</p>
+</div>
+
+
+                            <div id="GoogleAuthRequest.id_token" class="classattr">
+                                <div class="attr variable">
+            <span class="name">id_token</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.id_token"></a>
+    
+            <div class="docstring"><p>JWT ID Token от Google Identity Services или токен dev-режима</p>
+</div>
+
+
+                            </div>
+                            <div id="GoogleAuthRequest.google_sub" class="classattr">
+                                <div class="attr variable">
+            <span class="name">google_sub</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.google_sub"></a>
+    
+            <div class="docstring"><p>Уникальный Google Subject ID (для dev-режима или прямого OAuth)</p>
+</div>
+
+
+                            </div>
+                            <div id="GoogleAuthRequest.email" class="classattr">
+                                <div class="attr variable">
+            <span class="name">email</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.email"></a>
+    
+            <div class="docstring"><p>Email аккаунта Google</p>
+</div>
+
+
+                            </div>
+                            <div id="GoogleAuthRequest.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.name"></a>
+    
+            <div class="docstring"><p>Отображаемое имя пользователя</p>
+</div>
+
+
+                            </div>
+                            <div id="GoogleAuthRequest.picture_url" class="classattr">
+                                <div class="attr variable">
+            <span class="name">picture_url</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.picture_url"></a>
+    
+            <div class="docstring"><p>URL аватарки пользователя</p>
+</div>
+
+
+                            </div>
+                            <div id="GoogleAuthRequest.active_trip_slug" class="classattr">
+                                <div class="attr variable">
+            <span class="name">active_trip_slug</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.active_trip_slug"></a>
+    
+            <div class="docstring"><p>Идентификатор активной поездки для сохранения при входе</p>
+</div>
+
+
+                            </div>
+                            <div id="GoogleAuthRequest.preferred_lang" class="classattr">
+                                <div class="attr variable">
+            <span class="name">preferred_lang</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.preferred_lang"></a>
+    
+            <div class="docstring"><p>Предпочитаемый язык интерфейса (ru | he)</p>
+</div>
+
+
+                            </div>
+                            <div id="GoogleAuthRequest.preferred_theme" class="classattr">
+                                <div class="attr variable">
+            <span class="name">preferred_theme</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GoogleAuthRequest.preferred_theme"></a>
+    
+            <div class="docstring"><p>Предпочитаемая тема интерфейса (light | dark)</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="ActiveTripUpdateRequest">
+                            <input id="ActiveTripUpdateRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ActiveTripUpdateRequest</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="ActiveTripUpdateRequest-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#ActiveTripUpdateRequest"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ActiveTripUpdateRequest-499"><a href="#ActiveTripUpdateRequest-499"><span class="linenos">499</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ActiveTripUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="ActiveTripUpdateRequest-500"><a href="#ActiveTripUpdateRequest-500"><span class="linenos">500</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение единственной выбранной (активной) поездки в аккаунте пользователя."""</span>
+</span><span id="ActiveTripUpdateRequest-501"><a href="#ActiveTripUpdateRequest-501"><span class="linenos">501</span></a>
+</span><span id="ActiveTripUpdateRequest-502"><a href="#ActiveTripUpdateRequest-502"><span class="linenos">502</span></a>    <span class="n">active_trip_slug</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="ActiveTripUpdateRequest-503"><a href="#ActiveTripUpdateRequest-503"><span class="linenos">503</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-504"><a href="#ActiveTripUpdateRequest-504"><span class="linenos">504</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Уникальный slug выбранной активной поездки (только 1 активная поездка со звездочкой)"</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-505"><a href="#ActiveTripUpdateRequest-505"><span class="linenos">505</span></a>    <span class="p">)</span>
+</span><span id="ActiveTripUpdateRequest-506"><a href="#ActiveTripUpdateRequest-506"><span class="linenos">506</span></a>    <span class="n">preferred_lang</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="ActiveTripUpdateRequest-507"><a href="#ActiveTripUpdateRequest-507"><span class="linenos">507</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-508"><a href="#ActiveTripUpdateRequest-508"><span class="linenos">508</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное обновление языка интерфейса (ru | he)"</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-509"><a href="#ActiveTripUpdateRequest-509"><span class="linenos">509</span></a>    <span class="p">)</span>
+</span><span id="ActiveTripUpdateRequest-510"><a href="#ActiveTripUpdateRequest-510"><span class="linenos">510</span></a>    <span class="n">preferred_theme</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="ActiveTripUpdateRequest-511"><a href="#ActiveTripUpdateRequest-511"><span class="linenos">511</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-512"><a href="#ActiveTripUpdateRequest-512"><span class="linenos">512</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное обновление темы интерфейса (light | dark)"</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-513"><a href="#ActiveTripUpdateRequest-513"><span class="linenos">513</span></a>    <span class="p">)</span>
+</span><span id="ActiveTripUpdateRequest-514"><a href="#ActiveTripUpdateRequest-514"><span class="linenos">514</span></a>    <span class="n">user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="ActiveTripUpdateRequest-515"><a href="#ActiveTripUpdateRequest-515"><span class="linenos">515</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-516"><a href="#ActiveTripUpdateRequest-516"><span class="linenos">516</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональный ID пользователя"</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-517"><a href="#ActiveTripUpdateRequest-517"><span class="linenos">517</span></a>    <span class="p">)</span>
+</span><span id="ActiveTripUpdateRequest-518"><a href="#ActiveTripUpdateRequest-518"><span class="linenos">518</span></a>    <span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="ActiveTripUpdateRequest-519"><a href="#ActiveTripUpdateRequest-519"><span class="linenos">519</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-520"><a href="#ActiveTripUpdateRequest-520"><span class="linenos">520</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональный email пользователя"</span><span class="p">,</span>
+</span><span id="ActiveTripUpdateRequest-521"><a href="#ActiveTripUpdateRequest-521"><span class="linenos">521</span></a>    <span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Запрос на сохранение единственной выбранной (активной) поездки в аккаунте пользователя.</p>
+</div>
+
+
+                            <div id="ActiveTripUpdateRequest.active_trip_slug" class="classattr">
+                                <div class="attr variable">
+            <span class="name">active_trip_slug</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ActiveTripUpdateRequest.active_trip_slug"></a>
+    
+            <div class="docstring"><p>Уникальный slug выбранной активной поездки (только 1 активная поездка со звездочкой)</p>
+</div>
+
+
+                            </div>
+                            <div id="ActiveTripUpdateRequest.preferred_lang" class="classattr">
+                                <div class="attr variable">
+            <span class="name">preferred_lang</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ActiveTripUpdateRequest.preferred_lang"></a>
+    
+            <div class="docstring"><p>Опциональное обновление языка интерфейса (ru | he)</p>
+</div>
+
+
+                            </div>
+                            <div id="ActiveTripUpdateRequest.preferred_theme" class="classattr">
+                                <div class="attr variable">
+            <span class="name">preferred_theme</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ActiveTripUpdateRequest.preferred_theme"></a>
+    
+            <div class="docstring"><p>Опциональное обновление темы интерфейса (light | dark)</p>
+</div>
+
+
+                            </div>
+                            <div id="ActiveTripUpdateRequest.user_id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">user_id</span><span class="annotation">: Optional[int]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ActiveTripUpdateRequest.user_id"></a>
+    
+            <div class="docstring"><p>Опциональный ID пользователя</p>
+</div>
+
+
+                            </div>
+                            <div id="ActiveTripUpdateRequest.email" class="classattr">
+                                <div class="attr variable">
+            <span class="name">email</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ActiveTripUpdateRequest.email"></a>
+    
+            <div class="docstring"><p>Опциональный email пользователя</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="UserAccountResponse">
+                            <input id="UserAccountResponse-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">UserAccountResponse</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="UserAccountResponse-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#UserAccountResponse"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="UserAccountResponse-524"><a href="#UserAccountResponse-524"><span class="linenos">524</span></a><span class="k">class</span><span class="w"> </span><span class="nc">UserAccountResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="UserAccountResponse-525"><a href="#UserAccountResponse-525"><span class="linenos">525</span></a><span class="w">    </span><span class="sd">"""Профиль авторизованного пользователя TripPilot с привязанной активной поездкой."""</span>
+</span><span id="UserAccountResponse-526"><a href="#UserAccountResponse-526"><span class="linenos">526</span></a>
+</span><span id="UserAccountResponse-527"><a href="#UserAccountResponse-527"><span class="linenos">527</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="UserAccountResponse-528"><a href="#UserAccountResponse-528"><span class="linenos">528</span></a>
+</span><span id="UserAccountResponse-529"><a href="#UserAccountResponse-529"><span class="linenos">529</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="UserAccountResponse-530"><a href="#UserAccountResponse-530"><span class="linenos">530</span></a>    <span class="n">google_sub</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="UserAccountResponse-531"><a href="#UserAccountResponse-531"><span class="linenos">531</span></a>    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="UserAccountResponse-532"><a href="#UserAccountResponse-532"><span class="linenos">532</span></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="UserAccountResponse-533"><a href="#UserAccountResponse-533"><span class="linenos">533</span></a>    <span class="n">picture_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="UserAccountResponse-534"><a href="#UserAccountResponse-534"><span class="linenos">534</span></a>    <span class="n">active_trip_slug</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="UserAccountResponse-535"><a href="#UserAccountResponse-535"><span class="linenos">535</span></a>    <span class="n">preferred_lang</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ru"</span>
+</span><span id="UserAccountResponse-536"><a href="#UserAccountResponse-536"><span class="linenos">536</span></a>    <span class="n">preferred_theme</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"light"</span>
+</span><span id="UserAccountResponse-537"><a href="#UserAccountResponse-537"><span class="linenos">537</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Профиль авторизованного пользователя TripPilot с привязанной активной поездкой.</p>
+</div>
+
+
+                            <div id="UserAccountResponse.id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">id</span><span class="annotation">: int</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.id"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.google_sub" class="classattr">
+                                <div class="attr variable">
+            <span class="name">google_sub</span><span class="annotation">: str</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.google_sub"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.email" class="classattr">
+                                <div class="attr variable">
+            <span class="name">email</span><span class="annotation">: str</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.email"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.name"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.picture_url" class="classattr">
+                                <div class="attr variable">
+            <span class="name">picture_url</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.picture_url"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.active_trip_slug" class="classattr">
+                                <div class="attr variable">
+            <span class="name">active_trip_slug</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.active_trip_slug"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.preferred_lang" class="classattr">
+                                <div class="attr variable">
+            <span class="name">preferred_lang</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;ru&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.preferred_lang"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.preferred_theme" class="classattr">
+                                <div class="attr variable">
+            <span class="name">preferred_theme</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;light&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.preferred_theme"></a>
+    
+    
+
+                            </div>
+                            <div id="UserAccountResponse.created_at" class="classattr">
+                                <div class="attr variable">
+            <span class="name">created_at</span><span class="annotation">: datetime.datetime</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UserAccountResponse.created_at"></a>
     
     
 

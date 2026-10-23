@@ -492,3 +492,79 @@ async def test_expenses_parking_gps_and_ai_chat(monkeypatch: pytest.MonkeyPatch)
         clear_resp = await client.delete("/api/trips/slovakia-2026/chat")
         assert clear_resp.status_code == 200
         assert clear_resp.json()["status"] == "cleared"
+
+
+@pytest.mark.asyncio
+async def test_google_auth_and_single_active_trip_star():
+    """Проверяет авторизацию через Google (`POST /api/auth/google`), получение профиля (`GET /api/auth/me`)
+    и сохранение единственной активной поездки со звездочкой (`PATCH /api/auth/me/active-trip`).
+    """
+    import base64
+    import json
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # До входа GET /api/auth/me возвращает 401
+        unauth_resp = await client.get("/api/auth/me")
+        assert unauth_resp.status_code == 401
+
+        # 1. Вход через JWT ID Token от Google Identity Services
+        fake_jwt_payload = base64.urlsafe_b64encode(
+            json.dumps(
+                {
+                    "sub": "google-sub-777",
+                    "email": "marina@gmail.com",
+                    "name": "Марина",
+                    "picture": "https://example.com/avatar.png",
+                }
+            ).encode("utf-8")
+        ).decode("utf-8").rstrip("=")
+        fake_id_token = f"eyJhbGciOiJSUzI1NiJ9.{fake_jwt_payload}.signature"
+
+        login_resp = await client.post(
+            "/api/auth/google",
+            json={
+                "id_token": fake_id_token,
+                "preferred_lang": "ru",
+                "preferred_theme": "dark",
+            },
+        )
+        assert login_resp.status_code == 200
+        user_data = login_resp.json()
+        assert user_data["google_sub"] == "google-sub-777"
+        assert user_data["email"] == "marina@gmail.com"
+        assert user_data["name"] == "Марина"
+        assert user_data["picture_url"] == "https://example.com/avatar.png"
+        assert user_data["active_trip_slug"] == "slovakia-2026"
+        assert user_data["preferred_theme"] == "dark"
+
+        # 2. Проверка GET /api/auth/me
+        me_resp = await client.get("/api/auth/me")
+        assert me_resp.status_code == 200
+        assert me_resp.json()["email"] == "marina@gmail.com"
+        assert me_resp.json()["active_trip_slug"] == "slovakia-2026"
+
+        # 3. Переключение единственной активной поездки (звездочки) через PATCH /api/auth/me/active-trip
+        patch_resp = await client.patch(
+            "/api/auth/me/active-trip",
+            json={
+                "active_trip_slug": "austria-2027",
+                "preferred_lang": "he",
+            },
+        )
+        assert patch_resp.status_code == 200
+        assert patch_resp.json()["active_trip_slug"] == "austria-2027"
+        assert patch_resp.json()["preferred_lang"] == "he"
+
+        # Повторное переключение заменяет предыдущую активную поездку (только 1 активная!)
+        patch_resp2 = await client.patch(
+            "/api/auth/me/active-trip",
+            json={"active_trip_slug": "tatras-spring-2027"},
+        )
+        assert patch_resp2.status_code == 200
+        assert patch_resp2.json()["active_trip_slug"] == "tatras-spring-2027"
+
+        # Проверяем, что GET /api/auth/me хранит именно последнюю выбранную поездку
+        me_after = await client.get("/api/auth/me")
+        assert me_after.status_code == 200
+        assert me_after.json()["active_trip_slug"] == "tatras-spring-2027"

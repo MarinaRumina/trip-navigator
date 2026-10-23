@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from app.config import DEFAULT_TRIP_SLUG, get_trip_dir
 from app.database import create_session_for_trip
 from app.models import Place
-from app.routers import ai, expenses, geo, places, routing, trips, weather
+from app.routers import ai, auth, expenses, geo, places, routing, trips, weather
 from app.services.notifications import morning_briefing_scheduler_loop
 from app.services.place_metadata import infer_wc_and_coffee
 
@@ -210,6 +210,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(trips.router)
 app.include_router(places.router)
 app.include_router(places.layers_router)
