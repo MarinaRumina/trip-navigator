@@ -15,6 +15,8 @@ from app.services.notifications import (
     _SENT_BRIEFING_DATES,
     build_compact_telegram_share_text,
     run_scheduled_morning_briefing_if_due,
+    sanitize_telegram_chat_id,
+    split_telegram_message_chunks,
 )
 from app.services.place_context import build_place_guide_prompt, is_food_or_cafe_place
 from app.services.place_metadata import infer_wc_and_coffee
@@ -32,6 +34,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Изолирует файловое хранилище поездок во временную директорию для каждого теста."""
     _ENGINE_CACHE.clear()
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "trips"))
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "")
     yield
     _ENGINE_CACHE.clear()
 
@@ -196,6 +200,15 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
         def raise_for_status(self) -> None:
             pass
 
+        def json(self) -> dict:
+            return {
+                "ok": True,
+                "result": {
+                    "message_id": 1,
+                    "chat": {"id": -100777888999, "title": "Семья • Словакия 2026"},
+                },
+            }
+
     class FakeTelegramUpdatesResp:
         status_code = 200
 
@@ -219,6 +232,8 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
                 ],
             }
 
+    delete_webhook_called = False
+
     async def fake_post(self, url: str, json: dict | None = None, **kwargs):
         if str(url).startswith("/api/") or str(url).startswith("http://test"):
             return await orig_post(self, url, json=json, **kwargs)
@@ -226,8 +241,12 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
         return FakePostResp()
 
     async def fake_get(self, url: str, **kwargs):
+        nonlocal delete_webhook_called
         if str(url).startswith("/api/") or str(url).startswith("http://test"):
             return await orig_get(self, url, **kwargs)
+        if "api.telegram.org/bot" in str(url) and "/deleteWebhook" in str(url):
+            delete_webhook_called = True
+            return FakePostResp()
         if "api.telegram.org/bot" in str(url) and "/getUpdates" in str(url):
             return FakeTelegramUpdatesResp()
         raise httpx.ConnectError("offline external")
@@ -274,23 +293,29 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
         assert b_today.status_code == 200
         assert b_today.json()["date_mode"] == "today"
 
-        # 2. Проверяем авто-определение Chat ID через POST /telegram/detect-chat
+        # 2. Проверяем авто-определение Chat ID через POST /telegram/detect-chat (с предварительным deleteWebhook)
+        assert sanitize_telegram_chat_id("-100123456789") == ""
+        assert sanitize_telegram_chat_id("-5561332063") == "-5561332063"
+
         det_resp = await ac.post(
             "/api/trips/slovakia-2026/telegram/detect-chat",
             json={"bot_token": "999888:AUTO_DETECT_TOKEN"},
         )
         assert det_resp.status_code == 200
         det_data = det_resp.json()
+        assert delete_webhook_called is True
         assert det_data["ok"] is True
         assert det_data["chat_id"] == "-100777888999"
         assert det_data["chat_title"] == "Семья • Словакия 2026"
+        assert "Найден чат: «Семья • Словакия 2026»" in det_data["detail"]
 
-        # 3. Сохраняем конфигурацию Telegram-бота и сразу отправляем тест
+        # 3. Сохраняем конфигурацию Telegram-бота (даже если передана старая заглушка -100123456789,
+        # бэкенд автоматически очищает её, вызывает getUpdates и отправляет тест в реальный чат)
         cfg_resp = await ac.post(
             "/api/trips/slovakia-2026/telegram/config",
             json={
                 "bot_token": "999888:AUTO_DETECT_TOKEN",
-                "chat_id": det_data["chat_id"],
+                "chat_id": "-100123456789",
                 "morning_briefing_time": "08:00",
                 "day_number": 1,
                 "date_mode": "trip_date",
@@ -302,6 +327,8 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
         cfg_data = cfg_resp.json()
         assert cfg_data["telegram_sent"] is True
         assert cfg_data["whatsapp_webhook_sent"] is True
+        assert cfg_data["chat_id"] == "-100777888999"
+        assert cfg_data["chat_title"] == "Семья • Словакия 2026"
         assert len(sent_requests) == 2
 
         get_cfg = await ac.get("/api/trips/slovakia-2026/telegram/config")
@@ -309,7 +336,7 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
         assert get_cfg.json()["configured"] is True
         assert get_cfg.json()["chat_id"] == "-100777888999"
 
-    # Проверка усечения длинного текста для t.me/share/url
+    # Проверка усечения длинного текста для t.me/share/url и разбивки сообщений > 3900 символов для sendMessage
     long_text = "\n".join(
         [
             f"{i}. 10:00 Точка {i}\n   Навигация: https://www.google.com/maps/dir/?api=1&destination=48.1,19.1"
@@ -319,6 +346,10 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
     compact = build_compact_telegram_share_text(long_text, max_len=1500)
     assert len(compact) <= 1500
     assert "Навигация: http" not in compact
+
+    chunks = split_telegram_message_chunks(long_text, max_chunk_len=3900)
+    assert len(chunks) >= 2
+    assert all(len(ch) <= 3900 for ch in chunks)
 
     # Проверка планировщика утренней рассылки по расписанию (08:05 >= 08:00)
     morning_dt = datetime(2026, 10, 24, 8, 5, tzinfo=ZoneInfo("Europe/Bratislava"))

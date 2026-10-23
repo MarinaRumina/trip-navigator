@@ -383,6 +383,8 @@ export interface SendBriefingResponse {
   status: string;
   telegram_sent: boolean;
   whatsapp_webhook_sent: boolean;
+  chat_id?: string;
+  chat_title?: string;
   share_text: string;
   whatsapp_url: string;
   telegram_url: string;

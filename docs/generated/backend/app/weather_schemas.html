@@ -190,6 +190,12 @@
                                 <a class="variable" href="#SendBriefingResponse.whatsapp_webhook_sent">whatsapp_webhook_sent</a>
                         </li>
                         <li>
+                                <a class="variable" href="#SendBriefingResponse.chat_id">chat_id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SendBriefingResponse.chat_title">chat_title</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#SendBriefingResponse.share_text">share_text</a>
                         </li>
                         <li>
@@ -376,46 +382,48 @@
 </span><span id="L-72"><a href="#L-72"><span class="linenos"> 72</span></a>    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ok"</span>
 </span><span id="L-73"><a href="#L-73"><span class="linenos"> 73</span></a>    <span class="n">telegram_sent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 </span><span id="L-74"><a href="#L-74"><span class="linenos"> 74</span></a>    <span class="n">whatsapp_webhook_sent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="L-75"><a href="#L-75"><span class="linenos"> 75</span></a>    <span class="n">share_text</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-76"><a href="#L-76"><span class="linenos"> 76</span></a>    <span class="n">whatsapp_url</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-77"><a href="#L-77"><span class="linenos"> 77</span></a>    <span class="n">telegram_url</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-78"><a href="#L-78"><span class="linenos"> 78</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-79"><a href="#L-79"><span class="linenos"> 79</span></a>
-</span><span id="L-80"><a href="#L-80"><span class="linenos"> 80</span></a>
-</span><span id="L-81"><a href="#L-81"><span class="linenos"> 81</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-82"><a href="#L-82"><span class="linenos"> 82</span></a><span class="w">    </span><span class="sd">"""Текущие настройки Telegram-бота и времени утренней авто-рассылки для поездки."""</span>
-</span><span id="L-83"><a href="#L-83"><span class="linenos"> 83</span></a>
-</span><span id="L-84"><a href="#L-84"><span class="linenos"> 84</span></a>    <span class="n">configured</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="L-85"><a href="#L-85"><span class="linenos"> 85</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-86"><a href="#L-86"><span class="linenos"> 86</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-87"><a href="#L-87"><span class="linenos"> 87</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
-</span><span id="L-88"><a href="#L-88"><span class="linenos"> 88</span></a>
-</span><span id="L-89"><a href="#L-89"><span class="linenos"> 89</span></a>
-</span><span id="L-90"><a href="#L-90"><span class="linenos"> 90</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-91"><a href="#L-91"><span class="linenos"> 91</span></a><span class="w">    </span><span class="sd">"""Запрос на автоматическое определение `chat_id` семейного чата через `getUpdates`."""</span>
-</span><span id="L-92"><a href="#L-92"><span class="linenos"> 92</span></a>
-</span><span id="L-93"><a href="#L-93"><span class="linenos"> 93</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Токен Telegram-бота от @BotFather"</span><span class="p">)</span>
+</span><span id="L-75"><a href="#L-75"><span class="linenos"> 75</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-76"><a href="#L-76"><span class="linenos"> 76</span></a>    <span class="n">chat_title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-77"><a href="#L-77"><span class="linenos"> 77</span></a>    <span class="n">share_text</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-78"><a href="#L-78"><span class="linenos"> 78</span></a>    <span class="n">whatsapp_url</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-79"><a href="#L-79"><span class="linenos"> 79</span></a>    <span class="n">telegram_url</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-80"><a href="#L-80"><span class="linenos"> 80</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-81"><a href="#L-81"><span class="linenos"> 81</span></a>
+</span><span id="L-82"><a href="#L-82"><span class="linenos"> 82</span></a>
+</span><span id="L-83"><a href="#L-83"><span class="linenos"> 83</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-84"><a href="#L-84"><span class="linenos"> 84</span></a><span class="w">    </span><span class="sd">"""Текущие настройки Telegram-бота и времени утренней авто-рассылки для поездки."""</span>
+</span><span id="L-85"><a href="#L-85"><span class="linenos"> 85</span></a>
+</span><span id="L-86"><a href="#L-86"><span class="linenos"> 86</span></a>    <span class="n">configured</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="L-87"><a href="#L-87"><span class="linenos"> 87</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-88"><a href="#L-88"><span class="linenos"> 88</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-89"><a href="#L-89"><span class="linenos"> 89</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
+</span><span id="L-90"><a href="#L-90"><span class="linenos"> 90</span></a>
+</span><span id="L-91"><a href="#L-91"><span class="linenos"> 91</span></a>
+</span><span id="L-92"><a href="#L-92"><span class="linenos"> 92</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-93"><a href="#L-93"><span class="linenos"> 93</span></a><span class="w">    </span><span class="sd">"""Запрос на автоматическое определение `chat_id` семейного чата через `getUpdates`."""</span>
 </span><span id="L-94"><a href="#L-94"><span class="linenos"> 94</span></a>
-</span><span id="L-95"><a href="#L-95"><span class="linenos"> 95</span></a>
-</span><span id="L-96"><a href="#L-96"><span class="linenos"> 96</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-97"><a href="#L-97"><span class="linenos"> 97</span></a><span class="w">    </span><span class="sd">"""Результат автоматического поиска `chat_id` через Telegram Bot API `getUpdates`."""</span>
-</span><span id="L-98"><a href="#L-98"><span class="linenos"> 98</span></a>
-</span><span id="L-99"><a href="#L-99"><span class="linenos"> 99</span></a>    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="L-100"><a href="#L-100"><span class="linenos">100</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-101"><a href="#L-101"><span class="linenos">101</span></a>    <span class="n">chat_title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-102"><a href="#L-102"><span class="linenos">102</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-103"><a href="#L-103"><span class="linenos">103</span></a>
-</span><span id="L-104"><a href="#L-104"><span class="linenos">104</span></a>
-</span><span id="L-105"><a href="#L-105"><span class="linenos">105</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-106"><a href="#L-106"><span class="linenos">106</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение настроек Telegram-бота, `chat_id` и времени авто-рассылки с опциональным тестом."""</span>
-</span><span id="L-107"><a href="#L-107"><span class="linenos">107</span></a>
-</span><span id="L-108"><a href="#L-108"><span class="linenos">108</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-109"><a href="#L-109"><span class="linenos">109</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="L-110"><a href="#L-110"><span class="linenos">110</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
-</span><span id="L-111"><a href="#L-111"><span class="linenos">111</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
-</span><span id="L-112"><a href="#L-112"><span class="linenos">112</span></a>    <span class="n">date_mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"trip_date"</span>
-</span><span id="L-113"><a href="#L-113"><span class="linenos">113</span></a>    <span class="n">send_test</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
-</span><span id="L-114"><a href="#L-114"><span class="linenos">114</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+</span><span id="L-95"><a href="#L-95"><span class="linenos"> 95</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Токен Telegram-бота от @BotFather"</span><span class="p">)</span>
+</span><span id="L-96"><a href="#L-96"><span class="linenos"> 96</span></a>
+</span><span id="L-97"><a href="#L-97"><span class="linenos"> 97</span></a>
+</span><span id="L-98"><a href="#L-98"><span class="linenos"> 98</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-99"><a href="#L-99"><span class="linenos"> 99</span></a><span class="w">    </span><span class="sd">"""Результат автоматического поиска `chat_id` через Telegram Bot API `getUpdates`."""</span>
+</span><span id="L-100"><a href="#L-100"><span class="linenos">100</span></a>
+</span><span id="L-101"><a href="#L-101"><span class="linenos">101</span></a>    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="L-102"><a href="#L-102"><span class="linenos">102</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-103"><a href="#L-103"><span class="linenos">103</span></a>    <span class="n">chat_title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-104"><a href="#L-104"><span class="linenos">104</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-105"><a href="#L-105"><span class="linenos">105</span></a>
+</span><span id="L-106"><a href="#L-106"><span class="linenos">106</span></a>
+</span><span id="L-107"><a href="#L-107"><span class="linenos">107</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-108"><a href="#L-108"><span class="linenos">108</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение настроек Telegram-бота, `chat_id` и времени авто-рассылки с опциональным тестом."""</span>
+</span><span id="L-109"><a href="#L-109"><span class="linenos">109</span></a>
+</span><span id="L-110"><a href="#L-110"><span class="linenos">110</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-111"><a href="#L-111"><span class="linenos">111</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="L-112"><a href="#L-112"><span class="linenos">112</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
+</span><span id="L-113"><a href="#L-113"><span class="linenos">113</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+</span><span id="L-114"><a href="#L-114"><span class="linenos">114</span></a>    <span class="n">date_mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"trip_date"</span>
+</span><span id="L-115"><a href="#L-115"><span class="linenos">115</span></a>    <span class="n">send_test</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+</span><span id="L-116"><a href="#L-116"><span class="linenos">116</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
 </span></pre></div>
 
 
@@ -1062,10 +1070,12 @@
 </span><span id="SendBriefingResponse-73"><a href="#SendBriefingResponse-73"><span class="linenos">73</span></a>    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ok"</span>
 </span><span id="SendBriefingResponse-74"><a href="#SendBriefingResponse-74"><span class="linenos">74</span></a>    <span class="n">telegram_sent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 </span><span id="SendBriefingResponse-75"><a href="#SendBriefingResponse-75"><span class="linenos">75</span></a>    <span class="n">whatsapp_webhook_sent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="SendBriefingResponse-76"><a href="#SendBriefingResponse-76"><span class="linenos">76</span></a>    <span class="n">share_text</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="SendBriefingResponse-77"><a href="#SendBriefingResponse-77"><span class="linenos">77</span></a>    <span class="n">whatsapp_url</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="SendBriefingResponse-78"><a href="#SendBriefingResponse-78"><span class="linenos">78</span></a>    <span class="n">telegram_url</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="SendBriefingResponse-79"><a href="#SendBriefingResponse-79"><span class="linenos">79</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="SendBriefingResponse-76"><a href="#SendBriefingResponse-76"><span class="linenos">76</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="SendBriefingResponse-77"><a href="#SendBriefingResponse-77"><span class="linenos">77</span></a>    <span class="n">chat_title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="SendBriefingResponse-78"><a href="#SendBriefingResponse-78"><span class="linenos">78</span></a>    <span class="n">share_text</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="SendBriefingResponse-79"><a href="#SendBriefingResponse-79"><span class="linenos">79</span></a>    <span class="n">whatsapp_url</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="SendBriefingResponse-80"><a href="#SendBriefingResponse-80"><span class="linenos">80</span></a>    <span class="n">telegram_url</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="SendBriefingResponse-81"><a href="#SendBriefingResponse-81"><span class="linenos">81</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
 </span></pre></div>
 
 
@@ -1105,6 +1115,30 @@
         
     </div>
     <a class="headerlink" href="#SendBriefingResponse.whatsapp_webhook_sent"></a>
+    
+    
+
+                            </div>
+                            <div id="SendBriefingResponse.chat_id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">chat_id</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SendBriefingResponse.chat_id"></a>
+    
+    
+
+                            </div>
+                            <div id="SendBriefingResponse.chat_title" class="classattr">
+                                <div class="attr variable">
+            <span class="name">chat_title</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SendBriefingResponse.chat_title"></a>
     
     
 
@@ -1169,13 +1203,13 @@
 
     </div>
     <a class="headerlink" href="#TelegramConfigResponse"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramConfigResponse-82"><a href="#TelegramConfigResponse-82"><span class="linenos">82</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TelegramConfigResponse-83"><a href="#TelegramConfigResponse-83"><span class="linenos">83</span></a><span class="w">    </span><span class="sd">"""Текущие настройки Telegram-бота и времени утренней авто-рассылки для поездки."""</span>
-</span><span id="TelegramConfigResponse-84"><a href="#TelegramConfigResponse-84"><span class="linenos">84</span></a>
-</span><span id="TelegramConfigResponse-85"><a href="#TelegramConfigResponse-85"><span class="linenos">85</span></a>    <span class="n">configured</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="TelegramConfigResponse-86"><a href="#TelegramConfigResponse-86"><span class="linenos">86</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="TelegramConfigResponse-87"><a href="#TelegramConfigResponse-87"><span class="linenos">87</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="TelegramConfigResponse-88"><a href="#TelegramConfigResponse-88"><span class="linenos">88</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramConfigResponse-84"><a href="#TelegramConfigResponse-84"><span class="linenos">84</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TelegramConfigResponse-85"><a href="#TelegramConfigResponse-85"><span class="linenos">85</span></a><span class="w">    </span><span class="sd">"""Текущие настройки Telegram-бота и времени утренней авто-рассылки для поездки."""</span>
+</span><span id="TelegramConfigResponse-86"><a href="#TelegramConfigResponse-86"><span class="linenos">86</span></a>
+</span><span id="TelegramConfigResponse-87"><a href="#TelegramConfigResponse-87"><span class="linenos">87</span></a>    <span class="n">configured</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="TelegramConfigResponse-88"><a href="#TelegramConfigResponse-88"><span class="linenos">88</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="TelegramConfigResponse-89"><a href="#TelegramConfigResponse-89"><span class="linenos">89</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="TelegramConfigResponse-90"><a href="#TelegramConfigResponse-90"><span class="linenos">90</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
 </span></pre></div>
 
 
@@ -1243,10 +1277,10 @@
 
     </div>
     <a class="headerlink" href="#TelegramDetectChatRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramDetectChatRequest-91"><a href="#TelegramDetectChatRequest-91"><span class="linenos">91</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TelegramDetectChatRequest-92"><a href="#TelegramDetectChatRequest-92"><span class="linenos">92</span></a><span class="w">    </span><span class="sd">"""Запрос на автоматическое определение `chat_id` семейного чата через `getUpdates`."""</span>
-</span><span id="TelegramDetectChatRequest-93"><a href="#TelegramDetectChatRequest-93"><span class="linenos">93</span></a>
-</span><span id="TelegramDetectChatRequest-94"><a href="#TelegramDetectChatRequest-94"><span class="linenos">94</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Токен Telegram-бота от @BotFather"</span><span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramDetectChatRequest-93"><a href="#TelegramDetectChatRequest-93"><span class="linenos">93</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TelegramDetectChatRequest-94"><a href="#TelegramDetectChatRequest-94"><span class="linenos">94</span></a><span class="w">    </span><span class="sd">"""Запрос на автоматическое определение `chat_id` семейного чата через `getUpdates`."""</span>
+</span><span id="TelegramDetectChatRequest-95"><a href="#TelegramDetectChatRequest-95"><span class="linenos">95</span></a>
+</span><span id="TelegramDetectChatRequest-96"><a href="#TelegramDetectChatRequest-96"><span class="linenos">96</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Токен Telegram-бота от @BotFather"</span><span class="p">)</span>
 </span></pre></div>
 
 
@@ -1280,13 +1314,13 @@
 
     </div>
     <a class="headerlink" href="#TelegramDetectChatResponse"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramDetectChatResponse-97"><a href="#TelegramDetectChatResponse-97"><span class="linenos"> 97</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TelegramDetectChatResponse-98"><a href="#TelegramDetectChatResponse-98"><span class="linenos"> 98</span></a><span class="w">    </span><span class="sd">"""Результат автоматического поиска `chat_id` через Telegram Bot API `getUpdates`."""</span>
-</span><span id="TelegramDetectChatResponse-99"><a href="#TelegramDetectChatResponse-99"><span class="linenos"> 99</span></a>
-</span><span id="TelegramDetectChatResponse-100"><a href="#TelegramDetectChatResponse-100"><span class="linenos">100</span></a>    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-</span><span id="TelegramDetectChatResponse-101"><a href="#TelegramDetectChatResponse-101"><span class="linenos">101</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="TelegramDetectChatResponse-102"><a href="#TelegramDetectChatResponse-102"><span class="linenos">102</span></a>    <span class="n">chat_title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="TelegramDetectChatResponse-103"><a href="#TelegramDetectChatResponse-103"><span class="linenos">103</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramDetectChatResponse-99"><a href="#TelegramDetectChatResponse-99"><span class="linenos"> 99</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramDetectChatResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TelegramDetectChatResponse-100"><a href="#TelegramDetectChatResponse-100"><span class="linenos">100</span></a><span class="w">    </span><span class="sd">"""Результат автоматического поиска `chat_id` через Telegram Bot API `getUpdates`."""</span>
+</span><span id="TelegramDetectChatResponse-101"><a href="#TelegramDetectChatResponse-101"><span class="linenos">101</span></a>
+</span><span id="TelegramDetectChatResponse-102"><a href="#TelegramDetectChatResponse-102"><span class="linenos">102</span></a>    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="TelegramDetectChatResponse-103"><a href="#TelegramDetectChatResponse-103"><span class="linenos">103</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="TelegramDetectChatResponse-104"><a href="#TelegramDetectChatResponse-104"><span class="linenos">104</span></a>    <span class="n">chat_title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="TelegramDetectChatResponse-105"><a href="#TelegramDetectChatResponse-105"><span class="linenos">105</span></a>    <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
 </span></pre></div>
 
 
@@ -1354,16 +1388,16 @@
 
     </div>
     <a class="headerlink" href="#TelegramConfigUpdateRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramConfigUpdateRequest-106"><a href="#TelegramConfigUpdateRequest-106"><span class="linenos">106</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TelegramConfigUpdateRequest-107"><a href="#TelegramConfigUpdateRequest-107"><span class="linenos">107</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение настроек Telegram-бота, `chat_id` и времени авто-рассылки с опциональным тестом."""</span>
-</span><span id="TelegramConfigUpdateRequest-108"><a href="#TelegramConfigUpdateRequest-108"><span class="linenos">108</span></a>
-</span><span id="TelegramConfigUpdateRequest-109"><a href="#TelegramConfigUpdateRequest-109"><span class="linenos">109</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="TelegramConfigUpdateRequest-110"><a href="#TelegramConfigUpdateRequest-110"><span class="linenos">110</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
-</span><span id="TelegramConfigUpdateRequest-111"><a href="#TelegramConfigUpdateRequest-111"><span class="linenos">111</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
-</span><span id="TelegramConfigUpdateRequest-112"><a href="#TelegramConfigUpdateRequest-112"><span class="linenos">112</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
-</span><span id="TelegramConfigUpdateRequest-113"><a href="#TelegramConfigUpdateRequest-113"><span class="linenos">113</span></a>    <span class="n">date_mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"trip_date"</span>
-</span><span id="TelegramConfigUpdateRequest-114"><a href="#TelegramConfigUpdateRequest-114"><span class="linenos">114</span></a>    <span class="n">send_test</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
-</span><span id="TelegramConfigUpdateRequest-115"><a href="#TelegramConfigUpdateRequest-115"><span class="linenos">115</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TelegramConfigUpdateRequest-108"><a href="#TelegramConfigUpdateRequest-108"><span class="linenos">108</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TelegramConfigUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TelegramConfigUpdateRequest-109"><a href="#TelegramConfigUpdateRequest-109"><span class="linenos">109</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение настроек Telegram-бота, `chat_id` и времени авто-рассылки с опциональным тестом."""</span>
+</span><span id="TelegramConfigUpdateRequest-110"><a href="#TelegramConfigUpdateRequest-110"><span class="linenos">110</span></a>
+</span><span id="TelegramConfigUpdateRequest-111"><a href="#TelegramConfigUpdateRequest-111"><span class="linenos">111</span></a>    <span class="n">bot_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="TelegramConfigUpdateRequest-112"><a href="#TelegramConfigUpdateRequest-112"><span class="linenos">112</span></a>    <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</span><span id="TelegramConfigUpdateRequest-113"><a href="#TelegramConfigUpdateRequest-113"><span class="linenos">113</span></a>    <span class="n">morning_briefing_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"08:00"</span>
+</span><span id="TelegramConfigUpdateRequest-114"><a href="#TelegramConfigUpdateRequest-114"><span class="linenos">114</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+</span><span id="TelegramConfigUpdateRequest-115"><a href="#TelegramConfigUpdateRequest-115"><span class="linenos">115</span></a>    <span class="n">date_mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"trip_date"</span>
+</span><span id="TelegramConfigUpdateRequest-116"><a href="#TelegramConfigUpdateRequest-116"><span class="linenos">116</span></a>    <span class="n">send_test</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+</span><span id="TelegramConfigUpdateRequest-117"><a href="#TelegramConfigUpdateRequest-117"><span class="linenos">117</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Марина"</span>
 </span></pre></div>
 
 

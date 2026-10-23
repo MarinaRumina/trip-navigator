@@ -43,6 +43,78 @@ from app.services.weather_service import get_day_weather_forecast
 _SENT_BRIEFING_DATES: set[str] = set()
 
 MAX_TELEGRAM_SHARE_TEXT_LEN = 1500
+MAX_TELEGRAM_BOT_MESSAGE_LEN = 3900
+FAKE_TELEGRAM_CHAT_IDS = {"-100123456789", "123456789"}
+
+
+def sanitize_telegram_chat_id(raw_chat_id: str | None) -> str:
+    """Очищает идентификатор чата Telegram от пробелов и отбрасывает фейковые значения-заглушки.
+
+    Args:
+        raw_chat_id (str | None): Исходное значение `chat_id` из БД, `.env` или запроса.
+
+    Returns:
+        str: Очищенный идентификатор чата или пустая строка `""`, если передана заглушка `"-100123456789"`.
+    """
+    cleaned = (raw_chat_id or "").strip()
+    if cleaned in FAKE_TELEGRAM_CHAT_IDS:
+        return ""
+    return cleaned
+
+
+def split_telegram_message_chunks(
+    text: str,
+    max_chunk_len: int = MAX_TELEGRAM_BOT_MESSAGE_LEN,
+) -> list[str]:
+    """Разбивает длинный текст сводки по строкам на части `<= 3900` символов для лимита `sendMessage` (4096).
+
+    Args:
+        text (str): Полный текст сводки погоды и маршрута дня.
+        max_chunk_len (int): Максимальная длина одного сообщения (по умолчанию 3900 символов).
+
+    Returns:
+        list[str]: Список текстовых блоков для последовательной отправки через `sendMessage`.
+    """
+    clean_text = (text or "").strip()
+    if not clean_text:
+        return [""]
+    if len(clean_text) <= max_chunk_len:
+        return [clean_text]
+
+    chunks: list[str] = []
+    current_lines: list[str] = []
+    current_len = 0
+
+    for line in clean_text.splitlines():
+        line_len = len(line) + (1 if current_lines else 0)
+        if current_lines and current_len + line_len > max_chunk_len:
+            chunks.append("\n".join(current_lines))
+            current_lines = [line]
+            current_len = len(line)
+        else:
+            current_lines.append(line)
+            current_len += line_len
+
+    if current_lines:
+        chunks.append("\n".join(current_lines))
+    return chunks or [clean_text[:max_chunk_len]]
+
+
+def _build_telegram_error_hint(status_code: int, description: str) -> str:
+    """Формирует понятную подсказку пользователю по коду и описанию ошибки от Telegram Bot API."""
+    low = (description or "").lower()
+    if "chat not found" in low:
+        return (
+            "Подсказка: бот не видит указанный чат. Откройте бота в Telegram, нажмите /start "
+            "(или напишите сообщение в семейную группу с ботом) и нажмите «Определить Chat ID автоматически»."
+        )
+    if status_code == 401 or "unauthorized" in low or "not found" in low:
+        return "Подсказка: проверьте правильность токена бота от @BotFather."
+    if status_code == 403 or "blocked" in low or "kicked" in low:
+        return "Подсказка: бот заблокирован или удален из чата. Разблокируйте бота (/start) или верните его в группу."
+    if "message is too long" in low:
+        return "Подсказка: текст сводки превысил лимит Telegram (4096 символов)."
+    return "Подсказка: проверьте токен бота, Chat ID и отправьте боту любое сообщение в Telegram."
 
 
 def format_temp_signed(temp_c: int) -> str:
@@ -210,12 +282,17 @@ def get_telegram_config_state(db: Session) -> TelegramConfigResponse:
         TelegramConfigResponse: Текущий токен, `chat_id`, время рассылки и флаг `configured`.
     """
     settings = db.query(TripSettings).first()
+    raw_db_chat = (getattr(settings, "telegram_chat_id", "") or "").strip() if settings else ""
+    if settings and raw_db_chat in FAKE_TELEGRAM_CHAT_IDS:
+        settings.telegram_chat_id = ""
+        db.commit()
+
     db_token = (getattr(settings, "telegram_bot_token", "") or "").strip() if settings else ""
-    db_chat_id = (getattr(settings, "telegram_chat_id", "") or "").strip() if settings else ""
+    db_chat_id = sanitize_telegram_chat_id(raw_db_chat)
     db_time = (getattr(settings, "morning_briefing_time", "") or "").strip() if settings else ""
 
     token = db_token or os.getenv("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN).strip()
-    chat_id = db_chat_id or os.getenv("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID).strip()
+    chat_id = db_chat_id or sanitize_telegram_chat_id(os.getenv("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID))
     briefing_time = db_time or os.getenv("MORNING_BRIEFING_TIME", MORNING_BRIEFING_TIME).strip() or "08:00"
 
     return TelegramConfigResponse(
@@ -274,7 +351,7 @@ def save_telegram_config_state(
         TelegramConfigResponse: Сохраненные настройки.
     """
     clean_token = (bot_token or "").strip()
-    clean_chat = (chat_id or "").strip()
+    clean_chat = sanitize_telegram_chat_id(chat_id)
     clean_time = (morning_briefing_time or "08:00").strip() or "08:00"
 
     settings = db.query(TripSettings).first()
@@ -303,11 +380,14 @@ def save_telegram_config_state(
 async def detect_telegram_chat_id(bot_token: str) -> TelegramDetectChatResponse:
     """Автоматически определяет `chat_id` последнего чата/группы через `getUpdates` Telegram Bot API.
 
+    Перед запросом `getUpdates` вызывает `deleteWebhook`, чтобы гарантировать работу long-polling
+    и получение последних сообщений от бота.
+
     Args:
         bot_token (str): Токен Telegram-бота от `@BotFather`.
 
     Returns:
-        TelegramDetectChatResponse: Найденный `chat_id`, название чата и статус.
+        TelegramDetectChatResponse: Найденный `chat_id`, человекопонятное название чата и статус.
     """
     clean_token = (bot_token or "").strip()
     if not clean_token:
@@ -316,10 +396,28 @@ async def detect_telegram_chat_id(bot_token: str) -> TelegramDetectChatResponse:
             detail="Введите токен бота от @BotFather",
         )
 
-    url = f"https://api.telegram.org/bot{clean_token}/getUpdates"
+    delete_webhook_url = f"https://api.telegram.org/bot{clean_token}/deleteWebhook"
+    updates_url = f"https://api.telegram.org/bot{clean_token}/getUpdates"
     try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await client.get(url)
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            try:
+                await client.get(delete_webhook_url)
+            except Exception:
+                pass
+            resp = await client.get(updates_url)
+            if getattr(resp, "status_code", 200) >= 400:
+                err_desc = ""
+                try:
+                    err_json = resp.json()
+                    if isinstance(err_json, dict):
+                        err_desc = str(err_json.get("description") or "")
+                except Exception:
+                    pass
+                reason = err_desc or f"HTTP {resp.status_code}"
+                return TelegramDetectChatResponse(
+                    ok=False,
+                    detail=f"Ошибка Telegram API ({reason}). {_build_telegram_error_hint(resp.status_code, reason)}",
+                )
             resp.raise_for_status()
             payload = resp.json()
     except Exception as exc:
@@ -333,38 +431,42 @@ async def detect_telegram_chat_id(bot_token: str) -> TelegramDetectChatResponse:
         return TelegramDetectChatResponse(
             ok=False,
             detail=(
-                "Сообщений пока не найдено. Напишите любое сообщение боту или добавьте его "
-                "в семейную группу и отправьте в группу сообщение, затем нажмите кнопку снова."
+                "Бот еще не видит сообщений. Откройте вашего бота в Telegram, нажмите /start "
+                "(или напишите любое сообщение в семейную группу с ботом) и нажмите кнопку еще раз!"
             ),
         )
 
     for upd in reversed(updates):
         if not isinstance(upd, dict):
             continue
-        for key in ("message", "my_chat_member", "channel_post", "edited_message"):
+        for key in ("message", "edited_message", "my_chat_member", "channel_post", "chat_member"):
             obj = upd.get(key)
             if isinstance(obj, dict) and isinstance(obj.get("chat"), dict):
                 chat = obj["chat"]
                 cid = chat.get("id")
-                if cid is not None:
+                clean_cid = sanitize_telegram_chat_id(str(cid) if cid is not None else "")
+                if clean_cid:
                     title = (
                         chat.get("title")
-                        or chat.get("username")
                         or " ".join(
                             filter(None, [chat.get("first_name"), chat.get("last_name")])
                         )
+                        or chat.get("username")
                         or "Личный чат"
                     )
                     return TelegramDetectChatResponse(
                         ok=True,
-                        chat_id=str(cid),
+                        chat_id=clean_cid,
                         chat_title=str(title),
-                        detail=f"Найден чат «{title}» (ID: {cid})",
+                        detail=f"Найден чат: «{title}» (ID: {clean_cid})",
                     )
 
     return TelegramDetectChatResponse(
         ok=False,
-        detail="Не удалось извлечь Chat ID из обновлений бота. Отправьте боту новое сообщение.",
+        detail=(
+            "Бот еще не видит сообщений. Откройте вашего бота в Telegram, нажмите /start "
+            "(или напишите любое сообщение в семейную группу с ботом) и нажмите кнопку еще раз!"
+        ),
     )
 
 
@@ -377,6 +479,11 @@ async def dispatch_morning_briefing_notifications(
 ) -> SendBriefingResponse:
     """Отправляет сводку погоды и маршрута в Telegram Bot API и/или WhatsApp Webhook.
 
+    Если `bot_token` задан, а `chat_id` пуст (или содержал старую заглушку), автоматически
+    вызывает `detect_telegram_chat_id` через `getUpdates` и сохраняет найденный чат.
+    Длинные сводки (`> 3900` символов) автоматически разбиваются по строкам, чтобы не нарушать
+    лимит `sendMessage` (4096 символов).
+
     Args:
         db (Session): Сессия базы данных поездки.
         trip_slug (str): Идентификатор поездки.
@@ -385,35 +492,98 @@ async def dispatch_morning_briefing_notifications(
         date_mode (str): Режим даты (`'trip_date'` или `'today'`).
 
     Returns:
-        SendBriefingResponse: Статус отправки и готовые ссылки для мессенджеров.
+        SendBriefingResponse: Честный статус отправки, `chat_id`, `chat_title` и детализация ошибок.
     """
     briefing = await build_morning_briefing(
         db=db, day_number=day_number, start_time=start_time, date_mode=date_mode
     )
     tg_cfg = get_telegram_config_state(db)
     tg_token = tg_cfg.bot_token
-    tg_chat_id = tg_cfg.chat_id
+    tg_chat_id = sanitize_telegram_chat_id(tg_cfg.chat_id)
+    tg_chat_title = ""
     wa_webhook = os.getenv("WHATSAPP_WEBHOOK_URL", WHATSAPP_WEBHOOK_URL).strip()
 
     telegram_sent = False
     whatsapp_sent = False
     details: list[str] = []
 
+    if tg_token and not tg_chat_id:
+        detected = await detect_telegram_chat_id(tg_token)
+        if detected.ok and detected.chat_id:
+            tg_chat_id = detected.chat_id
+            tg_chat_title = detected.chat_title
+            save_telegram_config_state(
+                db=db,
+                bot_token=tg_token,
+                chat_id=tg_chat_id,
+                morning_briefing_time=tg_cfg.morning_briefing_time,
+            )
+        else:
+            details.append(detected.detail)
+
     if tg_token and tg_chat_id:
         tg_api_url = f"https://api.telegram.org/bot{tg_token}/sendMessage"
+        chunks = split_telegram_message_chunks(briefing.share_text, MAX_TELEGRAM_BOT_MESSAGE_LEN)
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                resp = await client.post(
-                    tg_api_url,
-                    json={"chat_id": tg_chat_id, "text": briefing.share_text},
-                )
-                resp.raise_for_status()
-                telegram_sent = True
-                details.append(f"Отправлено в Telegram-чат ({tg_chat_id}) через бота")
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                all_sent = True
+                for chunk in chunks:
+                    resp = await client.post(
+                        tg_api_url,
+                        json={"chat_id": tg_chat_id, "text": chunk},
+                    )
+                    if getattr(resp, "status_code", 200) >= 400:
+                        err_desc = ""
+                        try:
+                            err_json = resp.json()
+                            if isinstance(err_json, dict):
+                                err_desc = str(err_json.get("description") or "")
+                        except Exception:
+                            pass
+                        reason = err_desc or f"HTTP {resp.status_code}"
+                        hint = _build_telegram_error_hint(resp.status_code, reason)
+                        details.append(f"Ошибка Telegram API ({reason}). {hint}")
+                        all_sent = False
+                        break
+                    resp.raise_for_status()
+                    try:
+                        body_json = resp.json()
+                        if isinstance(body_json, dict) and isinstance(body_json.get("result"), dict):
+                            chat_obj = body_json["result"].get("chat")
+                            if isinstance(chat_obj, dict) and not tg_chat_title:
+                                tg_chat_title = str(
+                                    chat_obj.get("title")
+                                    or " ".join(
+                                        filter(
+                                            None,
+                                            [chat_obj.get("first_name"), chat_obj.get("last_name")],
+                                        )
+                                    )
+                                    or chat_obj.get("username")
+                                    or ""
+                                )
+                    except Exception:
+                        pass
+
+                if all_sent:
+                    telegram_sent = True
+                    chat_display = (
+                        f"«{tg_chat_title}», ID: {tg_chat_id}"
+                        if tg_chat_title
+                        else f"ID: {tg_chat_id}"
+                    )
+                    details.append(
+                        f"Настройки сохранены, тестовая сводка успешно отправлена в Telegram (чат: {chat_display})"
+                    )
         except Exception as exc:
-            details.append(f"Ошибка Telegram Bot API: {exc}")
-    else:
-        details.append("Сформирована компактная ссылка для отправки в Telegram")
+            details.append(
+                f"Ошибка подключения к Telegram Bot API: {exc}. "
+                "Подсказка: проверьте интернет-соединение и правильность токена бота."
+            )
+    elif not tg_token:
+        details.append(
+            "Токен Telegram-бота не задан. Вставьте токен от @BotFather в настройках рассылки."
+        )
 
     if wa_webhook:
         try:
@@ -433,9 +603,11 @@ async def dispatch_morning_briefing_notifications(
             details.append(f"Ошибка WhatsApp Webhook: {exc}")
 
     return SendBriefingResponse(
-        status="ok",
+        status="ok" if telegram_sent or not tg_token else "error",
         telegram_sent=telegram_sent,
         whatsapp_webhook_sent=whatsapp_sent,
+        chat_id=tg_chat_id,
+        chat_title=tg_chat_title,
         share_text=briefing.share_text,
         whatsapp_url=briefing.whatsapp_url,
         telegram_url=briefing.telegram_url,

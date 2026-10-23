@@ -33,6 +33,7 @@ from app.services.notifications import (
     detect_telegram_chat_id,
     dispatch_morning_briefing_notifications,
     get_telegram_config_state,
+    sanitize_telegram_chat_id,
     save_telegram_config_state,
 )
 from app.services.place_metadata import infer_wc_and_coffee
@@ -178,18 +179,34 @@ async def save_telegram_config_endpoint(
 ) -> SendBriefingResponse:
     """Сохраняет настройки Telegram-бота в `TripSettings` / `.env` и при `send_test=True` отправляет сводку.
 
+    Если `chat_id` не передан (или содержал старую заглушку `-100123456789`), сначала автоматически
+    вызывает `detect_telegram_chat_id` через `getUpdates` и сохраняет найденный чат.
+
     Args:
         trip_slug (str): Идентификатор поездки.
         payload (TelegramConfigUpdateRequest): Параметры бота, `chat_id`, времени рассылки и флаг теста.
         db (Session): Сессия базы данных поездки.
 
     Returns:
-        SendBriefingResponse: Статус сохранения и отправки тестовой сводки в Telegram.
+        SendBriefingResponse: Честный статус сохранения и отправки тестовой сводки в Telegram.
     """
+    clean_token = (payload.bot_token or "").strip()
+    clean_chat = sanitize_telegram_chat_id(payload.chat_id)
+    detected_title = ""
+    detect_error_detail = ""
+
+    if clean_token and not clean_chat:
+        detected = await detect_telegram_chat_id(clean_token)
+        if detected.ok and detected.chat_id:
+            clean_chat = detected.chat_id
+            detected_title = detected.chat_title
+        else:
+            detect_error_detail = detected.detail
+
     cfg = save_telegram_config_state(
         db=db,
-        bot_token=payload.bot_token,
-        chat_id=payload.chat_id,
+        bot_token=clean_token,
+        chat_id=clean_chat,
         morning_briefing_time=payload.morning_briefing_time,
     )
     log_audit(
@@ -198,12 +215,39 @@ async def save_telegram_config_endpoint(
         "configure_telegram",
         f"Обновлены настройки Telegram-рассылки (chat_id={cfg.chat_id}, время={cfg.morning_briefing_time})",
     )
-    if payload.send_test and cfg.configured:
-        return await dispatch_morning_briefing_notifications(
-            db=db,
-            trip_slug=trip_slug,
-            day_number=payload.day_number,
-            date_mode=payload.date_mode,
+    if payload.send_test:
+        if cfg.configured:
+            res = await dispatch_morning_briefing_notifications(
+                db=db,
+                trip_slug=trip_slug,
+                day_number=payload.day_number,
+                date_mode=payload.date_mode,
+            )
+            if detected_title and not res.chat_title:
+                res.chat_title = detected_title
+            return res
+
+        briefing = await build_morning_briefing(
+            db=db, day_number=payload.day_number, date_mode=payload.date_mode
+        )
+        error_msg = (
+            detect_error_detail
+            or (
+                "Укажите токен бота от @BotFather для отправки тестовой сводки в Telegram."
+                if not clean_token
+                else "Бот еще не видит сообщений. Откройте вашего бота в Telegram, нажмите /start (или напишите любое сообщение в семейную группу с ботом) и нажмите кнопку еще раз!"
+            )
+        )
+        return SendBriefingResponse(
+            status="error",
+            telegram_sent=False,
+            whatsapp_webhook_sent=False,
+            chat_id=cfg.chat_id,
+            chat_title=detected_title,
+            share_text=briefing.share_text,
+            whatsapp_url=briefing.whatsapp_url,
+            telegram_url=briefing.telegram_url,
+            detail=error_msg,
         )
 
     briefing = await build_morning_briefing(
@@ -213,6 +257,8 @@ async def save_telegram_config_endpoint(
         status="ok",
         telegram_sent=False,
         whatsapp_webhook_sent=False,
+        chat_id=cfg.chat_id,
+        chat_title=detected_title,
         share_text=briefing.share_text,
         whatsapp_url=briefing.whatsapp_url,
         telegram_url=briefing.telegram_url,

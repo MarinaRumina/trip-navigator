@@ -72,6 +72,8 @@ class SendBriefingResponse(BaseModel):
     status: str = "ok"
     telegram_sent: bool = False
     whatsapp_webhook_sent: bool = False
+    chat_id: str = ""
+    chat_title: str = ""
     share_text: str
     whatsapp_url: str
     telegram_url: str

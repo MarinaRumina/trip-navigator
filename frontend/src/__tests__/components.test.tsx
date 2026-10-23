@@ -17,6 +17,7 @@ import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import {
   MorningBriefingModal,
   compactTextForTelegramShare,
+  sanitizeChatIdInput,
 } from "../components/MorningBriefingModal";
 import { ParkingModal } from "../components/ParkingModal";
 import { PlaceCardModal } from "../components/PlaceCardModal";
@@ -1079,8 +1080,18 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     ).toBeInTheDocument();
   });
 
-  // Открываем панель настройки Telegram-рассылки, определяем Chat ID автоматически и сохраняем
+  // Открываем панель настройки Telegram-рассылки, проверяем пустое поле Chat ID и авто-определение
+  expect(sanitizeChatIdInput("-100123456789")).toBe("");
+  expect(sanitizeChatIdInput("-5561332063")).toBe("-5561332063");
+
   fireEvent.click(screen.getByTestId("briefing-telegram-settings-btn"));
+  const initialChatIdInput = screen.getByTestId(
+    "telegram-chat-id-input"
+  ) as HTMLInputElement;
+  expect(initialChatIdInput.value).toBe("");
+  expect(initialChatIdInput.placeholder).toBe("Определится автоматически");
+  expect(initialChatIdInput.className).toContain("min-w-[160px]");
+
   const tokenInput = screen.getByTestId(
     "telegram-bot-token-input"
   ) as HTMLInputElement;
@@ -1091,11 +1102,16 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
       "telegram-chat-id-input"
     ) as HTMLInputElement;
     expect(chatIdInput.value).toBe("-100777888999");
+    expect(
+      screen.getByText(/Найден чат: «Семья • Словакия 2026» \(ID: -100777888999\)/)
+    ).toBeInTheDocument();
   });
   fireEvent.click(screen.getByTestId("telegram-save-test-btn"));
   await waitFor(() => {
     expect(
-      screen.getByText(/Настройки сохранены! Тестовая сводка отправлена/)
+      screen.getByText(
+        /Настройки сохранены, тестовая сводка успешно отправлена в Telegram/
+      )
     ).toBeInTheDocument();
   });
 
