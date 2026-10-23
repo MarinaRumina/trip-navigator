@@ -26,6 +26,7 @@ class StopWeatherSchema(BaseModel):
     condition: str
     condition_label: str
     is_outdoor: bool = True
+    is_visited: bool = False
     rain_warning: Optional[str] = None
 
 

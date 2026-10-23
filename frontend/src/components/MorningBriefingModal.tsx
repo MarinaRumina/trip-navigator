@@ -1,14 +1,17 @@
 /**
  * Модальное окно «Сводка погоды» (`MorningBriefingModal`).
- * Отображает прогноз погоды на утро/день/вечер (с переключателем «На дату маршрута» / «Погода сегодня»),
- * перепады температур между долинами и горами, время заката, список активных точек маршрута
- * с единой плашкой погоды (`WeatherBadge`), а также отправку и 1-клик настройку Telegram-бота.
+ * Отображает прогноз погоды на утро/день/вечер (с переключателем «На ДД.ММ.ГГГГ» / «Погода сегодня»),
+ * скелетонами-плейсхолдерами (`CLS = 0`), перепадами температур между долинами и горами,
+ * списком предстоящих активных точек маршрута с единой плашкой погоды (`WeatherBadge`),
+ * свернутым по умолчанию аккордеоном «Посещенные места (N)», а также отправкой и 1-клик настройкой Telegram-бота.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   CloudSun,
   Loader2,
@@ -27,7 +30,12 @@ import {
   saveTelegramConfig,
   sendMorningBriefing,
 } from "../api";
-import { DayPlan, MorningBriefingResponse, Place } from "../types";
+import {
+  DayPlan,
+  MorningBriefingResponse,
+  Place,
+  StopWeatherForecast,
+} from "../types";
 import { WeatherBadge, formatSignedTemp } from "./WeatherBadge";
 
 /** Флаг отображения кнопок шаринга в WhatsApp (скрыто по требованию, функции сохранены). */
@@ -64,13 +72,98 @@ export interface MorningBriefingModalProps {
   onSelectPlace?: (place: Place) => void;
 }
 
-/** Форматирует дату `YYYY-MM-DD` в русский формат `ДД.ММ.ГГГГ` (например, `26.10.2026`). */
+/**
+ * Возвращает сегодняшнюю календарную дату в формате `YYYY-MM-DD`.
+ *
+ * @param now Объект `Date` (по умолчанию текущее локальное время).
+ * @returns Строка даты `YYYY-MM-DD`.
+ */
+export function getTodayIso(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Форматирует дату `YYYY-MM-DD` в русский формат `ДД.ММ.ГГГГ` (например, `24.10.2026`). */
 export function formatDateRu(isoDate: string): string {
   const parts = (isoDate || "").trim().split("-");
   if (parts.length === 3) {
     return `${parts[2]}.${parts[1]}.${parts[0]}`;
   }
   return isoDate;
+}
+
+/**
+ * Проверяет, была ли точка маршрута уже посещена группой
+ * (`status === "visited"`, либо есть отметка чек-ина `arrived_at` / `actual_arrival` / `visited_at`).
+ *
+ * @param place Объект точки маршрута (`Place`).
+ * @returns `true`, если точка уже посещена.
+ */
+export function isPlaceVisited(place: Place | undefined | null): boolean {
+  if (!place) return false;
+  const extended = place as Place & {
+    actual_arrival?: string | null;
+    visited_at?: string | null;
+  };
+  return Boolean(
+    place.status === "visited" ||
+      place.arrived_at ||
+      extended.actual_arrival ||
+      extended.visited_at
+  );
+}
+
+/**
+ * Удаляет упоминания уже посещенных точек дня из готового текста сводки `share_text`,
+ * чтобы в Telegram / WhatsApp отправлялся только актуальный оставшийся маршрут.
+ *
+ * @param shareText Исходный текст сводки погоды и маршрута.
+ * @param visitedPlaces Список уже посещенных точек текущего дня.
+ * @returns Очищенный текст сводки без посещенных точек.
+ */
+export function filterVisitedPlacesFromShareText(
+  shareText: string,
+  visitedPlaces: Place[]
+): string {
+  if (!shareText || visitedPlaces.length === 0) {
+    return shareText;
+  }
+  const visitedNames = visitedPlaces
+    .map((p) => (p.name || "").trim())
+    .filter(Boolean);
+  if (visitedNames.length === 0) {
+    return shareText;
+  }
+
+  const rawLines = shareText.split("\n");
+  const filtered: string[] = [];
+  let skipNextNavLine = false;
+
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (skipNextNavLine && trimmed.startsWith("Навигация: http")) {
+      skipNextNavLine = false;
+      continue;
+    }
+    skipNextNavLine = false;
+
+    const isStopLine = /^\d+\.\s+/.test(trimmed);
+    const isWarnLine = trimmed.startsWith("! ");
+    if (
+      (isStopLine || isWarnLine) &&
+      visitedNames.some((vName) => trimmed.includes(vName))
+    ) {
+      if (isStopLine) {
+        skipNextNavLine = true;
+      }
+      continue;
+    }
+    filtered.push(line);
+  }
+
+  return filtered.join("\n");
 }
 
 /**
@@ -97,18 +190,24 @@ export function compactTextForTelegramShare(
 
 /**
  * Формирует резервный текст сводки погоды и маршрута на клиенте (без единого эмодзи),
- * если ответ от сервера еще загружается или недоступен офлайн.
+ * исключая уже посещенные точки дня (`status === "visited"` или с чек-ином).
  *
  * @param dayPlan План текущего дня.
  * @param places Список точек дня.
- * @returns Чистый текст сводки для отправки в мессенджеры.
+ * @returns Чистый текст сводки по предстоящим точкам для отправки в мессенджеры.
  */
 export function buildClientFallbackBriefingText(
   dayPlan: DayPlan,
   places: Place[]
 ): string {
-  const active = places
-    .filter((p) => p.day_number === dayPlan.day_number && p.status !== "skipped")
+  const upcoming = places
+    .filter(
+      (p) =>
+        p.day_number === dayPlan.day_number &&
+        p.status !== "skipped" &&
+        p.is_active_in_route !== false &&
+        !isPlaceVisited(p)
+    )
     .sort((a, b) => a.sort_order - b.sort_order);
 
   const lines: string[] = [
@@ -119,7 +218,7 @@ export function buildClientFallbackBriefingText(
     "Маршрут дня:",
   ];
 
-  active.forEach((p, idx) => {
+  upcoming.forEach((p, idx) => {
     lines.push(
       `${idx + 1}. ${dayPlan.start_time || "09:00"} — ${p.name} (${p.planned_duration_min || 60} мин)`
     );
@@ -158,8 +257,9 @@ export function openTelegramBriefingShare(shareText: string): void {
 }
 
 /**
- * Компонент модального окна «Сводка погоды» с переключателем даты (`trip_date` | `today`),
- * настройкой Telegram-бота в 1 клик и поддержкой light-dismiss.
+ * Компонент модального окна «Сводка погоды» с неподвижным каркасом (`CLS = 0`),
+ * скелетонами-плейсхолдерами при загрузке и переключении даты, разделением точек
+ * на предстоящие и посещенные (в свернутом аккордеоне) и 1-клик настройкой Telegram-бота.
  *
  * @param props Свойства `MorningBriefingModalProps`.
  * @returns JSX-элемент модального окна или `null`, если окно закрыто.
@@ -175,6 +275,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
   const [dateMode, setDateMode] = useState<"trip_date" | "today">("trip_date");
   const [briefing, setBriefing] = useState<MorningBriefingResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showVisitedPlaces, setShowVisitedPlaces] = useState(false);
   const [sendingChannel, setSendingChannel] = useState<
     "whatsapp" | "telegram" | null
   >(null);
@@ -195,6 +296,11 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
 
   const dialogCardRef = useRef<HTMLDivElement | null>(null);
 
+  const todayIso = getTodayIso();
+  const routeDateIso = dayPlan.date || briefing?.trip_date_str || todayIso;
+  const isSameAsToday = routeDateIso === todayIso;
+  const effectiveDateMode = isSameAsToday ? "trip_date" : dateMode;
+
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
@@ -203,7 +309,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
       tripSlug,
       dayPlan.day_number,
       dayPlan.start_time || "09:00",
-      dateMode
+      effectiveDateMode
     )
       .then((res) => {
         if (!cancelled) setBriefing(res);
@@ -218,7 +324,13 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, tripSlug, dayPlan.day_number, dayPlan.start_time, dateMode]);
+  }, [
+    isOpen,
+    tripSlug,
+    dayPlan.day_number,
+    dayPlan.start_time,
+    effectiveDateMode,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -239,18 +351,92 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     };
   }, [isOpen, tripSlug]);
 
+  const dayActivePlaces = useMemo(
+    () =>
+      places
+        .filter(
+          (p) =>
+            p.day_number === dayPlan.day_number &&
+            p.status !== "skipped" &&
+            p.is_active_in_route !== false
+        )
+        .sort((a, b) => a.sort_order - b.sort_order),
+    [places, dayPlan.day_number]
+  );
+
+  const visitedPlacesForDay = useMemo(
+    () => dayActivePlaces.filter((p) => isPlaceVisited(p)),
+    [dayActivePlaces]
+  );
+
+  const upcomingPlacesForDay = useMemo(
+    () => dayActivePlaces.filter((p) => !isPlaceVisited(p)),
+    [dayActivePlaces]
+  );
+
+  const { upcomingStops, visitedStops } = useMemo(() => {
+    const rawStops = briefing?.weather?.stops || [];
+    const upcoming: StopWeatherForecast[] = [];
+    const visited: StopWeatherForecast[] = [];
+    const seenVisitedIds = new Set<number>();
+
+    for (const stop of rawStops) {
+      const matched = places.find((p) => p.id === stop.place_id);
+      if (isPlaceVisited(matched) || stop.is_visited) {
+        visited.push(stop);
+        seenVisitedIds.add(stop.place_id);
+      } else {
+        upcoming.push(stop);
+      }
+    }
+
+    for (const vp of visitedPlacesForDay) {
+      if (!seenVisitedIds.has(vp.id)) {
+        visited.push({
+          place_id: vp.id,
+          name: vp.name,
+          lat: vp.lat,
+          lng: vp.lng,
+          eta: vp.open_time || dayPlan.start_time || "09:00",
+          etd: vp.close_time || "10:00",
+          hour: 9,
+          temp_c: briefing?.weather?.morning_temp_c ?? 12,
+          precip_prob_pct: 0,
+          wind_speed_kmh: 10,
+          condition: "cloudy",
+          condition_label: "Облачно",
+          is_outdoor: true,
+          is_visited: true,
+        });
+      }
+    }
+
+    return { upcomingStops: upcoming, visitedStops: visited };
+  }, [
+    briefing?.weather?.stops,
+    briefing?.weather?.morning_temp_c,
+    places,
+    visitedPlacesForDay,
+    dayPlan.start_time,
+  ]);
+
   if (!isOpen) return null;
 
-  const effectiveShareText =
+  const rawShareText =
     briefing?.share_text || buildClientFallbackBriefingText(dayPlan, places);
+  const effectiveShareText = filterVisitedPlacesFromShareText(
+    rawShareText,
+    visitedPlacesForDay
+  );
   const weather = briefing?.weather;
-  const routeDateIso = briefing?.trip_date_str || dayPlan.date;
   const routeDateFormatted = formatDateRu(routeDateIso);
   const activeForecastDateFormatted = formatDateRu(
     briefing?.date_str ||
-      (dateMode === "today"
-        ? new Date().toISOString().slice(0, 10)
-        : routeDateIso)
+      (effectiveDateMode === "today" ? todayIso : routeDateIso)
+  );
+  const skeletonStopRowsCount = Math.max(
+    1,
+    upcomingPlacesForDay.length || upcomingStops.length || 3
   );
 
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -280,7 +466,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
         dayPlan.day_number,
         "Марина",
         dayPlan.start_time || "09:00",
-        dateMode
+        effectiveDateMode
       );
       if (res.whatsapp_webhook_sent) {
         setSendStatusMessage(
@@ -305,7 +491,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
         dayPlan.day_number,
         "Марина",
         dayPlan.start_time || "09:00",
-        dateMode
+        effectiveDateMode
       );
       if (res.telegram_sent) {
         if (res.chat_id) {
@@ -319,7 +505,11 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
           "Сводка погоды и маршрута напрямую отправлена ботом в семейный чат Telegram!"
         );
       } else {
-        openTelegramBriefingShare(res.share_text || effectiveShareText);
+        const cleanFallbackText = filterVisitedPlacesFromShareText(
+          res.share_text || effectiveShareText,
+          visitedPlacesForDay
+        );
+        openTelegramBriefingShare(cleanFallbackText);
         setSendStatusTone("info");
         setSendStatusMessage(
           res.detail && res.detail.includes("Ошибка")
@@ -387,7 +577,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
       let resolvedChatId = sanitizeChatIdInput(chatIdDraft);
       let resolvedTitle = chatTitleDraft;
 
-      // 1. Если поле Chat ID пустое (или содержало заглушку -100123456789) — сначала определяем через getUpdates
       if (!resolvedChatId) {
         setChatIdDraft("");
         const detRes = await detectTelegramChat(tripSlug, cleanToken);
@@ -399,13 +588,12 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
         }
       }
 
-      // 2. Сохраняем настройки и выполняем реальную отправку тестовой сводки через sendMessage
       const res = await saveTelegramConfig(tripSlug, {
         bot_token: cleanToken,
         chat_id: resolvedChatId,
         morning_briefing_time: morningTimeDraft.trim() || "08:00",
         day_number: dayPlan.day_number,
-        date_mode: dateMode,
+        date_mode: effectiveDateMode,
         send_test: true,
       });
 
@@ -418,7 +606,6 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
         setChatTitleDraft(finalTitle);
       }
 
-      // 3. Показываем честный статус отправки в Telegram
       if (res.telegram_sent) {
         const chatLabel = finalTitle
           ? `«${finalTitle}», ID: ${finalChatId}`
@@ -455,14 +642,15 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     >
       <div
         ref={dialogCardRef}
-        className="w-full max-w-2xl bg-card text-foreground border border-border rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
+        className="w-full max-w-2xl bg-card text-foreground border border-border rounded-2xl shadow-2xl flex flex-col h-[560px] max-h-[90vh] overflow-hidden"
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface">
-          <div className="flex items-center gap-2.5">
+        {/* Неподвижная шапка модального окна */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/40 flex items-center justify-center text-primary shrink-0">
               <CloudSun className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-bold text-base text-foreground">
                   Сводка погоды
@@ -471,7 +659,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                   День {dayPlan.day_number} • {routeDateIso}
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground truncate">
                 {dayPlan.title} ({dayPlan.region})
               </p>
             </div>
@@ -481,159 +669,271 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть сводку погоды"
-            className="p-1.5 rounded-lg bg-card hover:bg-muted border border-border"
+            className="p-1.5 rounded-lg bg-card hover:bg-muted border border-border shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Переключатель даты прогноза: На дату маршрута vs Погода сегодня */}
-        <div className="px-4 py-2 bg-surface/60 border-b border-border flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 text-muted-foreground">
-            <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span>
-              Показан прогноз на:{" "}
-              <strong className="text-foreground">
-                {dateMode === "today"
-                  ? `сегодня (${activeForecastDateFormatted})`
-                  : `дату маршрута (${routeDateFormatted})`}
-              </strong>
-            </span>
-          </div>
-
+        {/* Стабильный переключатель даты прогноза (скрывается, если routeDateIso === todayIso) */}
+        {!isSameAsToday && (
           <div
-            role="group"
-            aria-label="Режим даты прогноза погоды"
-            className="inline-flex items-center rounded-xl bg-card border border-border p-0.5 gap-0.5"
+            data-testid="weather-date-switcher-bar"
+            className="px-4 h-11 min-h-[44px] bg-surface/60 border-b border-border flex items-center justify-between gap-2 text-xs shrink-0"
           >
-            <button
-              type="button"
-              data-testid="weather-mode-trip-date-btn"
-              onClick={() => setDateMode("trip_date")}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                dateMode === "trip_date"
-                  ? "bg-accent text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
+            <div className="flex items-center gap-1.5 text-muted-foreground min-w-0 truncate">
+              <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span className="truncate">
+                Показан прогноз на:{" "}
+                <strong className="text-foreground">
+                  {effectiveDateMode === "today"
+                    ? `сегодня (${activeForecastDateFormatted})`
+                    : `${routeDateFormatted}`}
+                </strong>
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Режим даты прогноза погоды"
+              className="inline-flex items-center rounded-xl bg-card border border-border p-0.5 gap-0.5 shrink-0"
             >
-              На дату маршрута ({routeDateFormatted})
-            </button>
-            <button
-              type="button"
-              data-testid="weather-mode-today-btn"
-              onClick={() => setDateMode("today")}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                dateMode === "today"
-                  ? "bg-accent text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Погода сегодня
-            </button>
+              <button
+                type="button"
+                data-testid="weather-mode-trip-date-btn"
+                onClick={() => setDateMode("trip_date")}
+                className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  effectiveDateMode === "trip_date"
+                    ? "bg-accent text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                На {routeDateFormatted}
+              </button>
+              <button
+                type="button"
+                data-testid="weather-mode-today-btn"
+                onClick={() => setDateMode("today")}
+                className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  effectiveDateMode === "today"
+                    ? "bg-accent text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Погода сегодня
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="p-4 overflow-y-auto flex-1 space-y-3 text-sm">
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
-              <Loader2 className="w-4 h-4 animate-spin text-primary" />
-              <span>Загружаем живой почасовой радар погоды Open-Meteo...</span>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="bg-surface border border-border rounded-xl p-2.5">
+          {/* Карточки сводки погоды: скелетоны точно такой же высоты h-[62px] при загрузке */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {loading ? (
+              <>
+                {[0, 1, 2, 3].map((idx) => (
+                  <div
+                    key={idx}
+                    data-testid="weather-card-skeleton"
+                    className="h-[62px] animate-pulse bg-surface-muted rounded-lg border border-border p-2.5"
+                  />
+                ))}
+              </>
+            ) : (
+              <>
+                <div className="h-[62px] bg-surface border border-border rounded-xl p-2.5 flex flex-col justify-between">
                   <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <Sun className="w-3.5 h-3.5 text-primary" />
-                    <span>Утро (старт)</span>
+                    <Sun className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="truncate">Утро (старт)</span>
                   </div>
-                  <div className="font-bold text-sm text-foreground mt-0.5">
+                  <div className="font-bold text-sm text-foreground">
                     {weather
                       ? formatSignedTemp(weather.morning_temp_c)
                       : "+12°C"}
                   </div>
                 </div>
 
-                <div className="bg-surface border border-border rounded-xl p-2.5">
+                <div className="h-[62px] bg-surface border border-border rounded-xl p-2.5 flex flex-col justify-between">
                   <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <CloudSun className="w-3.5 h-3.5 text-primary" />
-                    <span>День (пик)</span>
+                    <CloudSun className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="truncate">День (пик)</span>
                   </div>
-                  <div className="font-bold text-sm text-foreground mt-0.5">
+                  <div className="font-bold text-sm text-foreground">
                     {weather
                       ? formatSignedTemp(weather.afternoon_temp_c)
                       : "+16°C"}
                   </div>
                 </div>
 
-                <div className="bg-surface border border-border rounded-xl p-2.5">
+                <div className="h-[62px] bg-surface border border-border rounded-xl p-2.5 flex flex-col justify-between">
                   <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-primary" />
-                    <span>Вечер</span>
+                    <Clock className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="truncate">Вечер</span>
                   </div>
-                  <div className="font-bold text-sm text-foreground mt-0.5">
+                  <div className="font-bold text-sm text-foreground">
                     {weather
                       ? formatSignedTemp(weather.evening_temp_c)
                       : "+10°C"}
                   </div>
                 </div>
 
-                <div className="bg-surface border border-border rounded-xl p-2.5">
+                <div className="h-[62px] bg-surface border border-border rounded-xl p-2.5 flex flex-col justify-between">
                   <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <Sunset className="w-3.5 h-3.5 text-primary" />
-                    <span>Закат и пробег</span>
+                    <Sunset className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="truncate">Закат и пробег</span>
                   </div>
-                  <div className="font-bold text-xs text-foreground mt-0.5">
+                  <div className="font-bold text-xs text-foreground truncate">
                     {briefing?.sunset_time || "16:45"} •{" "}
                     {briefing?.total_distance_km ?? 0} км
                   </div>
                 </div>
+              </>
+            )}
+          </div>
+
+          {/* Плашка перепада высот / дневной амплитуды температур со скелетоном фиксированной высоты */}
+          {loading ? (
+            <div
+              data-testid="weather-elevation-skeleton"
+              className="h-[38px] animate-pulse bg-surface-muted rounded-lg border border-border px-3 py-2"
+            />
+          ) : (
+            weather?.elevation_delta_note && (
+              <div className="min-h-[38px] bg-surface border border-border rounded-xl px-3 py-2 text-xs text-foreground flex items-center gap-2">
+                <CloudSun className="w-4 h-4 text-primary shrink-0" />
+                <span>{weather.elevation_delta_note}</span>
               </div>
+            )
+          )}
 
-              {weather?.elevation_delta_note && (
-                <div className="bg-surface border border-border rounded-xl px-3 py-2 text-xs text-foreground flex items-start gap-2">
-                  <CloudSun className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                  <span>{weather.elevation_delta_note}</span>
+          {!loading && briefing?.warnings && briefing.warnings.length > 0 && (
+            <div className="bg-surface border border-red-500/40 rounded-xl p-3 space-y-1.5">
+              <div className="text-xs font-bold text-red-500 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Обратите внимание (осадки и тайминг)</span>
+              </div>
+              <ul className="space-y-1 text-xs text-foreground">
+                {briefing.warnings.map((w, idx) => (
+                  <li key={idx} className="leading-snug">
+                    • {w}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Основной список: только предстоящие (еще не посещенные) точки дня */}
+          <div className="space-y-2">
+            <div className="min-h-[20px] flex items-center justify-between text-xs font-bold text-foreground">
+              <span>Активные точки дня по часам прибытия (ETA)</span>
+              <span className="text-muted-foreground font-normal">
+                Старт в {dayPlan.start_time || "09:00"} • В пути{" "}
+                {briefing?.total_drive_min ?? 0} мин
+              </span>
+            </div>
+
+            <div className="space-y-1.5" data-testid="upcoming-stops-list">
+              {loading ? (
+                Array.from({ length: skeletonStopRowsCount }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    data-testid="weather-stop-skeleton"
+                    className="h-[52px] animate-pulse bg-surface-muted rounded-lg border border-border px-3 py-2"
+                  />
+                ))
+              ) : upcomingStops.length === 0 ? (
+                <div className="min-h-[52px] flex items-center justify-center bg-surface border border-border rounded-xl px-3 py-2 text-xs text-muted-foreground">
+                  Все активные точки этого дня уже посещены.
                 </div>
+              ) : (
+                upcomingStops.map((stop, idx) => {
+                  const matchedPlace = places.find(
+                    (p) => p.id === stop.place_id
+                  );
+                  return (
+                    <div
+                      key={stop.place_id}
+                      data-testid={`upcoming-stop-row-${stop.place_id}`}
+                      className="min-h-[52px] flex flex-wrap items-center justify-between gap-2 bg-surface border border-border rounded-xl px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="w-5 h-5 rounded-full bg-card border border-border font-bold text-[11px] flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (matchedPlace && onSelectPlace) {
+                                onSelectPlace(matchedPlace);
+                              }
+                            }}
+                            className="font-bold text-foreground hover:text-primary text-start truncate block w-full"
+                          >
+                            {stop.name}
+                          </button>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                            <span>
+                              {stop.eta} — {stop.etd}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center shrink-0">
+                        <WeatherBadge
+                          weather={stop}
+                          showRainAdvisory={false}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
               )}
+            </div>
+          </div>
 
-              {briefing?.warnings && briefing.warnings.length > 0 && (
-                <div className="bg-surface border border-red-500/40 rounded-xl p-3 space-y-1.5">
-                  <div className="text-xs font-bold text-red-500 flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>Обратите внимание (осадки и тайминг)</span>
-                  </div>
-                  <ul className="space-y-1 text-xs text-foreground">
-                    {briefing.warnings.map((w, idx) => (
-                      <li key={idx} className="leading-snug">
-                        • {w}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+          {/* Свернутый по умолчанию аккордеон уже посещенных точек дня */}
+          {visitedStops.length > 0 && (
+            <div
+              data-testid="visited-places-accordion"
+              className="border border-border rounded-xl bg-surface/60 overflow-hidden text-xs"
+            >
+              <button
+                type="button"
+                data-testid="visited-places-accordion-btn"
+                aria-expanded={showVisitedPlaces}
+                onClick={() => setShowVisitedPlaces((prev) => !prev)}
+                className="w-full px-3 py-2 flex items-center justify-between gap-2 font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0" />
+                  <span>Посещенные места ({visitedStops.length})</span>
+                </span>
+                {showVisitedPlaces ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                )}
+              </button>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-foreground">
-                  <span>Активные точки дня по часам прибытия (ETA)</span>
-                  <span className="text-muted-foreground font-normal">
-                    Старт в {dayPlan.start_time || "09:00"} • В пути{" "}
-                    {briefing?.total_drive_min ?? 0} мин
-                  </span>
-                </div>
-
-                <div className="space-y-1.5">
-                  {(weather?.stops || []).map((stop, idx) => {
+              {showVisitedPlaces && (
+                <div
+                  data-testid="visited-places-accordion-list"
+                  className="px-3 pb-2.5 pt-1 space-y-1.5 border-t border-border"
+                >
+                  {visitedStops.map((stop, idx) => {
                     const matchedPlace = places.find(
                       (p) => p.id === stop.place_id
                     );
                     return (
                       <div
                         key={stop.place_id}
-                        className="flex flex-wrap items-center justify-between gap-2 bg-surface border border-border rounded-xl px-3 py-2 text-xs"
+                        data-testid={`visited-stop-row-${stop.place_id}`}
+                        className="min-h-[46px] flex flex-wrap items-center justify-between gap-2 bg-card border border-border rounded-lg px-2.5 py-1.5 text-xs opacity-85"
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <span className="w-5 h-5 rounded-full bg-card border border-border font-bold text-[11px] flex items-center justify-center shrink-0">
+                          <span className="w-5 h-5 rounded-full bg-surface border border-border font-semibold text-[10px] text-muted-foreground flex items-center justify-center shrink-0">
                             {idx + 1}
                           </span>
                           <div className="min-w-0 flex-1">
@@ -644,11 +944,11 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                                   onSelectPlace(matchedPlace);
                                 }
                               }}
-                              className="font-bold text-foreground hover:text-primary text-start truncate block w-full"
+                              className="font-semibold text-foreground hover:text-primary text-start truncate block w-full line-through decoration-muted-foreground/60"
                             >
                               {stop.name}
                             </button>
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                            <div className="text-[11px] text-muted-foreground">
                               <span>
                                 {stop.eta} — {stop.etd}
                               </span>
@@ -666,8 +966,8 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                     );
                   })}
                 </div>
-              </div>
-            </>
+              )}
+            </div>
           )}
 
           {showTelegramConfig && (
@@ -808,7 +1108,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-border bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-border bg-surface shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             {SHOW_WHATSAPP_SHARE && (
               <button

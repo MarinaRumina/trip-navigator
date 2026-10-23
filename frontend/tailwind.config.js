@@ -8,7 +8,10 @@ export default {
         background: "var(--bg-background)",
         foreground: "var(--text-foreground)",
         card: "var(--bg-card)",
-        surface: "var(--bg-surface)",
+        surface: {
+          DEFAULT: "var(--bg-surface)",
+          muted: "var(--bg-muted)",
+        },
         muted: {
           DEFAULT: "var(--bg-muted)",
           foreground: "var(--text-muted)",

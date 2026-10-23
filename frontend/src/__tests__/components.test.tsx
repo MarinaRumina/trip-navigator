@@ -16,7 +16,11 @@ import { MapToolbar } from "../components/MapToolbar";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import {
   MorningBriefingModal,
+  buildClientFallbackBriefingText,
   compactTextForTelegramShare,
+  filterVisitedPlacesFromShareText,
+  getTodayIso,
+  isPlaceVisited,
   sanitizeChatIdInput,
 } from "../components/MorningBriefingModal";
 import { ParkingModal } from "../components/ParkingModal";
@@ -965,7 +969,18 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
           region: "Тренчинский край",
           start_time: "09:00",
         }}
-        places={[MOCK_PLACE]}
+        places={[
+          MOCK_PLACE,
+          {
+            ...MOCK_PLACE,
+            id: 77,
+            slug: "trencin-visited",
+            name: "Тренчинский замок",
+            sort_order: 0,
+            status: "visited",
+            arrived_at: "2026-10-24T09:15:00Z",
+          },
+        ]}
         isOpen={true}
         onClose={vi.fn()}
       />
@@ -1054,22 +1069,83 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     expect(onSaveParkingWithTimer).toHaveBeenCalledWith("Парковка группы", 60);
   });
 
-  // 2. Модалка «Сводка погоды» (MorningBriefingModal), переключатель даты, скрытый WhatsApp и 1-клик настройка Telegram-бота
+  // 2. Модалка «Сводка погоды» (MorningBriefingModal), переключатель даты, скелетоны, посещенные точки и 1-клик настройка Telegram-бота
   expect(screen.getByText("Сводка погоды")).toBeInTheDocument();
   expect(screen.getByTestId("weather-mode-trip-date-btn")).toHaveTextContent(
-    "На дату маршрута (24.10.2026)"
+    "На 24.10.2026"
   );
+  expect(
+    screen.getByTestId("weather-mode-trip-date-btn").textContent
+  ).not.toContain("На дату маршрута");
   expect(screen.getByTestId("weather-mode-today-btn")).toHaveTextContent(
     "Погода сегодня"
   );
   // Кнопка WhatsApp скрыта флагом SHOW_WHATSAPP_SHARE = false
   expect(screen.queryByTestId("briefing-whatsapp-btn")).toBeNull();
 
+  // Пока идет первичная загрузка — отображаются скелетоны фиксированной высоты (animate-pulse bg-surface-muted rounded-lg)
+  const initialCardSkeletons = screen.queryAllByTestId("weather-card-skeleton");
+  if (initialCardSkeletons.length > 0) {
+    expect(initialCardSkeletons[0].className).toContain("animate-pulse");
+    expect(initialCardSkeletons[0].className).toContain("bg-surface-muted");
+    expect(initialCardSkeletons[0].className).toContain("rounded-lg");
+  }
+
   await waitFor(() => {
     expect(
       screen.getByText(/В горах на 5°C прохладнее, чем в долине/)
     ).toBeInTheDocument();
   });
+
+  // Предстоящая точка показана в основном списке, а посещенная скрыта в свернутом по умолчанию аккордеоне «Посещенные места (1)»
+  expect(screen.getByTestId("upcoming-stops-list")).toHaveTextContent(
+    "Бойницкий замок"
+  );
+  expect(screen.getByTestId("upcoming-stops-list")).not.toHaveTextContent(
+    "Тренчинский замок"
+  );
+  const visitedAccordionBtn = screen.getByTestId(
+    "visited-places-accordion-btn"
+  );
+  expect(visitedAccordionBtn).toHaveTextContent("Посещенные места (1)");
+  expect(visitedAccordionBtn).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByTestId("visited-places-accordion-list")).toBeNull();
+
+  // По клику аккордеон разворачивается и показывает посещенную точку
+  fireEvent.click(visitedAccordionBtn);
+  expect(visitedAccordionBtn).toHaveAttribute("aria-expanded", "true");
+  expect(
+    screen.getByTestId("visited-places-accordion-list")
+  ).toHaveTextContent("Тренчинский замок");
+
+  // Проверяем фильтрацию посещенных точек при формировании текста для Telegram
+  const visitedPlaceObj: Place = {
+    ...MOCK_PLACE,
+    id: 77,
+    name: "Тренчинский замок",
+    status: "visited",
+  };
+  expect(isPlaceVisited(visitedPlaceObj)).toBe(true);
+  expect(isPlaceVisited(MOCK_PLACE)).toBe(false);
+  const fallbackBriefingText = buildClientFallbackBriefingText(
+    {
+      day_number: 1,
+      date: "2026-10-24",
+      title: "День 1",
+      region: "Тренчин",
+      start_time: "09:00",
+    },
+    [visitedPlaceObj, MOCK_PLACE]
+  );
+  expect(fallbackBriefingText).toContain("Бойницкий замок");
+  expect(fallbackBriefingText).not.toContain("Тренчинский замок");
+
+  const filteredShare = filterVisitedPlacesFromShareText(
+    "1. 09:00–10:30 Тренчинский замок (Старт)\n   Навигация: https://www.google.com/maps/dir/?api=1&destination=48.8,18.0\n2. 11:00–13:00 Бойницкий замок (+30 мин / 25 км)\n   Навигация: https://www.google.com/maps/dir/?api=1&destination=48.7,18.5",
+    [visitedPlaceObj]
+  );
+  expect(filteredShare).not.toContain("Тренчинский замок");
+  expect(filteredShare).toContain("Бойницкий замок");
 
   fireEvent.click(screen.getByTestId("briefing-telegram-btn"));
   await waitFor(() => {
@@ -1136,10 +1212,11 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     2
   );
 
-  // 4. Кнопка [WC по пути] в MapToolbar и выбор санитарной остановки в радиусе 5 км
-  expect(screen.getByTestId("wc-coffee-filter-btn")).toHaveTextContent(
-    "WC по пути"
-  );
+  // 4. Кнопка [[SVG Кофе] + [SVG М|Ж] по пути] в MapToolbar (без слова WC) и выбор санитарной остановки в радиусе 5 км
+  const wcCoffeeBtn = screen.getByTestId("wc-coffee-filter-btn");
+  expect(wcCoffeeBtn).toHaveTextContent("+");
+  expect(wcCoffeeBtn).toHaveTextContent("по пути");
+  expect(wcCoffeeBtn.textContent).not.toContain("WC");
   expect(screen.getByTestId("wc-coffee-corridor-bar")).toHaveTextContent(
     "Salaš Krajinka"
   );
@@ -1153,6 +1230,26 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
   expect(screen.getByTestId("gastro-cheat-sheet")).toHaveTextContent(
     "Bryndzové halušky so slaninou"
   );
+
+  // 6. Если дата маршрута совпадает с сегодняшней календарной датой (routeDateIso === todayIso), переключатель дат скрыт
+  const todayIso = getTodayIso();
+  const { unmount: unmountSameDay } = render(
+    <MorningBriefingModal
+      tripSlug="slovakia-2026"
+      dayPlan={{
+        day_number: 2,
+        date: todayIso,
+        title: "Сегодняшний маршрут",
+        region: "Липтов",
+        start_time: "09:00",
+      }}
+      places={[MOCK_PLACE]}
+      isOpen={true}
+      onClose={vi.fn()}
+    />
+  );
+  expect(screen.getAllByTestId("weather-date-switcher-bar")).toHaveLength(1);
+  unmountSameDay();
 
   windowOpenSpy.mockRestore();
 }

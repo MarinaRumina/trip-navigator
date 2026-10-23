@@ -76,21 +76,22 @@ async def get_morning_briefing_endpoint(
     date_mode: str = "trip_date",
     db: Session = Depends(get_db),
 ) -> MorningBriefingResponse:
-    """Формирует полную сводку погоды и маршрута дня с текстом для Telegram и WhatsApp.
+    """Формирует полную сводку погоды и маршрута дня с текстом для Telegram и WhatsApp (без уже посещенных точек).
 
     Args:
         trip_slug (str): Идентификатор поездки.
         day_number (int): Номер дня маршрута.
         start_time (str): Время утреннего старта `'HH:MM'`.
-        date_mode (str): Режим даты (`'trip_date'` или `'today'`).
+        date_mode (str): Режим даты (`'trip_date'` / `'route_date'` или `'today'`).
         db (Session): Сессия базы данных поездки.
 
     Returns:
-        MorningBriefingResponse: Данные сводки дня и ссылки шаринга.
+        MorningBriefingResponse: Данные сводки дня и ссылки шаринга по предстоящим точкам.
     """
     _ = trip_slug
+    normalized_mode = "today" if str(date_mode).strip().lower() == "today" else "trip_date"
     return await build_morning_briefing(
-        db=db, day_number=day_number, start_time=start_time, date_mode=date_mode
+        db=db, day_number=day_number, start_time=start_time, date_mode=normalized_mode
     )
 
 

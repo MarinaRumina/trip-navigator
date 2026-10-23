@@ -180,6 +180,25 @@ def classify_precipitation(
     return cond_code, cond_label, badge_precip_label, rain_warn
 
 
+def is_place_visited(place: Place | None) -> bool:
+    """Проверяет, посещена ли уже точка маршрута (`status == 'visited'` или есть отметка чек-ина).
+
+    Args:
+        place (Place | None): ORM-объект точки маршрута.
+
+    Returns:
+        bool: `True`, если точка уже посещена группой.
+    """
+    if place is None:
+        return False
+    return bool(
+        place.status == "visited"
+        or getattr(place, "arrived_at", None) is not None
+        or getattr(place, "actual_arrival", None) is not None
+        or getattr(place, "visited_at", None) is not None
+    )
+
+
 def is_outdoor_natural_place(place: Place) -> bool:
     """Определяет, является ли точка открытой природной или панорамной локацией.
 
@@ -415,6 +434,7 @@ async def get_day_weather_forecast(
                 condition=cond_code,
                 condition_label=cond_label,
                 is_outdoor=outdoor,
+                is_visited=is_place_visited(pl),
                 rain_warning=rain_warn,
             )
         )

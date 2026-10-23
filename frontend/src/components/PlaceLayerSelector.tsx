@@ -62,6 +62,9 @@ export const RestroomWcIcon: React.FC<{ className?: string }> = ({
   </svg>
 );
 
+/** Псевдоним векторной SVG-иконки туалета `М|Ж` (`WcRestroomIcon`) для совместимости с `MapToolbar`. */
+export const WcRestroomIcon = RestroomWcIcon;
+
 /** Предзаполненные базовые слои маршрута (используются до ответа API или в офлайн-режиме). */
 export const DEFAULT_PLACE_LAYERS: PlaceLayer[] = [
   {

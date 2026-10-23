@@ -27,7 +27,7 @@ from app.config import (
     WHATSAPP_WEBHOOK_URL,
 )
 from app.database import create_session_for_trip
-from app.models import TripSettings
+from app.models import Place, TripSettings
 from app.schemas import (
     CalculateRouteResponse,
     DayWeatherResponse,
@@ -37,7 +37,7 @@ from app.schemas import (
     TelegramDetectChatResponse,
 )
 from app.services.routing import SLOVAKIA_TZ, calculate_day_route, get_trip_day_date
-from app.services.weather_service import get_day_weather_forecast
+from app.services.weather_service import get_day_weather_forecast, is_place_visited
 
 # Хранит даты ('YYYY-MM-DD'), за которые автоматическая утренняя рассылка уже была отправлена
 _SENT_BRIEFING_DATES: set[str] = set()
@@ -157,18 +157,33 @@ def build_morning_briefing_text(
     trip_name: str,
     route_res: CalculateRouteResponse,
     weather_res: DayWeatherResponse,
+    visited_place_ids: set[int] | None = None,
 ) -> tuple[str, list[str]]:
-    """Формирует структурированный текст сводки погоды и маршрута дня для чтения и отправки.
+    """Формирует структурированный текст сводки погоды и маршрута дня для чтения и отправки в Telegram.
+
+    Уже посещенные точки дня (`status == 'visited'` или с отметкой чек-ина `arrived_at`)
+    исключаются из текста сводки и предупреждений, чтобы в семейный чат отправлялся
+    только актуальный оставшийся маршрут и прогноз по предстоящим точкам.
 
     Args:
         trip_name (str): Название поездки (например, `'Словакия 2026'`).
         route_res (CalculateRouteResponse): Рассчитанный маршрут дня с ETA/ETD и конфликтами.
         weather_res (DayWeatherResponse): Почасовой прогноз погоды по точкам маршрута дня.
+        visited_place_ids (set[int] | None): Множество ID уже посещенных точек дня для исключения.
 
     Returns:
         tuple[str, list[str]]: Готовый текст сводки `share_text` и список предупреждений `warnings`.
     """
     weather_by_id = {w.place_id: w for w in weather_res.stops}
+    excluded_ids: set[int] = set(visited_place_ids or set())
+    for w in weather_res.stops:
+        if getattr(w, "is_visited", False):
+            excluded_ids.add(w.place_id)
+
+    upcoming_stops = [s for s in route_res.stops if s.place_id not in excluded_ids]
+    upcoming_drive_min = sum(s.drive_from_prev_min for s in upcoming_stops)
+    upcoming_distance_km = round(sum(s.distance_from_prev_km for s in upcoming_stops), 2)
+
     warnings: list[str] = []
     mode_caption = (
         f"Погода сегодня ({weather_res.date_str})"
@@ -179,7 +194,7 @@ def build_morning_briefing_text(
     lines: list[str] = [
         f"Сводка погоды: {trip_name} — День {route_res.day_number}",
         f"Режим: {mode_caption}",
-        f"Маршрут: {len(route_res.stops)} точек • {route_res.total_distance_km} км • {route_res.total_drive_min} мин в пути",
+        f"Маршрут: {len(upcoming_stops)} точек • {upcoming_distance_km} км • {upcoming_drive_min} мин в пути",
         f"Закат: {weather_res.sunset_time or route_res.sunset_time}",
         "",
         "Погода по маршруту:",
@@ -193,7 +208,7 @@ def build_morning_briefing_text(
         "План остановок по часам прибытия (ETA):",
     ]
 
-    for idx, stop in enumerate(route_res.stops, start=1):
+    for idx, stop in enumerate(upcoming_stops, start=1):
         w = weather_by_id.get(stop.place_id)
         w_str = ""
         if w:
@@ -248,7 +263,18 @@ async def build_morning_briefing(
         db=db, day_number=day_number, start_time=start_time, date_mode=date_mode
     )
 
-    share_text, warnings = build_morning_briefing_text(trip_name, route_res, weather_res)
+    day_places = db.query(Place).filter(Place.day_number == day_number).all()
+    visited_place_ids = {p.id for p in day_places if is_place_visited(p)}
+    upcoming_stops = [s for s in route_res.stops if s.place_id not in visited_place_ids]
+    upcoming_drive_min = sum(s.drive_from_prev_min for s in upcoming_stops)
+    upcoming_distance_km = round(sum(s.distance_from_prev_km for s in upcoming_stops), 2)
+
+    share_text, warnings = build_morning_briefing_text(
+        trip_name,
+        route_res,
+        weather_res,
+        visited_place_ids=visited_place_ids,
+    )
     compact_tg_text = build_compact_telegram_share_text(share_text, MAX_TELEGRAM_SHARE_TEXT_LEN)
     whatsapp_url = f"https://wa.me/?text={quote(share_text)}"
     telegram_url = (
@@ -262,8 +288,8 @@ async def build_morning_briefing(
         trip_date_str=weather_res.trip_date_str or route_res.date_str,
         date_mode=weather_res.date_mode,
         sunset_time=weather_res.sunset_time or route_res.sunset_time,
-        total_drive_min=route_res.total_drive_min,
-        total_distance_km=route_res.total_distance_km,
+        total_drive_min=upcoming_drive_min,
+        total_distance_km=upcoming_distance_km,
         weather=weather_res,
         warnings=warnings,
         share_text=share_text,

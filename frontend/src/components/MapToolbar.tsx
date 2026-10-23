@@ -20,7 +20,7 @@ import { LayerCategory, Place, PlaceLayer } from "../types";
 import {
   DEFAULT_PLACE_LAYERS,
   LayerIcon,
-  RestroomWcIcon,
+  WcRestroomIcon,
   getShortLayerLabel,
 } from "./PlaceLayerSelector";
 
@@ -148,8 +148,9 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             }`}
           >
             <Coffee className="w-3.5 h-3.5 shrink-0" />
-            <RestroomWcIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>WC по пути</span>
+            <span>+</span>
+            <WcRestroomIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>по пути</span>
           </button>
         )}
       </div>
@@ -161,7 +162,8 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
         >
           <span className="inline-flex items-center gap-1 font-bold text-primary shrink-0">
             <Coffee className="w-3.5 h-3.5" />
-            <RestroomWcIcon className="w-3.5 h-3.5" />
+            <span>+</span>
+            <WcRestroomIcon className="w-3.5 h-3.5" />
             <span>Санитарные остановки (≤5 км по пути):</span>
           </span>
           {pitStopCandidates.length === 0 ? (

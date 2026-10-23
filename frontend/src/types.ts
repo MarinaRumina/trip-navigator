@@ -312,6 +312,7 @@ export interface StopWeatherForecast {
   condition: WeatherCondition;
   condition_label: string;
   is_outdoor: boolean;
+  is_visited?: boolean;
   rain_warning?: string | null;
 }
 

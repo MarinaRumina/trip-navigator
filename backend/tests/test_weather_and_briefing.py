@@ -256,29 +256,47 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
     monkeypatch.setenv("WHATSAPP_WEBHOOK_URL", "https://example.com/wa-webhook")
 
     with create_session_for_trip("slovakia-2026") as db:
-        db.add(
-            Place(
-                slug="b_stop_1",
-                name="Бойницкий замок",
-                lat=48.7799,
-                lng=18.5775,
-                day_number=1,
-                sort_order=1,
-                layer_category="attraction",
-                is_active_in_route=True,
-                planned_duration_min=120,
-            )
+        db.add_all(
+            [
+                Place(
+                    slug="b_stop_visited",
+                    name="Тренчинский замок (уже посетили)",
+                    lat=48.8945,
+                    lng=18.0444,
+                    day_number=1,
+                    sort_order=1,
+                    layer_category="attraction",
+                    status="visited",
+                    is_active_in_route=True,
+                    planned_duration_min=90,
+                ),
+                Place(
+                    slug="b_stop_1",
+                    name="Бойницкий замок",
+                    lat=48.7799,
+                    lng=18.5775,
+                    day_number=1,
+                    sort_order=2,
+                    layer_category="attraction",
+                    status="planned",
+                    is_active_in_route=True,
+                    planned_duration_min=120,
+                ),
+            ]
         )
         db.commit()
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        # 1. Проверяем сводку на дату маршрута и сегодня
+        # 1. Проверяем сводку на дату маршрута и сегодня (посещенная точка исключена из share_text)
         b_resp = await ac.get("/api/trips/slovakia-2026/days/1/briefing?date_mode=trip_date")
         assert b_resp.status_code == 200
         b_data = b_resp.json()
         assert "Сводка погоды:" in b_data["share_text"]
         assert "Бойницкий замок" in b_data["share_text"]
+        assert "Тренчинский замок (уже посетили)" not in b_data["share_text"]
+        assert b_data["weather"]["stops"][0]["is_visited"] is True
+        assert b_data["weather"]["stops"][1]["is_visited"] is False
         assert b_data["date_mode"] == "trip_date"
         assert b_data["whatsapp_url"].startswith("https://wa.me/?text=")
         assert b_data["telegram_url"].startswith("https://t.me/share/url?")
