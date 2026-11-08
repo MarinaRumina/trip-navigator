@@ -328,13 +328,16 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
         assert "Найден чат: «Семья • Словакия 2026»" in det_data["detail"]
 
         # 3. Сохраняем конфигурацию Telegram-бота (даже если передана старая заглушка -100123456789,
-        # бэкенд автоматически очищает её, вызывает getUpdates и отправляет тест в реальный чат)
+        # бэкенд автоматически очищает её, вызывает getUpdates и отправляет тест в реальный чат),
+        # а также включаем вечернюю рассылку сводки «на завтра» в 20:00
         cfg_resp = await ac.post(
             "/api/trips/slovakia-2026/telegram/config",
             json={
                 "bot_token": "999888:AUTO_DETECT_TOKEN",
                 "chat_id": "-100123456789",
                 "morning_briefing_time": "08:00",
+                "evening_briefing_enabled": True,
+                "evening_briefing_time": "20:00",
                 "day_number": 1,
                 "date_mode": "trip_date",
                 "send_test": True,
@@ -353,6 +356,8 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
         assert get_cfg.status_code == 200
         assert get_cfg.json()["configured"] is True
         assert get_cfg.json()["chat_id"] == "-100777888999"
+        assert get_cfg.json()["evening_briefing_enabled"] is True
+        assert get_cfg.json()["evening_briefing_time"] == "20:00"
 
     # Проверка усечения длинного текста для t.me/share/url и разбивки сообщений > 3900 символов для sendMessage
     long_text = "\n".join(
@@ -369,17 +374,47 @@ async def test_morning_briefing_telegram_auto_detect_and_dispatch(
     assert len(chunks) >= 2
     assert all(len(ch) <= 3900 for ch in chunks)
 
-    # Проверка планировщика утренней рассылки по расписанию (08:05 >= 08:00)
+    # Вне дат поездки (до начала 2026-10-10 или после окончания 2026-11-15) авто-рассылка НЕ должна срабатывать
+    before_trip_dt = datetime(2026, 10, 10, 9, 0, tzinfo=ZoneInfo("Europe/Bratislava"))
+    assert (
+        await run_scheduled_morning_briefing_if_due(
+            trip_slug="slovakia-2026", now_dt=before_trip_dt
+        )
+        is False
+    )
+    after_trip_dt = datetime(2026, 11, 15, 9, 0, tzinfo=ZoneInfo("Europe/Bratislava"))
+    assert (
+        await run_scheduled_morning_briefing_if_due(
+            trip_slug="slovakia-2026", now_dt=after_trip_dt
+        )
+        is False
+    )
+
+    # Проверка планировщика утренней рассылки по расписанию в День 1 поездки (2026-10-24 08:05 >= 08:00)
     morning_dt = datetime(2026, 10, 24, 8, 5, tzinfo=ZoneInfo("Europe/Bratislava"))
     triggered = await run_scheduled_morning_briefing_if_due(
         trip_slug="slovakia-2026", now_dt=morning_dt
     )
     assert triggered is True
-    # Повторный вызов в тот же день не дублирует рассылку
+    # Повторный вызов утром в тот же день не дублирует утреннюю рассылку
     triggered_again = await run_scheduled_morning_briefing_if_due(
         trip_slug="slovakia-2026", now_dt=morning_dt
     )
     assert triggered_again is False
+
+    # Вечером того же дня (2026-10-24 20:05 >= 20:00) срабатывает вечерняя рассылка сводки «на завтра» (День 2)
+    evening_dt = datetime(2026, 10, 24, 20, 5, tzinfo=ZoneInfo("Europe/Bratislava"))
+    triggered_evening = await run_scheduled_morning_briefing_if_due(
+        trip_slug="slovakia-2026", now_dt=evening_dt
+    )
+    assert triggered_evening is True
+    # Повторный вызов в тот же вечер не дублирует вечернюю рассылку
+    assert (
+        await run_scheduled_morning_briefing_if_due(
+            trip_slug="slovakia-2026", now_dt=evening_dt
+        )
+        is False
+    )
 
 
 @pytest.mark.asyncio

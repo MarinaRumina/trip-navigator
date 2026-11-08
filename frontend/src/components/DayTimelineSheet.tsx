@@ -12,8 +12,6 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   Clock,
   CloudSun,
@@ -57,6 +55,16 @@ import {
 
 const BASE_NUM_REGEX = /^\s*(\d+\.\d+)\s*([a-zA-Zа-яА-ЯёЁ])?(?:\.|\b)/;
 
+if (
+  typeof window !== "undefined" &&
+  typeof window.PointerEvent === "undefined" &&
+  typeof window.MouseEvent !== "undefined"
+) {
+  // Полифилл конструктора PointerEvent для тестовой среды jsdom, чтобы сохранялись clientX / clientY
+  (window as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent =
+    window.MouseEvent;
+}
+
 /** Извлекает базовый номер `X.Y` из названия точки, если он есть. */
 function getBaseNumber(name: str): string | null {
   const m = BASE_NUM_REGEX.exec(name);
@@ -65,43 +73,134 @@ function getBaseNumber(name: str): string | null {
 
 type str = string;
 
-/** Допустимые фиксированные положения высоты нижней шторки (Bottom Sheet) на мобильных экранах (% vh). */
-export type BottomSheetSnap = 30 | 50 | 100;
+/** Допустимые фиксированные стопы раскрытия выдвижной панели маршрута (в процентах: 0%, 30%, 50%, 75%, 100%). */
+export type PanelSnapPercent = 0 | 30 | 50 | 75 | 100;
+
+/** Псевдоним типа стопа для обратной совместимости. */
+export type BottomSheetSnap = PanelSnapPercent;
+
+/** Упорядоченный список 5 фиксированных стопов раскрытия панели маршрута (в процентах). */
+export const PANEL_SNAP_STOPS: readonly PanelSnapPercent[] = [
+  0, 30, 50, 75, 100,
+] as const;
+
+const VERTICAL_SNAP_CLASSES: Record<PanelSnapPercent, string> = {
+  0: "h-0 max-h-0",
+  30: "h-[30%] max-h-[30%]",
+  50: "h-[50%] max-h-[50%]",
+  75: "h-[75%] max-h-[75%]",
+  100: "h-[calc(100%-1.5rem)] max-h-[calc(100%-1.5rem)]",
+};
+
+const HORIZONTAL_SNAP_CLASSES: Record<PanelSnapPercent, string> = {
+  0: "lg:w-0 lg:max-w-0",
+  30: "lg:w-[30%] lg:max-w-[30%]",
+  50: "lg:w-[50%] lg:max-w-[50%]",
+  75: "lg:w-[75%] lg:max-w-[75%]",
+  100: "lg:w-[calc(100%-1.5rem)] lg:max-w-[calc(100%-1.5rem)]",
+};
 
 /**
- * Вычисляет следующую ступень высоты шторки (`30 -> 50 -> 100 -> 30`) при быстром тапе по ручке.
+ * Вычисляет следующий стоп панели маршрута при клике/тапе по выступающему язычку:
+ * - Если панель полностью скрыта (`0%`), клик по язычку сразу открывает её на `50%`.
+ * - Из открытых положений шагает `30% -> 50% -> 75% -> 100% -> 0%`.
  *
- * @param current Текущее положение шторки (`30`, `50` или `100`).
- * @returns Следующее положение шторки `BottomSheetSnap`.
+ * @param current Текущее положение панели (`0`, `30`, `50`, `75` или `100`).
+ * @returns Следующее положение панели `PanelSnapPercent`.
  */
 export function getNextSheetSnapOnTap(
-  current: BottomSheetSnap
-): BottomSheetSnap {
+  current: PanelSnapPercent
+): PanelSnapPercent {
+  if (current === 0) return 50;
   if (current === 30) return 50;
-  if (current === 50) return 100;
-  return 30;
+  if (current === 50) return 75;
+  if (current === 75) return 100;
+  return 0;
 }
 
 /**
- * Вычисляет новое положение шторки (`30`, `50` или `100`) по вертикальному смещению пальца/мыши (`deltaY = startY - currentY`).
+ * Примагничивает произвольный процент раскрытия панели (`0..100`) к ближайшему из 5 стопов `[0, 30, 50, 75, 100]`
+ * с учетом скорости свайпа (`velocityPctPerMs`).
  *
- * @param startSnap Исходное положение шторки до начала перетаскивания.
- * @param deltaY Вертикальное смещение в пикселях (`> 0` — вверх, `< 0` — вниз).
- * @returns Новое положение шторки `BottomSheetSnap`.
+ * @param rawPercent Текущий процент раскрытия панели (`0..100`).
+ * @param startSnap Исходный стоп до начала перетаскивания.
+ * @param velocityPctPerMs Скорость изменения процента (`% / мс`).
+ * @returns Целевой стоп `PanelSnapPercent`.
+ */
+export function snapPercentToStop(
+  rawPercent: number,
+  startSnap: PanelSnapPercent = 50,
+  velocityPctPerMs: number = 0
+): PanelSnapPercent {
+  const clamped = Math.max(0, Math.min(100, rawPercent));
+  const startIdx = PANEL_SNAP_STOPS.indexOf(startSnap);
+
+  if (Math.abs(velocityPctPerMs) >= 0.045) {
+    if (velocityPctPerMs > 0 && startIdx < PANEL_SNAP_STOPS.length - 1) {
+      const nextHigher = PANEL_SNAP_STOPS.find(
+        (s) => s >= clamped && s > startSnap
+      );
+      return (
+        nextHigher ??
+        PANEL_SNAP_STOPS[Math.min(PANEL_SNAP_STOPS.length - 1, startIdx + 1)]
+      );
+    }
+    if (velocityPctPerMs < 0 && startIdx > 0) {
+      const prevLower = [...PANEL_SNAP_STOPS]
+        .reverse()
+        .find((s) => s <= clamped && s < startSnap);
+      return prevLower ?? PANEL_SNAP_STOPS[Math.max(0, startIdx - 1)];
+    }
+  }
+
+  let bestStop: PanelSnapPercent = PANEL_SNAP_STOPS[0];
+  let bestDist = Math.abs(clamped - bestStop);
+  for (const stop of PANEL_SNAP_STOPS) {
+    const dist = Math.abs(clamped - stop);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestStop = stop;
+    }
+  }
+  return bestStop;
+}
+
+/**
+ * Вычисляет новое положение панели (`0`, `30`, `50`, `75`, `100`) по смещению язычка в пикселях (`deltaPx`).
+ * Работает идентично для вертикального (`deltaPx = startY - currentY`) и горизонтального (`deltaPx = startX - currentX`) режимов.
+ *
+ * @param startSnap Исходное положение панели до начала перетаскивания.
+ * @param deltaPx Смещение в пикселях (`> 0` — вытягивание панели на экран, `< 0` — убирание к краю экрана).
+ * @param viewportSizePx Размер контейнера вдоль оси перетаскивания в пикселях (по умолчанию 800).
+ * @param durationMs Длительность жеста в миллисекундах (по умолчанию 200).
+ * @returns Новое положение панели `PanelSnapPercent`.
  */
 export function resolveSheetSnapFromDrag(
-  startSnap: BottomSheetSnap,
-  deltaY: number
-): BottomSheetSnap {
-  if (Math.abs(deltaY) < 12) {
+  startSnap: PanelSnapPercent,
+  deltaPx: number,
+  viewportSizePx: number = 800,
+  durationMs: number = 200
+): PanelSnapPercent {
+  if (!Number.isFinite(deltaPx) || Math.abs(deltaPx) < 12) {
     return getNextSheetSnapOnTap(startSnap);
   }
-  if (deltaY >= 140) return 100;
-  if (deltaY <= -140) return 30;
-  if (deltaY > 0) {
-    return startSnap === 30 ? 50 : 100;
+  const safeSize = Math.max(240, viewportSizePx);
+  const deltaPct = (deltaPx / safeSize) * 100;
+  const rawTargetPct = Math.max(0, Math.min(100, startSnap + deltaPct));
+  const safeDuration = Math.max(16, durationMs);
+  const velocityPctPerMs = deltaPct / safeDuration;
+
+  const snapped = snapPercentToStop(rawTargetPct, startSnap, velocityPctPerMs);
+  if (snapped === startSnap && Math.abs(deltaPx) >= 28) {
+    const idx = PANEL_SNAP_STOPS.indexOf(startSnap);
+    if (deltaPx > 0 && idx < PANEL_SNAP_STOPS.length - 1) {
+      return PANEL_SNAP_STOPS[idx + 1];
+    }
+    if (deltaPx < 0 && idx > 0) {
+      return PANEL_SNAP_STOPS[idx - 1];
+    }
   }
-  return startSnap === 100 ? 50 : 30;
+  return snapped;
 }
 
 export interface DayTimelineSheetProps {
@@ -242,10 +341,22 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   const [showSkipped, setShowSkipped] = useState(false);
   const [draggedPlaceId, setDraggedPlaceId] = useState<number | null>(null);
   const [dragOverPlaceId, setDragOverPlaceId] = useState<number | null>(null);
-  const [sheetSnap, setSheetSnap] = useState<BottomSheetSnap>(50);
-  const [isDesktopCollapsed, setIsDesktopCollapsed] = useState(false);
-  const sheetDragStartYRef = useRef<number | null>(null);
-  const sheetDragStartSnapRef = useRef<BottomSheetSnap>(50);
+  const [sheetSnap, setSheetSnap] = useState<PanelSnapPercent>(50);
+  const [dragPreviewPercent, setDragPreviewPercent] = useState<number | null>(
+    null
+  );
+  const [dragAxis, setDragAxis] = useState<"vertical" | "horizontal" | null>(
+    null
+  );
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragSessionRef = useRef<{
+    axis: "vertical" | "horizontal";
+    startCoord: number;
+    startSnap: PanelSnapPercent;
+    startTimeMs: number;
+    viewportSizePx: number;
+    isRtl: boolean;
+  } | null>(null);
   const handledByPointerRef = useRef(false);
   const cardRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
@@ -494,130 +605,197 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
 
   const renderedBranchGroups = new Set<string>();
 
-  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement)?.closest("[data-snap-btn]")) return;
-    sheetDragStartYRef.current = e.clientY;
-    sheetDragStartSnapRef.current = sheetSnap;
-    handledByPointerRef.current = false;
+  const computeDragDeltaPx = (
+    session: NonNullable<typeof dragSessionRef.current>,
+    clientX: number,
+    clientY: number
+  ): number => {
+    if (session.axis === "vertical") {
+      return session.startCoord - clientY;
+    }
+    return session.isRtl
+      ? clientX - session.startCoord
+      : session.startCoord - clientX;
   };
 
-  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (sheetDragStartYRef.current === null) return;
-    const deltaY = sheetDragStartYRef.current - e.clientY;
-    if (Math.abs(deltaY) >= 40) {
-      setSheetSnap(
-        resolveSheetSnapFromDrag(sheetDragStartSnapRef.current, deltaY)
-      );
+  const handleHandlePointerDown = (
+    axis: "vertical" | "horizontal",
+    e: React.PointerEvent<HTMLElement>
+  ) => {
+    const parentEl = containerRef.current?.parentElement;
+    const viewportSizePx =
+      axis === "vertical"
+        ? parentEl?.clientHeight || window.innerHeight || 800
+        : parentEl?.clientWidth || window.innerWidth || 1280;
+    const isRtl =
+      document.documentElement.dir === "rtl" ||
+      Boolean(e.currentTarget.closest("[dir='rtl']"));
+
+    dragSessionRef.current = {
+      axis,
+      startCoord: axis === "vertical" ? e.clientY : e.clientX,
+      startSnap: sheetSnap,
+      startTimeMs: Date.now(),
+      viewportSizePx: Math.max(240, viewportSizePx),
+      isRtl,
+    };
+    setDragAxis(axis);
+    handledByPointerRef.current = false;
+
+    try {
+      if (
+        typeof e.currentTarget.setPointerCapture === "function" &&
+        e.pointerId !== undefined
+      ) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+    } catch {
+      /* игнорируем отсутствие pointerCapture в синтетических тестах */
     }
   };
 
-  const handleSheetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (sheetDragStartYRef.current === null) return;
-    const deltaY = sheetDragStartYRef.current - e.clientY;
-    sheetDragStartYRef.current = null;
-    handledByPointerRef.current = true;
-    setSheetSnap(
-      resolveSheetSnapFromDrag(sheetDragStartSnapRef.current, deltaY)
-    );
+  const handleHandlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const session = dragSessionRef.current;
+    if (!session) return;
+    const deltaPx = computeDragDeltaPx(session, e.clientX, e.clientY);
+    if (Math.abs(deltaPx) >= 8) {
+      const rawPct = Math.max(
+        0,
+        Math.min(100, session.startSnap + (deltaPx / session.viewportSizePx) * 100)
+      );
+      setDragPreviewPercent(Math.round(rawPct));
+    }
   };
+
+  const finishHandlePointerGesture = (e: React.PointerEvent<HTMLElement>) => {
+    const session = dragSessionRef.current;
+    if (!session) return;
+    const deltaPx = computeDragDeltaPx(session, e.clientX, e.clientY);
+    const durationMs = Math.max(16, Date.now() - session.startTimeMs);
+    dragSessionRef.current = null;
+    setDragPreviewPercent(null);
+    setDragAxis(null);
+    handledByPointerRef.current = true;
+
+    try {
+      if (
+        typeof e.currentTarget.releasePointerCapture === "function" &&
+        e.pointerId !== undefined
+      ) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      /* игнорируем в синтетических тестах */
+    }
+
+    const nextSnap = resolveSheetSnapFromDrag(
+      session.startSnap,
+      deltaPx,
+      session.viewportSizePx,
+      durationMs
+    );
+    setSheetSnap(nextSnap);
+  };
+
+  const handleHandleClick = () => {
+    if (handledByPointerRef.current) {
+      handledByPointerRef.current = false;
+      return;
+    }
+    setSheetSnap((prev) => getNextSheetSnapOnTap(prev));
+  };
+
+  const effectivePercent =
+    dragPreviewPercent !== null ? dragPreviewPercent : sheetSnap;
+  const isPanelHidden = effectivePercent === 0;
+
+  const liveDragStyle: React.CSSProperties | undefined =
+    dragPreviewPercent !== null
+      ? dragAxis === "vertical"
+        ? {
+            height: `${dragPreviewPercent}%`,
+            maxHeight: `${dragPreviewPercent}%`,
+          }
+        : {
+            width: `${dragPreviewPercent}%`,
+            maxWidth: `${dragPreviewPercent}%`,
+          }
+      : undefined;
 
   return (
     <div
+      ref={containerRef}
       data-testid="day-timeline-container"
-      className={`fixed inset-x-0 bottom-0 z-30 lg:static lg:z-auto flex items-stretch transition-all duration-200 ${
-        sheetSnap === 30
-          ? "h-[30vh] max-h-[30vh]"
-          : sheetSnap === 50
-          ? "h-[50vh] max-h-[50vh]"
-          : "h-[92vh] max-h-[92vh]"
-      } lg:h-full lg:max-h-full`}
+      data-panel-snap={sheetSnap}
+      style={liveDragStyle}
+      className={`fixed lg:absolute inset-x-0 bottom-0 lg:inset-y-0 lg:inset-x-auto lg:end-0 z-30 flex flex-col lg:flex-row items-stretch overflow-visible ${
+        dragPreviewPercent !== null
+          ? "transition-none"
+          : "transition-all duration-200 ease-out"
+      } ${VERTICAL_SNAP_CLASSES[sheetSnap]} lg:h-full lg:max-h-full ${
+        HORIZONTAL_SNAP_CLASSES[sheetSnap]
+      }`}
     >
-      {/* Кнопка-переключатель боковой панели на больших экранах (lg: справа) */}
+      {/* Выступающий язычок (Drag Handle) для вертикального режима (< lg, снизу вверх) */}
+      <button
+        type="button"
+        data-testid="bottom-sheet-drag-handle"
+        onPointerDown={(e) => handleHandlePointerDown("vertical", e)}
+        onPointerMove={handleHandlePointerMove}
+        onPointerUp={finishHandlePointerGesture}
+        onPointerCancel={finishHandlePointerGesture}
+        onClick={handleHandleClick}
+        aria-label={
+          sheetSnap === 0
+            ? "Открыть панель маршрута на 50%"
+            : `Панель маршрута (${sheetSnap}%) — потяните или нажмите для переключения`
+        }
+        title="Потяните за язычок вверх/вниз (0% / 30% / 50% / 75% / 100%) или кликните для открытия на 50%"
+        className="lg:hidden self-center -mt-6 z-30 w-24 h-6 rounded-t-2xl bg-card hover:bg-muted border border-b-0 border-border shadow-md flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing shrink-0 transition-colors"
+      >
+        <span
+          data-testid="bottom-sheet-tap-pill"
+          className="w-12 h-1.5 rounded-full bg-muted-foreground/45 pointer-events-none"
+        />
+      </button>
+
+      {/* Выступающий язычок (Drag Handle) для горизонтального режима (>= lg, справа налево) */}
       <button
         type="button"
         data-testid="desktop-sidebar-toggle-btn"
-        onClick={() => setIsDesktopCollapsed((prev) => !prev)}
+        onPointerDown={(e) => handleHandlePointerDown("horizontal", e)}
+        onPointerMove={handleHandlePointerMove}
+        onPointerUp={finishHandlePointerGesture}
+        onPointerCancel={finishHandlePointerGesture}
+        onClick={handleHandleClick}
         aria-label={
-          isDesktopCollapsed
-            ? "Развернуть панель точек маршрута"
-            : "Свернуть панель точек маршрута вправо"
+          sheetSnap === 0
+            ? "Открыть боковую панель маршрута на 50%"
+            : `Боковая панель маршрута (${sheetSnap}%) — потяните влево/вправо или нажмите`
         }
-        title={
-          isDesktopCollapsed
-            ? "Показать список точек дня"
-            : "Скрыть панель вправо (100% экрана под карту)"
-        }
-        className="hidden lg:flex items-center justify-center self-center -ms-3 z-30 w-6 h-14 rounded-s-xl bg-card hover:bg-muted text-primary border border-e-0 border-border shadow-md transition-colors shrink-0"
+        title="Потяните за язычок влево/вправо (0% / 30% / 50% / 75% / 100%) или кликните для открытия на 50%"
+        className="hidden lg:flex items-center justify-center self-center -ms-6 z-30 w-6 h-24 rounded-s-2xl bg-card hover:bg-muted border border-e-0 border-border shadow-md select-none touch-none cursor-grab active:cursor-grabbing shrink-0 transition-colors"
       >
-        {isDesktopCollapsed ? (
-          <ChevronLeft className="w-4 h-4 shrink-0" />
-        ) : (
-          <ChevronRight className="w-4 h-4 shrink-0" />
-        )}
+        <span
+          data-testid="desktop-sidebar-grab-pill"
+          className="h-12 w-1.5 rounded-full bg-muted-foreground/45 pointer-events-none"
+        />
       </button>
 
       <aside
         data-testid="day-timeline-sheet"
         data-sheet-snap={sheetSnap}
-        data-desktop-collapsed={isDesktopCollapsed}
-        className={`w-full bg-card border-t lg:border-t-0 lg:border-s flex flex-col h-full overflow-y-auto rounded-t-2xl lg:rounded-none shadow-2xl lg:shadow-none transition-all duration-200 ${
-          isDesktopCollapsed
-            ? "lg:w-0 lg:p-0 lg:overflow-hidden lg:border-0"
-            : "lg:w-[450px] p-3 gap-3"
+        data-desktop-collapsed={sheetSnap === 0}
+        className={`w-full flex-1 bg-card border-t lg:border-t-0 lg:border-s flex flex-col h-full overflow-y-auto rounded-t-2xl lg:rounded-none shadow-2xl transition-all duration-200 ${
+          isPanelHidden
+            ? "translate-y-full lg:translate-y-0 lg:translate-x-full opacity-0 pointer-events-none overflow-hidden p-0 border-0"
+            : "translate-y-0 lg:translate-x-0 opacity-100 p-3 gap-3"
         } ${
           isMultiSelectFrameActive
             ? "border-primary ring-2 ring-primary/35"
             : "border-border"
         }`}
       >
-        {/* Область захвата пальцем (Bottom Sheet Drag Handle) для мобильных и планшетов (< lg) */}
-        <div
-          data-testid="bottom-sheet-drag-handle"
-          onPointerDown={handleSheetPointerDown}
-          onPointerMove={handleSheetPointerMove}
-          onPointerUp={handleSheetPointerUp}
-          className="lg:hidden sticky top-0 z-20 -mx-3 -mt-3 px-3 pt-2 pb-1.5 bg-card border-b border-border flex items-center justify-between gap-2 select-none touch-none cursor-grab active:cursor-grabbing"
-        >
-          <button
-            type="button"
-            data-testid="bottom-sheet-tap-pill"
-            aria-label="Переключить высоту панели маршрута (30% / 50% / 100%)"
-            title="Потяните вверх/вниз или нажмите для переключения высоты (30% -> 50% -> 100%)"
-            onClick={() => {
-              if (handledByPointerRef.current) {
-                handledByPointerRef.current = false;
-                return;
-              }
-              setSheetSnap((prev) => getNextSheetSnapOnTap(prev));
-            }}
-            className="flex-1 flex flex-col items-center justify-center py-1"
-          >
-            <span className="w-10 h-1.5 rounded-full bg-muted-foreground/40" />
-          </button>
-
-          <div
-            data-snap-btn="true"
-            className="flex items-center gap-1 shrink-0"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {([30, 50, 100] as BottomSheetSnap[]).map((snapVal) => (
-              <button
-                key={snapVal}
-                type="button"
-                data-snap-btn="true"
-                data-testid={`sheet-snap-${snapVal}`}
-                onClick={() => setSheetSnap(snapVal)}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-                  sheetSnap === snapVal
-                    ? "bg-accent text-primary-foreground border-primary"
-                    : "bg-surface text-muted-foreground border-border hover:text-foreground"
-                }`}
-              >
-                {snapVal}%
-              </button>
-            ))}
-          </div>
-        </div>
 
         <div
           className={`flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border transition-colors ${

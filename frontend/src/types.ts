@@ -369,12 +369,14 @@ export interface MorningBriefingResponse {
   telegram_url: string;
 }
 
-/** Текущие настройки Telegram-бота и времени утренней авто-рассылки. */
+/** Текущие настройки Telegram-бота и расписания утренней/вечерней авто-рассылки. */
 export interface TelegramConfigState {
   configured: boolean;
   bot_token: string;
   chat_id: string;
   morning_briefing_time: string;
+  evening_briefing_enabled?: boolean;
+  evening_briefing_time?: string;
 }
 
 /** Результат авто-определения `chat_id` семейного чата через `getUpdates`. */

@@ -82,11 +82,15 @@ export function computeDayDateIso(
 
 /**
  * Проверяет, является ли день прошедшим (архивным):
- * - его календарная дата строго меньше сегодняшней (`dayDate < todayIso`), ИЛИ
- * - в этом дне есть точки маршрута, и все активные/запланированные точки этого дня уже посещены (`visited`).
+ * - его календарная дата строго меньше сегодняшней (`dayDate < todayIso`) ПРИ УСЛОВИИ,
+ *   что сегодняшняя дата (`todayIso`) находится ВНУТРИ диапазона дат самой поездки (`firstDayDate <= todayIso <= lastDayDate`), ИЛИ
+ * - в этом дне есть точки маршрута, и все непропущенные точки этого дня явно отмечены как посещенные (`visited` / `arrived_at`).
+ *
+ * Если вся поездка целиком в прошлом или вся в будущем (`todayIso < firstDayDate` или `todayIso > lastDayDate`),
+ * дни не сваливаются в Архив автоматически по дате, а остаются открытыми кнопками в полосе дней.
  *
  * @param dayNumber Номер дня маршрута.
- * @param options Параметры проверки (`tripStartDate`, `places`, `todayIso`).
+ * @param options Параметры проверки (`tripStartDate`, `places`, `todayIso`, `totalDays`).
  * @returns `true`, если день относится к архиву прошедших дней.
  */
 export function isDayArchived(
@@ -95,14 +99,26 @@ export function isDayArchived(
     tripStartDate?: string;
     places?: Place[];
     todayIso?: string;
+    totalDays?: number;
   }
 ): boolean {
   const todayIso =
     options.todayIso || new Date().toISOString().slice(0, 10);
+  const totalDays = options.totalDays || DEFAULT_DAYS.length;
+  const firstDayDate = computeDayDateIso(options.tripStartDate, 1);
+  const lastDayDate = computeDayDateIso(options.tripStartDate, totalDays);
   const dayDate = computeDayDateIso(options.tripStartDate, dayNumber);
-  if (dayDate !== null && dayDate < todayIso) {
+
+  const isTodayWithinTrip =
+    firstDayDate !== null &&
+    lastDayDate !== null &&
+    firstDayDate <= todayIso &&
+    todayIso <= lastDayDate;
+
+  if (isTodayWithinTrip && dayDate !== null && dayDate < todayIso) {
     return true;
   }
+
   if (options.places && options.places.length > 0) {
     const dayPlaces = options.places.filter(
       (p) => p.day_number === dayNumber && p.status !== "skipped"
@@ -121,7 +137,7 @@ export function isDayArchived(
  * Разделяет список дней поездки на актуальные/предстоящие (`upcomingDays`) и прошедшие (`archivedDays`).
  *
  * @param days Массив номеров дней поездки.
- * @param options Параметры (`tripStartDate`, `places`, `todayIso`).
+ * @param options Параметры (`tripStartDate`, `places`, `todayIso`, `totalDays`).
  * @returns Объект с массивами `upcomingDays` и `archivedDays`.
  */
 export function partitionTripDays(
@@ -130,12 +146,14 @@ export function partitionTripDays(
     tripStartDate?: string;
     places?: Place[];
     todayIso?: string;
+    totalDays?: number;
   }
 ): { upcomingDays: number[]; archivedDays: number[] } {
   const upcomingDays: number[] = [];
   const archivedDays: number[] = [];
+  const totalDays = options.totalDays || days.length || DEFAULT_DAYS.length;
   for (const day of days) {
-    if (isDayArchived(day, options)) {
+    if (isDayArchived(day, { ...options, totalDays })) {
       archivedDays.push(day);
     } else {
       upcomingDays.push(day);

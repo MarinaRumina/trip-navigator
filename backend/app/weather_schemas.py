@@ -82,12 +82,14 @@ class SendBriefingResponse(BaseModel):
 
 
 class TelegramConfigResponse(BaseModel):
-    """Текущие настройки Telegram-бота и времени утренней авто-рассылки для поездки."""
+    """Текущие настройки Telegram-бота и расписания утренней/вечерней авто-рассылки для поездки."""
 
     configured: bool = False
     bot_token: str = ""
     chat_id: str = ""
     morning_briefing_time: str = "08:00"
+    evening_briefing_enabled: bool = False
+    evening_briefing_time: str = "20:00"
 
 
 class TelegramDetectChatRequest(BaseModel):
@@ -106,11 +108,13 @@ class TelegramDetectChatResponse(BaseModel):
 
 
 class TelegramConfigUpdateRequest(BaseModel):
-    """Запрос на сохранение настроек Telegram-бота, `chat_id` и времени авто-рассылки с опциональным тестом."""
+    """Запрос на сохранение настроек Telegram-бота, `chat_id` и расписания авто-рассылки с опциональным тестом."""
 
     bot_token: str = ""
     chat_id: str = ""
     morning_briefing_time: str = "08:00"
+    evening_briefing_enabled: bool = False
+    evening_briefing_time: str = "20:00"
     day_number: int = 1
     date_mode: str = "trip_date"
     send_test: bool = True

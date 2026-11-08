@@ -674,6 +674,8 @@ export async function saveTelegramConfig(
     bot_token: string;
     chat_id: string;
     morning_briefing_time: string;
+    evening_briefing_enabled?: boolean;
+    evening_briefing_time?: string;
     day_number: number;
     date_mode?: "trip_date" | "today";
     send_test?: boolean;

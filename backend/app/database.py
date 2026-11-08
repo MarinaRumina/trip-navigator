@@ -53,6 +53,8 @@ def _ensure_schema_migrations(engine: Engine) -> None:
                 ("telegram_bot_token", "ALTER TABLE trip_settings ADD COLUMN telegram_bot_token VARCHAR DEFAULT '';"),
                 ("telegram_chat_id", "ALTER TABLE trip_settings ADD COLUMN telegram_chat_id VARCHAR DEFAULT '';"),
                 ("morning_briefing_time", "ALTER TABLE trip_settings ADD COLUMN morning_briefing_time VARCHAR NOT NULL DEFAULT '08:00';"),
+                ("evening_briefing_enabled", "ALTER TABLE trip_settings ADD COLUMN evening_briefing_enabled BOOLEAN NOT NULL DEFAULT 0;"),
+                ("evening_briefing_time", "ALTER TABLE trip_settings ADD COLUMN evening_briefing_time VARCHAR NOT NULL DEFAULT '20:00';"),
             ]
             for col_name, ddl in settings_migrations:
                 if col_name not in settings_cols:

@@ -11,7 +11,7 @@
 """
 
 import asyncio
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import os
 from urllib.parse import quote
 import httpx
@@ -299,13 +299,13 @@ async def build_morning_briefing(
 
 
 def get_telegram_config_state(db: Session) -> TelegramConfigResponse:
-    """Читает текущие настройки Telegram-бота и времени рассылки из `TripSettings` или `.env`.
+    """Читает текущие настройки Telegram-бота и времени утренней/вечерней рассылки из `TripSettings` или `.env`.
 
     Args:
         db (Session): Сессия базы данных поездки.
 
     Returns:
-        TelegramConfigResponse: Текущий токен, `chat_id`, время рассылки и флаг `configured`.
+        TelegramConfigResponse: Текущий токен, `chat_id`, расписание утренней/вечерней рассылки и флаг `configured`.
     """
     settings = db.query(TripSettings).first()
     raw_db_chat = (getattr(settings, "telegram_chat_id", "") or "").strip() if settings else ""
@@ -316,16 +316,21 @@ def get_telegram_config_state(db: Session) -> TelegramConfigResponse:
     db_token = (getattr(settings, "telegram_bot_token", "") or "").strip() if settings else ""
     db_chat_id = sanitize_telegram_chat_id(raw_db_chat)
     db_time = (getattr(settings, "morning_briefing_time", "") or "").strip() if settings else ""
+    db_evening_enabled = bool(getattr(settings, "evening_briefing_enabled", False)) if settings else False
+    db_evening_time = (getattr(settings, "evening_briefing_time", "") or "").strip() if settings else ""
 
     token = db_token or os.getenv("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN).strip()
     chat_id = db_chat_id or sanitize_telegram_chat_id(os.getenv("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID))
     briefing_time = db_time or os.getenv("MORNING_BRIEFING_TIME", MORNING_BRIEFING_TIME).strip() or "08:00"
+    evening_time = db_evening_time or os.getenv("EVENING_BRIEFING_TIME", "20:00").strip() or "20:00"
 
     return TelegramConfigResponse(
         configured=bool(token and chat_id),
         bot_token=token,
         chat_id=chat_id,
         morning_briefing_time=briefing_time,
+        evening_briefing_enabled=db_evening_enabled,
+        evening_briefing_time=evening_time,
     )
 
 
@@ -364,14 +369,18 @@ def save_telegram_config_state(
     bot_token: str,
     chat_id: str,
     morning_briefing_time: str = "08:00",
+    evening_briefing_enabled: bool | None = None,
+    evening_briefing_time: str | None = None,
 ) -> TelegramConfigResponse:
-    """Сохраняет настройки Telegram-бота и времени утренней рассылки в `TripSettings` и `.env`.
+    """Сохраняет настройки Telegram-бота и времени утренней/вечерней рассылки в `TripSettings` и `.env`.
 
     Args:
         db (Session): Сессия базы данных поездки.
         bot_token (str): Токен бота от `@BotFather`.
         chat_id (str): Идентификатор чата или семейной группы Telegram.
         morning_briefing_time (str): Время ежедневной утренней рассылки в формате `'HH:MM'`.
+        evening_briefing_enabled (bool | None): Флаг включения вечерней рассылки сводки «на завтра».
+        evening_briefing_time (str | None): Время вечерней рассылки сводки «на завтра» в формате `'HH:MM'`.
 
     Returns:
         TelegramConfigResponse: Сохраненные настройки.
@@ -381,10 +390,23 @@ def save_telegram_config_state(
     clean_time = (morning_briefing_time or "08:00").strip() or "08:00"
 
     settings = db.query(TripSettings).first()
+    resolved_evening_enabled = (
+        bool(evening_briefing_enabled)
+        if evening_briefing_enabled is not None
+        else (bool(getattr(settings, "evening_briefing_enabled", False)) if settings else False)
+    )
+    resolved_evening_time = (
+        (evening_briefing_time or "").strip()
+        if evening_briefing_time is not None
+        else ((getattr(settings, "evening_briefing_time", "") or "").strip() if settings else "")
+    ) or "20:00"
+
     if settings:
         settings.telegram_bot_token = clean_token
         settings.telegram_chat_id = clean_chat
         settings.morning_briefing_time = clean_time
+        settings.evening_briefing_enabled = resolved_evening_enabled
+        settings.evening_briefing_time = resolved_evening_time
         db.commit()
 
     _persist_env_vars(
@@ -392,6 +414,7 @@ def save_telegram_config_state(
             "TELEGRAM_BOT_TOKEN": clean_token,
             "TELEGRAM_CHAT_ID": clean_chat,
             "MORNING_BRIEFING_TIME": clean_time,
+            "EVENING_BRIEFING_TIME": resolved_evening_time,
         }
     )
 
@@ -400,6 +423,8 @@ def save_telegram_config_state(
         bot_token=clean_token,
         chat_id=clean_chat,
         morning_briefing_time=clean_time,
+        evening_briefing_enabled=resolved_evening_enabled,
+        evening_briefing_time=resolved_evening_time,
     )
 
 
@@ -641,43 +666,105 @@ async def dispatch_morning_briefing_notifications(
     )
 
 
+def match_trip_day_for_date(
+    start_str: str,
+    target_date: date,
+    total_days: int = 8,
+) -> int | None:
+    """Определяет номер дня маршрута (`1..total_days`), дата которого строго совпадает с `target_date`.
+
+    Если `target_date` находится до начала поездки или после её завершения, возвращает `None`,
+    чтобы автоматическая рассылка не срабатывала вне дат активной поездки.
+
+    Args:
+        start_str (str): Дата начала поездки в формате `'YYYY-MM-DD'`.
+        target_date (date): Проверяемая календарная дата.
+        total_days (int): Количество дней в маршруте поездки (по умолчанию 8).
+
+    Returns:
+        int | None: Номер дня поездки (`1..total_days`) или `None`, если дата вне поездки.
+    """
+    for day_num in range(1, max(1, total_days) + 1):
+        if get_trip_day_date(start_str, day_num) == target_date:
+            return day_num
+    return None
+
+
 async def run_scheduled_morning_briefing_if_due(
     trip_slug: str = DEFAULT_TRIP_SLUG,
     now_dt: datetime | None = None,
 ) -> bool:
-    """Проверяет наступление времени `MORNING_BRIEFING_TIME` и выполняет авто-рассылку сводки дня.
+    """Проверяет расписание и выполняет авто-рассылку сводки ТОЛЬКО в дни активной поездки.
+
+    Поддерживает два режима авто-рассылки:
+    1. Утренняя сводка «на сегодня» (в `morning_briefing_time`, если `today` входит в даты поездки `1..N`).
+    2. Опциональная вечерняя сводка «на завтра» (если `evening_briefing_enabled == True`, время `>= evening_briefing_time`,
+       и завтрашний день `today + 1 day` входит в даты поездки `1..N`).
+
+    Если поездка еще не началась или уже завершилась, автоматическая рассылка не выполняется (`False`).
 
     Args:
         trip_slug (str): Идентификатор активной поездки.
         now_dt (datetime | None): Текущее время (для тестирования) или текущее время в Братиславе.
 
     Returns:
-        bool: `True`, если рассылка была выполнена в этот вызов.
+        bool: `True`, если хотя бы одна рассылка (утренняя или вечерняя) была выполнена в этот вызов.
     """
     current_dt = now_dt or datetime.now(SLOVAKIA_TZ)
-    today_str = current_dt.date().isoformat()
-    if today_str in _SENT_BRIEFING_DATES:
-        return False
+    today_date = current_dt.date()
+    today_str = today_date.isoformat()
+    current_hhmm = current_dt.strftime("%H:%M")
 
     with create_session_for_trip(trip_slug) as db:
         tg_cfg = get_telegram_config_state(db)
-        target_hhmm = tg_cfg.morning_briefing_time or "08:00"
-        current_hhmm = current_dt.strftime("%H:%M")
-        if current_hhmm < target_hhmm:
-            return False
-
         settings = db.query(TripSettings).first()
         start_str = settings.start_date if settings else DEFAULT_START_DATE
-        matched_day = 1
-        for day_num in range(1, 9):
-            if get_trip_day_date(start_str, day_num) == current_dt.date():
-                matched_day = day_num
-                break
-        await dispatch_morning_briefing_notifications(
-            db=db, trip_slug=trip_slug, day_number=matched_day, date_mode="today"
+
+        max_place_day = (
+            max((p.day_number or 1 for p in db.query(Place).all()), default=8)
         )
-        _SENT_BRIEFING_DATES.add(today_str)
-        return True
+        total_days = max(8, int(max_place_day))
+
+        dispatched_any = False
+
+        # 1. Утренняя рассылка на сегодня (только если сегодняшняя дата входит в дни поездки)
+        matched_today_day = match_trip_day_for_date(start_str, today_date, total_days)
+        target_morning_hhmm = tg_cfg.morning_briefing_time or "08:00"
+        if (
+            matched_today_day is not None
+            and today_str not in _SENT_BRIEFING_DATES
+            and current_hhmm >= target_morning_hhmm
+        ):
+            await dispatch_morning_briefing_notifications(
+                db=db,
+                trip_slug=trip_slug,
+                day_number=matched_today_day,
+                date_mode="today",
+            )
+            _SENT_BRIEFING_DATES.add(today_str)
+            dispatched_any = True
+
+        # 2. Вечерняя рассылка сводки «на завтра» (если включена и завтрашний день входит в поездку)
+        evening_key = f"evening:{today_str}"
+        tomorrow_date = today_date + timedelta(days=1)
+        matched_tomorrow_day = match_trip_day_for_date(start_str, tomorrow_date, total_days)
+        target_evening_hhmm = tg_cfg.evening_briefing_time or "20:00"
+        if (
+            tg_cfg.evening_briefing_enabled
+            and matched_tomorrow_day is not None
+            and evening_key not in _SENT_BRIEFING_DATES
+            and current_hhmm >= target_evening_hhmm
+        ):
+            await dispatch_morning_briefing_notifications(
+                db=db,
+                trip_slug=trip_slug,
+                day_number=matched_tomorrow_day,
+                date_mode="trip_date",
+            )
+            _SENT_BRIEFING_DATES.add(evening_key)
+            dispatched_any = True
+
+        return dispatched_any
 
 
 async def morning_briefing_scheduler_loop() -> None:

@@ -209,12 +209,17 @@ async def save_telegram_config_endpoint(
         bot_token=clean_token,
         chat_id=clean_chat,
         morning_briefing_time=payload.morning_briefing_time,
+        evening_briefing_enabled=payload.evening_briefing_enabled,
+        evening_briefing_time=payload.evening_briefing_time,
     )
     log_audit(
         db,
         payload.user_name,
         "configure_telegram",
-        f"Обновлены настройки Telegram-рассылки (chat_id={cfg.chat_id}, время={cfg.morning_briefing_time})",
+        (
+            f"Обновлены настройки Telegram-рассылки (chat_id={cfg.chat_id}, "
+            f"утро={cfg.morning_briefing_time}, вечер_на_завтра={cfg.evening_briefing_enabled}:{cfg.evening_briefing_time})"
+        ),
     )
     if payload.send_test:
         if cfg.configured:

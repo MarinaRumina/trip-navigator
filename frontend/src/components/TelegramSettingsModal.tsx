@@ -62,6 +62,8 @@ export const TelegramSettingsModal: React.FC<TelegramSettingsModalProps> = ({
   const [chatIdDraft, setChatIdDraft] = useState("");
   const [chatTitleDraft, setChatTitleDraft] = useState("");
   const [morningTimeDraft, setMorningTimeDraft] = useState("08:00");
+  const [eveningEnabledDraft, setEveningEnabledDraft] = useState(false);
+  const [eveningTimeDraft, setEveningTimeDraft] = useState("20:00");
   const [detectingChat, setDetectingChat] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -81,6 +83,8 @@ export const TelegramSettingsModal: React.FC<TelegramSettingsModalProps> = ({
           setBotTokenDraft((cfg.bot_token || "").trim());
           setChatIdDraft(sanitizeChatIdInput(cfg.chat_id));
           setMorningTimeDraft(cfg.morning_briefing_time || "08:00");
+          setEveningEnabledDraft(Boolean(cfg.evening_briefing_enabled));
+          setEveningTimeDraft(cfg.evening_briefing_time || "20:00");
         }
       })
       .catch(() => {});
@@ -154,6 +158,8 @@ export const TelegramSettingsModal: React.FC<TelegramSettingsModalProps> = ({
         bot_token: cleanToken,
         chat_id: resolvedChatId,
         morning_briefing_time: morningTimeDraft.trim() || "08:00",
+        evening_briefing_enabled: eveningEnabledDraft,
+        evening_briefing_time: eveningTimeDraft.trim() || "20:00",
         day_number: activeDayNumber,
         date_mode: "trip_date",
         send_test: true,
@@ -276,25 +282,69 @@ export const TelegramSettingsModal: React.FC<TelegramSettingsModalProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-2 pt-1">
-            <div className="space-y-1">
-              <label
-                htmlFor="telegram-morning-time-field"
-                className="text-[11px] text-muted-foreground font-medium block"
-              >
-                3. Время утренней авто-рассылки
-              </label>
-              <input
-                id="telegram-morning-time-field"
-                name="morning_briefing_time"
-                type="time"
-                value={morningTimeDraft}
-                onChange={(e) => setMorningTimeDraft(e.target.value)}
-                data-testid="telegram-morning-time-input"
-                className="bg-surface text-foreground border border-border rounded-lg px-2.5 py-1 text-xs"
-              />
+          <div className="bg-surface border border-border rounded-xl p-3 space-y-2.5">
+            <div className="text-[11px] text-muted-foreground">
+              Авто-рассылка отправляется строго в календарные дни самой поездки (до начала и после окончания путешествия бот не беспокоит чат).
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+              <div className="space-y-1">
+                <label
+                  htmlFor="telegram-morning-time-field"
+                  className="text-[11px] text-muted-foreground font-medium block"
+                >
+                  3. Утренняя сводка «на сегодня»
+                </label>
+                <input
+                  id="telegram-morning-time-field"
+                  name="morning_briefing_time"
+                  type="time"
+                  value={morningTimeDraft}
+                  onChange={(e) => setMorningTimeDraft(e.target.value)}
+                  data-testid="telegram-morning-time-input"
+                  className="bg-card text-foreground border border-border rounded-lg px-2.5 py-1 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="telegram-evening-enabled-field"
+                  className="flex items-center gap-2 text-[11px] text-foreground font-semibold cursor-pointer"
+                >
+                  <input
+                    id="telegram-evening-enabled-field"
+                    name="evening_briefing_enabled"
+                    type="checkbox"
+                    checked={eveningEnabledDraft}
+                    onChange={(e) => setEveningEnabledDraft(e.target.checked)}
+                    data-testid="telegram-evening-enabled-checkbox"
+                    className="rounded border-border text-primary focus:ring-primary"
+                  />
+                  <span>4. Вечерняя сводка «на завтра»</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="telegram-evening-time-field"
+                    name="evening_briefing_time"
+                    type="time"
+                    disabled={!eveningEnabledDraft}
+                    value={eveningTimeDraft}
+                    onChange={(e) => setEveningTimeDraft(e.target.value)}
+                    aria-label="Время вечерней рассылки на завтра"
+                    data-testid="telegram-evening-time-input"
+                    className={`bg-card text-foreground border border-border rounded-lg px-2.5 py-1 text-xs transition-opacity ${
+                      eveningEnabledDraft ? "opacity-100" : "opacity-50"
+                    }`}
+                  />
+                  <span className="text-[10px] text-muted-foreground">
+                    Анонс маршрута следующего дня
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end pt-1">
             <button
               type="button"
               disabled={savingConfig}

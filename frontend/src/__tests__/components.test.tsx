@@ -641,29 +641,53 @@ export function testDayTimelineConflictResolutionScenario(): void {
   expect(screen.getByText("Выбор")).toBeInTheDocument();
   expect(screen.getByText("Отменить")).toBeInTheDocument();
 
-  // Проверяем выдвижной сайдбар на десктопе (lg:) и шторку Bottom Sheet (30% / 50% / 100%) на мобильном
+  // Проверяем управление выдвижной панелью за язычок (Drag Handle) со стопами 0%, 30%, 50%, 75%, 100% без кнопок процентов
+  expect(getNextSheetSnapOnTap(0)).toBe(50);
   expect(getNextSheetSnapOnTap(30)).toBe(50);
-  expect(getNextSheetSnapOnTap(50)).toBe(100);
-  expect(getNextSheetSnapOnTap(100)).toBe(30);
-  expect(resolveSheetSnapFromDrag(50, 60)).toBe(100);
+  expect(getNextSheetSnapOnTap(50)).toBe(75);
+  expect(getNextSheetSnapOnTap(75)).toBe(100);
+  expect(getNextSheetSnapOnTap(100)).toBe(0);
+  expect(resolveSheetSnapFromDrag(50, 60)).toBe(75);
   expect(resolveSheetSnapFromDrag(50, -60)).toBe(30);
+  expect(resolveSheetSnapFromDrag(30, -250)).toBe(0);
+  expect(resolveSheetSnapFromDrag(0, 4)).toBe(50);
+
+  // Кнопки с процентами [30%], [50%], [100%] полностью убраны
+  expect(screen.queryByTestId("sheet-snap-30")).toBeNull();
+  expect(screen.queryByTestId("sheet-snap-50")).toBeNull();
+  expect(screen.queryByTestId("sheet-snap-100")).toBeNull();
 
   const timelineSheet = screen.getByTestId("day-timeline-sheet");
   expect(timelineSheet).toHaveAttribute("data-sheet-snap", "50");
   expect(timelineSheet).toHaveAttribute("data-desktop-collapsed", "false");
 
-  // Быстрый тап по ручке шторки переключает 50% -> 100% -> 30%
-  fireEvent.click(screen.getByTestId("bottom-sheet-tap-pill"));
-  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "100");
-  fireEvent.click(screen.getByTestId("sheet-snap-30"));
-  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "30");
+  // Оба выступающих язычка (вертикальный w-12 h-1.5 и горизонтальный h-12 w-1.5) присутствуют и работают по единым стопам
+  const verticalHandle = screen.getByTestId("bottom-sheet-drag-handle");
+  const horizontalHandle = screen.getByTestId("desktop-sidebar-toggle-btn");
+  expect(screen.getByTestId("bottom-sheet-tap-pill").className).toContain(
+    "w-12 h-1.5 rounded-full"
+  );
+  expect(screen.getByTestId("desktop-sidebar-grab-pill").className).toContain(
+    "h-12 w-1.5 rounded-full"
+  );
 
-  // Кнопка-переключатель боковой панели на десктопе сворачивает и разворачивает панель
-  const desktopToggleBtn = screen.getByTestId("desktop-sidebar-toggle-btn");
-  fireEvent.click(desktopToggleBtn);
+  // Клик по язычку шагает 50% -> 75% -> 100% -> 0% (скрыта) -> 50% (сразу открывается на 50% из 0%!)
+  fireEvent.click(verticalHandle);
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "75");
+  fireEvent.click(verticalHandle);
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "100");
+  fireEvent.click(horizontalHandle);
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "0");
   expect(timelineSheet).toHaveAttribute("data-desktop-collapsed", "true");
-  fireEvent.click(desktopToggleBtn);
+  fireEvent.click(horizontalHandle);
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "50");
   expect(timelineSheet).toHaveAttribute("data-desktop-collapsed", "false");
+
+  // Перетягивание горизонтального язычка вправо сжимает панель с 50% до 30%
+  fireEvent.pointerDown(horizontalHandle, { clientX: 600, clientY: 300 });
+  fireEvent.pointerMove(horizontalHandle, { clientX: 680, clientY: 300 });
+  fireEvent.pointerUp(horizontalHandle, { clientX: 680, clientY: 300 });
+  expect(timelineSheet).toHaveAttribute("data-sheet-snap", "30");
   // Сквозная порядковая нумерация (#1, #2, #3...) активных точек маршрута
   expect(screen.getByTestId("stop-order-badge-1")).toHaveTextContent("#1");
   expect(screen.getByTestId("stop-order-badge-2")).toHaveTextContent("#2");
@@ -1220,7 +1244,7 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     )
   ).toBeInTheDocument();
 
-  // Проверяем группировку прошедших дней в выпадающий список «Архив (2)» в MapToolbar
+  // Проверяем группировку прошедших дней в выпадающий список «Архив (2)» в MapToolbar во время активной поездки
   expect(computeDayDateIso("2026-10-24", 1)).toBe("2026-10-24");
   expect(computeDayDateIso("2026-10-24", 3)).toBe("2026-10-26");
   expect(
@@ -1241,6 +1265,19 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
   });
   expect(partitioned.archivedDays).toEqual([1, 2]);
   expect(partitioned.upcomingDays).toEqual([3, 4]);
+
+  // Если сегодняшняя дата находится ПОСЛЕ окончания дат поездки (или ДО её начала),
+  // дни НЕ сваливаются все в Архив по дате, а остаются открытыми (в Архив идут только полностью посещенные дни)
+  const afterTripPartition = partitionTripDays([1, 2, 3, 4, 5, 6, 7, 8], {
+    tripStartDate: "2026-10-24",
+    todayIso: "2026-11-08",
+    places: [
+      { ...MOCK_PLACE, id: 901, day_number: 1, status: "visited" },
+      { ...MOCK_PLACE, id: 902, day_number: 2, status: "planned" },
+    ],
+  });
+  expect(afterTripPartition.archivedDays).toEqual([1]);
+  expect(afterTripPartition.upcomingDays).toEqual([2, 3, 4, 5, 6, 7, 8]);
 
   const archiveBtn = screen.getByTestId("days-archive-dropdown-btn");
   expect(archiveBtn).toHaveTextContent("Архив (2) • День 1");
@@ -1382,6 +1419,10 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     expect(
       screen.getByText(/Найден чат: «Семья • Словакия 2026» \(ID: -100777888999\)/)
     ).toBeInTheDocument();
+  });
+  fireEvent.click(screen.getByTestId("telegram-evening-enabled-checkbox"));
+  fireEvent.change(screen.getByTestId("telegram-evening-time-input"), {
+    target: { value: "20:30" },
   });
   fireEvent.click(screen.getByTestId("telegram-save-test-btn"));
   await waitFor(() => {

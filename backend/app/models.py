@@ -46,6 +46,8 @@ class TripSettings(Base):
     telegram_bot_token = Column(String, nullable=True, default="")
     telegram_chat_id = Column(String, nullable=True, default="")
     morning_briefing_time = Column(String, nullable=False, default="08:00")
+    evening_briefing_enabled = Column(Boolean, nullable=False, default=False)
+    evening_briefing_time = Column(String, nullable=False, default="20:00")
 
 
 class UserAccount(Base):
