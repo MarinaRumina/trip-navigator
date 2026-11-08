@@ -15,12 +15,16 @@ import {
 } from "../components/DayTimelineSheet";
 import { GeminiChatDrawer } from "../components/GeminiChatDrawer";
 import { HeaderBar } from "../components/HeaderBar";
+import { HorizontalDragScroll } from "../components/HorizontalDragScroll";
+import { MapFloatingControls } from "../components/MapFloatingControls";
 import { MapPreviewOverlay } from "../components/MapPreviewOverlay";
 import {
   MapToolbar,
   computeDayDateIso,
+  formatDayButtonLabel,
   isDayArchived,
   partitionTripDays,
+  resolveTripDaysList,
 } from "../components/MapToolbar";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import {
@@ -1164,6 +1168,7 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
         nearMeMode={false}
         tripStartDate="2026-10-24"
         todayIsoOverride="2026-10-26"
+        totalDaysCount={22}
         onSelectDay={vi.fn()}
         wcCoffeeCorridorMode={true}
         onToggleWcCoffeeCorridor={onToggleWcCoffee}
@@ -1173,13 +1178,25 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
         onToggleLayer={vi.fn()}
         dimPrimaryRoute={true}
         onToggleDimPrimary={vi.fn()}
-        searchQuery=""
-        onChangeSearchQuery={vi.fn()}
-        onSearchSubmit={vi.fn()}
-        fixingGpsMode={false}
-        onToggleFixingGps={vi.fn()}
         t={TRANSLATIONS.ru}
       />
+
+      <MapFloatingControls
+        searchQuery="Бойнице"
+        onChangeSearchQuery={vi.fn()}
+        onSearchSubmit={vi.fn((e) => e.preventDefault())}
+        places={[MOCK_PLACE, gastroPlace]}
+        onSelectSearchPlace={vi.fn()}
+        fixingGpsMode={false}
+        onToggleFixingGps={vi.fn()}
+        onCenterUserLocation={vi.fn()}
+        t={TRANSLATIONS.ru}
+      />
+
+      <HorizontalDragScroll dataTestId="test-drag-scroll">
+        <button type="button">Чип 1</button>
+        <button type="button">Чип 2</button>
+      </HorizontalDragScroll>
 
       <PlaceCardModal
         tripSlug="slovakia-2026"
@@ -1283,11 +1300,70 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
   expect(archiveBtn).toHaveTextContent("Архив (2) • День 1");
   fireEvent.click(archiveBtn);
   expect(screen.getByTestId("days-archive-dropdown-menu")).toBeInTheDocument();
-  expect(screen.getByTestId("archive-day-option-1")).toBeInTheDocument();
-  expect(screen.getByTestId("archive-day-option-2")).toBeInTheDocument();
+  expect(screen.getByTestId("archive-day-option-1")).toHaveTextContent(
+    "Д1 • 24.10"
+  );
+  expect(screen.getByTestId("archive-day-option-2")).toHaveTextContent(
+    "Д2 • 25.10"
+  );
   expect(screen.getByTestId("layers-chip-strip").className).toContain(
     "no-scrollbar"
   );
+
+  // Проверяем форматирование дат на кнопках дней без года (Д3 • 26.10 .. Д22 • 14.11) и выпадающий Календарь поездки (20+ дней)
+  expect(formatDayButtonLabel(1, "2026-10-24", "День")).toBe("Д1 • 24.10");
+  expect(formatDayButtonLabel(3, "2026-10-24", "День")).toBe("Д3 • 26.10");
+  expect(formatDayButtonLabel(1, undefined, "День")).toBe("День 1");
+  expect(resolveTripDaysList([], 22)).toHaveLength(22);
+  expect(screen.getByTestId("day-tab-btn-3")).toHaveTextContent("Д3 • 26.10");
+  expect(screen.getByTestId("day-tab-btn-22")).toHaveTextContent("Д22 • 14.11");
+
+  const calendarBtn = screen.getByTestId("trip-calendar-dropdown-btn");
+  fireEvent.click(calendarBtn);
+  expect(screen.getByTestId("trip-calendar-popover")).toBeInTheDocument();
+  expect(screen.getByTestId("calendar-day-cell-1")).toHaveTextContent("24");
+  expect(screen.getByTestId("calendar-day-cell-1")).toHaveTextContent("Д1");
+  // Переключаем месяц календаря вперед (Ноябрь 2026) и проверяем наличие Д22 (14 ноября)
+  fireEvent.click(screen.getByTestId("calendar-next-month-btn"));
+  expect(screen.getByTestId("calendar-day-cell-22")).toHaveTextContent("14");
+  expect(screen.getByTestId("calendar-day-cell-22")).toHaveTextContent("Д22");
+  fireEvent.click(screen.getByTestId("calendar-day-cell-22"));
+  expect(screen.queryByTestId("trip-calendar-popover")).toBeNull();
+
+  // Проверяем, что «Рядом со мной» и «Кофе + М|Ж по пути» перенесены в HeaderBar
+  expect(screen.getByTestId("header-near-me-btn")).toHaveTextContent(
+    TRANSLATIONS.ru.nearMe
+  );
+  expect(screen.getByTestId("header-tools-scroll")).toContainElement(
+    screen.getByTestId("header-near-me-btn")
+  );
+  expect(screen.getByTestId("header-tools-scroll")).toContainElement(
+    screen.getByTestId("wc-coffee-filter-btn")
+  );
+
+  // Проверяем плавающие контролы карты в стиле Google Maps (SearchControl и LocateControl)
+  const searchToggleBtn = screen.getByTestId("map-search-toggle-btn");
+  fireEvent.click(searchToggleBtn);
+  expect(screen.getByTestId("map-search-expanded")).toBeInTheDocument();
+  expect(screen.getByTestId("map-search-suggestions")).toHaveTextContent(
+    "Бойницкий замок"
+  );
+  fireEvent.click(screen.getByTestId("map-search-close-btn"));
+  expect(screen.queryByTestId("map-search-expanded")).toBeNull();
+
+  const locateBtn = screen.getByTestId("map-locate-control-btn");
+  fireEvent.click(locateBtn);
+  expect(screen.getByTestId("map-locate-tooltip")).toBeInTheDocument();
+  expect(screen.getByTestId("map-manual-gps-toggle-btn")).toHaveTextContent(
+    "Указать мою геопозицию кликом на карте"
+  );
+
+  // Проверяем Drag-to-Scroll в HorizontalDragScroll
+  const dragStrip = screen.getByTestId("test-drag-scroll");
+  fireEvent.mouseDown(dragStrip, { button: 0, pageX: 200 });
+  fireEvent.mouseMove(dragStrip, { pageX: 120 });
+  fireEvent.mouseUp(dragStrip);
+  fireEvent.wheel(dragStrip, { deltaY: 80, deltaX: 0 });
 
   fireEvent.click(screen.getByTestId("parking-preset-60"));
   await waitFor(() => {

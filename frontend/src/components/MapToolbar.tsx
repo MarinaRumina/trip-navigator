@@ -1,34 +1,26 @@
 /**
- * Подкомпонент панели вкладок дней, фильтров слоев и поиска на карте `MapToolbar`.
+ * Подкомпонент панели вкладок дней и фильтров слоев на карте `MapToolbar`.
  * Обеспечивает:
- * - Компактную адаптивную полосу дней: `Все дни`, затем текущий и предстоящие дни,
- *   а прошедшие дни (`dayDate < todayIso` или все точки дня посещены) собираются в конце
- *   в выпадающее меню `Архив (N)`.
- * - Горизонтальную однострочную прокрутку чипов слоев на мобильных экранах (`overflow-x-auto no-scrollbar`)
- *   без раздувания шапки в несколько рядов.
- * - Скрытие длинных текстовых подписей на мобильных кнопках (`hidden sm:inline`) с сохранением SVG-иконок и `aria-label`.
+ * - Две независимые горизонтальные карусели (`HorizontalDragScroll`) на всю ширину экрана:
+ *   1) Полоса Дней: кнопка выпадающего календаря `[Календарь ▾]`, `Все дни`, дни с датами
+ *      в формате без года (`Д1 • 24.10`, `Д2 • 25.10` или `День 1`) с автопрокруткой к активному дню
+ *      и выпадающий `Архив (N)` для прошедших дней.
+ *   2) Полоса Слоев: `Основной план` и все слои категорий точек без перекрытия поиском или GPS-кнопками.
  * - Защиту от проваливания кликов сквозь тулбар на карту Leaflet (`L.DomEvent.disableClickPropagation`).
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import {
-  Archive,
-  ChevronDown,
-  Coffee,
-  Crosshair,
-  Landmark,
-  MapPin,
-  Search,
-  X,
-} from "lucide-react";
+import { Archive, ChevronDown, Coffee, Landmark } from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
 import { LayerCategory, Place, PlaceLayer } from "../types";
+import { HorizontalDragScroll } from "./HorizontalDragScroll";
 import {
   DEFAULT_PLACE_LAYERS,
   LayerIcon,
   WcRestroomIcon,
   getShortLayerLabel,
 } from "./PlaceLayerSelector";
+import { TripCalendarPopover } from "./TripCalendarPopover";
 
 export interface PitStopCandidate {
   place: Place;
@@ -42,6 +34,7 @@ export interface MapToolbarProps {
   tripStartDate?: string;
   places?: Place[];
   todayIsoOverride?: string;
+  totalDaysCount?: number;
   wcCoffeeCorridorMode?: boolean;
   onToggleWcCoffeeCorridor?: () => void;
   pitStopCandidates?: PitStopCandidate[];
@@ -51,11 +44,11 @@ export interface MapToolbarProps {
   onToggleLayer: (cat: LayerCategory) => void;
   dimPrimaryRoute: boolean;
   onToggleDimPrimary: () => void;
-  searchQuery: string;
-  onChangeSearchQuery: (v: string) => void;
-  onSearchSubmit: (e: React.FormEvent) => void;
-  fixingGpsMode: boolean;
-  onToggleFixingGps: () => void;
+  searchQuery?: string;
+  onChangeSearchQuery?: (v: string) => void;
+  onSearchSubmit?: (e: React.FormEvent) => void;
+  fixingGpsMode?: boolean;
+  onToggleFixingGps?: () => void;
   t: TranslationDictionary;
 }
 
@@ -81,13 +74,56 @@ export function computeDayDateIso(
 }
 
 /**
+ * Форматирует подпись для кнопки дня в полосе дней:
+ * - если известна календарная дата (`YYYY-MM-DD`), возвращает компактный формат `Д{N} • ДД.ММ` без года (например `Д1 • 24.10`);
+ * - если дата поездки не задана, возвращает `{dayPrefix} {N}` (например `День 1`).
+ *
+ * @param dayNumber Номер дня маршрута (1..N).
+ * @param tripStartDate Дата начала поездки `YYYY-MM-DD`.
+ * @param dayPrefix Локализованный префикс дня (по умолчанию `"День"`).
+ * @returns Компактная строка подписи кнопки дня.
+ */
+export function formatDayButtonLabel(
+  dayNumber: number,
+  tripStartDate?: string,
+  dayPrefix: string = "День"
+): string {
+  const iso = computeDayDateIso(tripStartDate, dayNumber);
+  if (!iso) {
+    return `${dayPrefix} ${dayNumber}`;
+  }
+  const mm = iso.slice(5, 7);
+  const dd = iso.slice(8, 10);
+  return `Д${dayNumber} • ${dd}.${mm}`;
+}
+
+/**
+ * Определяет полный массив номеров дней поездки (поддерживает 8, 20+ и любое количество дней).
+ *
+ * @param places Точки маршрута поездки.
+ * @param totalDaysCount Явно заданное количество дней поездки (опционально).
+ * @returns Массив номеров дней `[1..N]`.
+ */
+export function resolveTripDaysList(
+  places?: Place[],
+  totalDaysCount?: number
+): number[] {
+  let maxDay = totalDaysCount && totalDaysCount > 0 ? totalDaysCount : 8;
+  if (places && places.length > 0) {
+    for (const p of places) {
+      if (p.day_number && p.day_number > maxDay) {
+        maxDay = p.day_number;
+      }
+    }
+  }
+  return Array.from({ length: maxDay }, (_, idx) => idx + 1);
+}
+
+/**
  * Проверяет, является ли день прошедшим (архивным):
  * - его календарная дата строго меньше сегодняшней (`dayDate < todayIso`) ПРИ УСЛОВИИ,
  *   что сегодняшняя дата (`todayIso`) находится ВНУТРИ диапазона дат самой поездки (`firstDayDate <= todayIso <= lastDayDate`), ИЛИ
  * - в этом дне есть точки маршрута, и все непропущенные точки этого дня явно отмечены как посещенные (`visited` / `arrived_at`).
- *
- * Если вся поездка целиком в прошлом или вся в будущем (`todayIso < firstDayDate` или `todayIso > lastDayDate`),
- * дни не сваливаются в Архив автоматически по дате, а остаются открытыми кнопками в полосе дней.
  *
  * @param dayNumber Номер дня маршрута.
  * @param options Параметры проверки (`tripStartDate`, `places`, `todayIso`, `totalDays`).
@@ -163,7 +199,7 @@ export function partitionTripDays(
 }
 
 /**
- * Отображает верхнюю панель управления картой (дни с Архивом, слои в 1 строку, поиск, ручная коррекция GPS).
+ * Отображает двухполосную панель управления картой (Полоса Дней с Календарем и Архивом + Полоса Слоев).
  *
  * @param props Свойства `MapToolbarProps`.
  * @returns JSX-элемент панели управления картой.
@@ -175,8 +211,8 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   tripStartDate,
   places,
   todayIsoOverride,
+  totalDaysCount,
   wcCoffeeCorridorMode = false,
-  onToggleWcCoffeeCorridor,
   pitStopCandidates = [],
   onSelectPitStop,
   layers = DEFAULT_PLACE_LAYERS,
@@ -184,15 +220,11 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   onToggleLayer,
   dimPrimaryRoute,
   onToggleDimPrimary,
-  searchQuery,
-  onChangeSearchQuery,
-  onSearchSubmit,
-  fixingGpsMode,
-  onToggleFixingGps,
   t,
 }) => {
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const archiveContainerRef = useRef<HTMLDivElement | null>(null);
+  const dayButtonRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
 
   useEffect(() => {
@@ -215,15 +247,38 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
     return () => window.removeEventListener("mousedown", handleOutside);
   }, [isArchiveOpen]);
 
+  const allTripDays = useMemo(
+    () => resolveTripDaysList(places, totalDaysCount),
+    [places, totalDaysCount]
+  );
+
   const { upcomingDays, archivedDays } = useMemo(
     () =>
-      partitionTripDays(DEFAULT_DAYS, {
+      partitionTripDays(allTripDays, {
         tripStartDate,
         places,
         todayIso: todayIsoOverride,
+        totalDays: allTripDays.length,
       }),
-    [tripStartDate, places, todayIsoOverride]
+    [allTripDays, tripStartDate, places, todayIsoOverride]
   );
+
+  // Автоматическая плавная докрутка ленты дней к выбранной кнопке дня
+  useEffect(() => {
+    if (activeDay === null || nearMeMode) return;
+    const btn = dayButtonRefs.current[activeDay];
+    if (btn && typeof btn.scrollIntoView === "function") {
+      try {
+        btn.scrollIntoView({
+          behavior: "smooth",
+          inline: "center",
+          block: "nearest",
+        });
+      } catch {
+        /* ignore in jsdom */
+      }
+    }
+  }, [activeDay, nearMeMode]);
 
   const isArchivedDayActive =
     activeDay !== null && !nearMeMode && archivedDays.includes(activeDay);
@@ -238,11 +293,24 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
       onClick={(e) => e.stopPropagation()}
       className="z-20 relative"
     >
-      {/* Первая полоса: Все дни -> Актуальный и предстоящие дни -> Рядом -> Кофе+М|Ж -> Архив (N) */}
-      <div className="bg-card border-b border-border px-2.5 py-1 flex items-center gap-1 relative">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
+      {/* Первая полоса: [Календарь ▾] -> Горизонтальная карусель Дней (Все дни, Д1 • 24.10 ...) -> [Архив (N) ▾] */}
+      <div className="bg-card border-b border-border px-2.5 py-1 flex items-center gap-1.5 relative">
+        <TripCalendarPopover
+          days={allTripDays}
+          activeDay={activeDay}
+          nearMeMode={nearMeMode}
+          tripStartDate={tripStartDate}
+          onSelectDay={onSelectDay}
+        />
+
+        <HorizontalDragScroll
+          dataTestId="days-scroll-strip"
+          ariaLabel="Полоса дней маршрута"
+          className="flex-1 min-w-0"
+        >
           <button
             type="button"
+            data-testid="day-tab-all"
             onClick={() => onSelectDay(null, false)}
             className={`px-2 py-1 rounded-lg text-xs font-semibold shrink-0 border transition-colors ${
               activeDay === null && !nearMeMode
@@ -253,56 +321,28 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
             {t.allDays}
           </button>
 
-          {upcomingDays.map((day) => (
-            <button
-              key={day}
-              type="button"
-              onClick={() => onSelectDay(day, false)}
-              className={`px-2 py-1 rounded-lg text-xs font-semibold shrink-0 border transition-colors ${
-                activeDay === day && !nearMeMode
-                  ? "bg-accent text-primary-foreground border-border"
-                  : "bg-surface text-foreground border-border hover:bg-muted"
-              }`}
-            >
-              {t.dayPrefix} {day}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            onClick={() => onSelectDay(null, true)}
-            title={t.nearMe}
-            aria-label={t.nearMe}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold shrink-0 border transition-colors ${
-              nearMeMode
-                ? "bg-accent text-primary-foreground border-border"
-                : "bg-surface text-primary border-border hover:bg-muted"
-            }`}
-          >
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{t.nearMe}</span>
-          </button>
-
-          {onToggleWcCoffeeCorridor && (
-            <button
-              type="button"
-              onClick={onToggleWcCoffeeCorridor}
-              data-testid="wc-coffee-filter-btn"
-              aria-label="Санитарные остановки по пути"
-              title="Найти ближайшие по курсу движения кафе, заправки или салаши с туалетом и кофе в радиусе 5 км"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold shrink-0 border transition-colors ${
-                wcCoffeeCorridorMode
-                  ? "bg-accent text-primary-foreground border-primary"
-                  : "bg-surface text-primary border-border hover:bg-muted"
-              }`}
-            >
-              <Coffee className="w-3.5 h-3.5 shrink-0" />
-              <span>+</span>
-              <WcRestroomIcon className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">по пути</span>
-            </button>
-          )}
-        </div>
+          {upcomingDays.map((day) => {
+            const label = formatDayButtonLabel(day, tripStartDate, t.dayPrefix);
+            return (
+              <button
+                key={day}
+                ref={(el) => {
+                  dayButtonRefs.current[day] = el;
+                }}
+                type="button"
+                data-testid={`day-tab-btn-${day}`}
+                onClick={() => onSelectDay(day, false)}
+                className={`px-2 py-1 rounded-lg text-xs font-semibold shrink-0 border transition-colors ${
+                  activeDay === day && !nearMeMode
+                    ? "bg-accent text-primary-foreground border-border"
+                    : "bg-surface text-foreground border-border hover:bg-muted"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </HorizontalDragScroll>
 
         {/* Выпадающий список прошедших дней [Архив (N) ▾] в конце полосы */}
         {archivedDays.length > 0 && (
@@ -336,7 +376,11 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
               >
                 {archivedDays.map((day) => {
                   const isSel = activeDay === day && !nearMeMode;
-                  const dateIso = computeDayDateIso(tripStartDate, day);
+                  const label = formatDayButtonLabel(
+                    day,
+                    tripStartDate,
+                    t.dayPrefix
+                  );
                   return (
                     <button
                       key={day}
@@ -353,20 +397,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
                           : "hover:bg-muted text-foreground font-medium"
                       }`}
                     >
-                      <span>
-                        {t.dayPrefix} {day}
-                      </span>
-                      {dateIso && (
-                        <span
-                          className={`text-[10px] ${
-                            isSel
-                              ? "text-primary-foreground/85"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          {dateIso.slice(5)}
-                        </span>
-                      )}
+                      <span>{label}</span>
                     </button>
                   );
                 })}
@@ -409,11 +440,12 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
         </div>
       )}
 
-      {/* Вторая полоса: компактный горизонтальный скролл слоев в 1 тонкую строку + поиск и коррекция GPS */}
-      <div className="bg-surface border-b border-border px-2.5 py-1 flex items-center justify-between gap-2 text-xs">
-        <div
-          data-testid="layers-chip-strip"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-nowrap flex-1 min-w-0 py-0.5"
+      {/* Вторая полоса: Горизонтальная карусель Слоев на всю ширину экрана */}
+      <div className="bg-surface border-b border-border px-2.5 py-1 flex items-center text-xs">
+        <HorizontalDragScroll
+          dataTestId="layers-chip-strip"
+          ariaLabel="Полоса слоев карты"
+          className="w-full"
         >
           <button
             type="button"
@@ -467,56 +499,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          <form onSubmit={onSearchSubmit} className="flex items-center gap-1">
-            <div className="relative flex items-center">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => onChangeSearchQuery(e.target.value)}
-                placeholder="Поиск..."
-                aria-label="Поиск места на карте"
-                className="w-24 sm:w-40 bg-card text-foreground border border-border rounded-lg ps-2 pe-5 py-1 text-xs"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => onChangeSearchQuery("")}
-                  aria-label="Очистить поиск"
-                  title="Очистить поиск"
-                  className="absolute end-1 text-muted-foreground hover:text-foreground font-bold"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              aria-label="Найти место"
-              title="Найти место"
-              className="bg-card hover:bg-muted text-foreground border border-border rounded-lg p-1.5"
-            >
-              <Search className="w-3.5 h-3.5" />
-            </button>
-          </form>
-
-          <button
-            type="button"
-            onClick={onToggleFixingGps}
-            title={t.fixGpsPosition}
-            aria-label={t.fixGpsPosition}
-            className={`flex items-center gap-1 px-2 py-1 rounded-lg border border-border font-semibold ${
-              fixingGpsMode
-                ? "bg-accent text-primary-foreground"
-                : "bg-card text-primary"
-            }`}
-          >
-            <Crosshair className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{t.fixGpsPosition}</span>
-          </button>
-        </div>
+        </HorizontalDragScroll>
       </div>
     </div>
   );

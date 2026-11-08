@@ -113,6 +113,7 @@ export const App: React.FC = () => {
     useState<PlaceLayer[]>(DEFAULT_PLACE_LAYERS);
   const [activeDay, setActiveDay] = useState<number | null>(1);
   const [nearMeMode, setNearMeMode] = useState(false);
+  const [wcCoffeeCorridorMode, setWcCoffeeCorridorMode] = useState(false);
   const [previewPlaceId, setPreviewPlaceId] = useState<number | null>(null);
   const [routeResult, setRouteResult] = useState<CalculateRouteResponse | null>(
     null
@@ -1395,6 +1396,19 @@ export const App: React.FC = () => {
         parkingCountdownLabel={parkingTimer.countdownLabel}
         isParkingWarning={parkingTimer.isWarning15m}
         parkingPlace={geo.parkingPlace}
+        nearMeMode={nearMeMode}
+        onToggleNearMe={() => {
+          const next = !nearMeMode;
+          setNearMeMode(next);
+          if (next) {
+            setActiveDay(null);
+          } else if (activeDay === null) {
+            setActiveDay(1);
+          }
+          handleClearAllSelection();
+        }}
+        wcCoffeeCorridorMode={wcCoffeeCorridorMode}
+        onToggleWcCoffeeCorridor={() => setWcCoffeeCorridorMode((v) => !v)}
         totalSpentEur={totalSpentEur}
         onOpenChat={() => setIsChatOpen(true)}
         onOpenStats={(dayFilter) => {
@@ -1475,6 +1489,8 @@ export const App: React.FC = () => {
           onCreateCustomLayer={handleCreateCustomLayer}
           activeDay={activeDay}
           nearMeMode={nearMeMode}
+          wcCoffeeCorridorMode={wcCoffeeCorridorMode}
+          onToggleWcCoffeeCorridor={() => setWcCoffeeCorridorMode((v) => !v)}
           onSelectDay={(day, nearMe) => {
             setActiveDay(day);
             setNearMeMode(Boolean(nearMe));

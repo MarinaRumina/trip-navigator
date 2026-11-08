@@ -22,6 +22,8 @@ export interface MapViewportControllerProps {
   selectedLegCoords: [number, number][] | null;
   selectedGroupId?: number | null;
   selectedGroupCoords?: [number, number][] | null;
+  locateUserTrigger?: number;
+  userCoords?: [number, number] | null;
   onMapClick: (lat: number, lng: number) => void;
 }
 
@@ -43,6 +45,8 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
   selectedLegCoords,
   selectedGroupId = null,
   selectedGroupCoords = null,
+  locateUserTrigger = 0,
+  userCoords = null,
   onMapClick,
 }) => {
   const map = useMap();
@@ -154,6 +158,29 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, selectedGroupId]);
+
+  const userLat = userCoords ? userCoords[0] : null;
+  const userLng = userCoords ? userCoords[1] : null;
+
+  // Плавное центрирование карты на координатах пользователя по нажатию круглой кнопки Прицела геопозиции
+  useEffect(() => {
+    if (
+      !map ||
+      locateUserTrigger <= 0 ||
+      userLat === null ||
+      userLng === null ||
+      typeof map.flyTo !== "function"
+    ) {
+      return;
+    }
+    try {
+      map.flyTo([userLat, userLng], 15, {
+        duration: 0.6,
+      });
+    } catch {
+      /* игнорируем в JSDOM-окружении */
+    }
+  }, [map, locateUserTrigger, userLat, userLng]);
 
   return null;
 };

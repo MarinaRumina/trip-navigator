@@ -120,6 +120,16 @@
   z-index: 10;
 }
 
+/* Сдвиг стандартных кнопок масштаба Leaflet [+]/[-] ниже плавающих круглых кнопок Поиска и Прицела геопозиции */
+.leaflet-top.leaflet-left {
+  top: 6.25rem;
+}
+
+.leaflet-top.leaflet-left .leaflet-control {
+  margin-inline-start: 0.75rem;
+  margin-top: 0.25rem;
+}
+
 .leaflet-interactive:focus,
 path.leaflet-interactive {
   outline: none !important;

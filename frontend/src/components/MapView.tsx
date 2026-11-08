@@ -31,6 +31,7 @@ import {
   TransportMode,
 } from "../types";
 import { calculateDistanceMeters } from "../utils/navigationLinks";
+import { MapFloatingControls } from "./MapFloatingControls";
 import { MapPreviewOverlay, PreviewPinState } from "./MapPreviewOverlay";
 import { MapToolbar, PitStopCandidate } from "./MapToolbar";
 import { MapViewportController } from "./MapViewportController";
@@ -53,6 +54,8 @@ export interface MapViewProps {
   activeDay: number | null;
   nearMeMode: boolean;
   onSelectDay: (day: number | null, nearMe?: boolean) => void;
+  wcCoffeeCorridorMode?: boolean;
+  onToggleWcCoffeeCorridor?: () => void;
   routeGeometry: [number, number][];
   routeStops?: RouteStopETA[];
   focusedPlaceId?: number | null;
@@ -110,6 +113,8 @@ export const MapView: React.FC<MapViewProps> = ({
   activeDay,
   nearMeMode,
   onSelectDay,
+  wcCoffeeCorridorMode: externalWcCoffeeMode,
+  onToggleWcCoffeeCorridor: externalToggleWcCoffee,
   routeGeometry,
   routeStops = [],
   focusedPlaceId = null,
@@ -150,8 +155,20 @@ export const MapView: React.FC<MapViewProps> = ({
     food: true,
   });
   const [dimPrimaryRoute, setDimPrimaryRoute] = useState(false);
-  const [wcCoffeeCorridorMode, setWcCoffeeCorridorMode] = useState(false);
+  const [internalWcCoffeeMode, setInternalWcCoffeeMode] = useState(false);
+  const wcCoffeeCorridorMode =
+    externalWcCoffeeMode !== undefined
+      ? externalWcCoffeeMode
+      : internalWcCoffeeMode;
+  const handleToggleWcCoffee = () => {
+    if (externalToggleWcCoffee) {
+      externalToggleWcCoffee();
+    } else {
+      setInternalWcCoffeeMode((v) => !v);
+    }
+  };
   const [fixingGpsMode, setFixingGpsMode] = useState(false);
+  const [locateUserTrigger, setLocateUserTrigger] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewPin, setPreviewPin] = useState<PreviewPinState | null>(null);
   const isDraggingMarkerRef = useRef(false);
@@ -546,7 +563,7 @@ export const MapView: React.FC<MapViewProps> = ({
           onSelectDay(day, nearMe);
         }}
         wcCoffeeCorridorMode={wcCoffeeCorridorMode}
-        onToggleWcCoffeeCorridor={() => setWcCoffeeCorridorMode((v) => !v)}
+        onToggleWcCoffeeCorridor={handleToggleWcCoffee}
         pitStopCandidates={pitStopCandidates}
         onSelectPitStop={(pl) => {
           setPreviewPin(null);
@@ -557,15 +574,26 @@ export const MapView: React.FC<MapViewProps> = ({
         onToggleLayer={toggleLayer}
         dimPrimaryRoute={dimPrimaryRoute}
         onToggleDimPrimary={() => setDimPrimaryRoute((v) => !v)}
-        searchQuery={searchQuery}
-        onChangeSearchQuery={setSearchQuery}
-        onSearchSubmit={handleSearchSubmit}
-        fixingGpsMode={fixingGpsMode}
-        onToggleFixingGps={() => setFixingGpsMode((v) => !v)}
         t={t}
       />
 
       <div className="flex-1 min-h-[340px] relative">
+        <MapFloatingControls
+          searchQuery={searchQuery}
+          onChangeSearchQuery={setSearchQuery}
+          onSearchSubmit={handleSearchSubmit}
+          places={places}
+          onSelectSearchPlace={(matched) => {
+            setPreviewPin(null);
+            onFocusPlace?.(matched);
+            onOpenPlaceModal(matched);
+          }}
+          fixingGpsMode={fixingGpsMode}
+          onToggleFixingGps={() => setFixingGpsMode((v) => !v)}
+          onCenterUserLocation={() => setLocateUserTrigger((n) => n + 1)}
+          t={t}
+        />
+
         {previewPin && (
           <MapPreviewOverlay
             tripSlug={tripSlug}
@@ -683,6 +711,10 @@ export const MapView: React.FC<MapViewProps> = ({
             selectedLegCoords={selectedLegStop?.leg_coords || null}
             selectedGroupId={selectedGroupId}
             selectedGroupCoords={selectedGroupCoords}
+            locateUserTrigger={locateUserTrigger}
+            userCoords={
+              consensus ? [consensus.lat, consensus.lng] : [48.95, 19.55]
+            }
             onMapClick={handleMapClick}
           />
 
