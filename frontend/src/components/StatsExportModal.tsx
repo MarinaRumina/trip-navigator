@@ -91,7 +91,7 @@ export const StatsExportModal: React.FC<StatsExportModalProps> = ({
       aria-modal="true"
       aria-label="Отчет по поездке"
       data-testid="stats-export-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
     >
       <div className="w-full max-w-3xl bg-card text-foreground border border-border rounded-2xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-surface border-b border-border">

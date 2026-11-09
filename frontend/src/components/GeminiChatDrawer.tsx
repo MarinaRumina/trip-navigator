@@ -183,7 +183,7 @@ export const GeminiChatDrawer: React.FC<GeminiChatDrawerProps> = ({
     <div
       role="dialog"
       aria-label={t.aiCoPilot}
-      className="fixed inset-y-0 end-0 z-50 w-full max-w-md bg-card text-foreground border-s border-border shadow-2xl flex flex-col"
+      className="fixed inset-y-0 end-0 z-[1100] w-full max-w-md bg-card text-foreground border-s border-border shadow-2xl flex flex-col"
     >
       {/* Шапка ИИ-штурмана */}
       <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-border">

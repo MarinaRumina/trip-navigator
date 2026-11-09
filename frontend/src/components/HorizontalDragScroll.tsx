@@ -38,12 +38,25 @@ export const HorizontalDragScroll: React.FC<HorizontalDragScrollProps> = ({
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isMouseDownRef = useRef(false);
-  const hasDraggedRef = useRef(false);
+  const isDraggingRef = useRef(false);
   const startXRef = useRef(0);
-  const initialScrollLeftRef = useRef(0);
+  const startScrollLeftRef = useRef(0);
 
   const [canScrollStart, setCanScrollStart] = useState(false);
   const [canScrollEnd, setCanScrollEnd] = useState(false);
+
+  /**
+   * Извлекает горизонтальную координату курсора из события мыши (поддерживает и `clientX`, и `pageX` для совместимости с браузером и JSDOM).
+   */
+  const extractPointerX = (e: { clientX?: number; pageX?: number }): number => {
+    if (typeof e.clientX === "number" && e.clientX !== 0) {
+      return e.clientX;
+    }
+    if (typeof e.pageX === "number" && e.pageX !== 0) {
+      return e.pageX;
+    }
+    return e.clientX ?? e.pageX ?? 0;
+  };
 
   const updateScrollButtons = useCallback(() => {
     const el = scrollRef.current;
@@ -73,37 +86,73 @@ export const HorizontalDragScroll: React.FC<HorizontalDragScrollProps> = ({
     };
   }, [updateScrollButtons, children]);
 
+  /**
+   * Глобальное отслеживание перемещения и отпускания мыши на `window`,
+   * чтобы перетаскивание карусели не обрывалось, если курсор сместился чуть выше или ниже узкой полосы.
+   */
+  useEffect(() => {
+    const handleWindowMouseMove = (e: MouseEvent) => {
+      if (!isMouseDownRef.current) return;
+      const el = scrollRef.current;
+      if (!el) return;
+      const currentX = extractPointerX(e);
+      const deltaX = currentX - startXRef.current;
+      if (Math.abs(deltaX) > 5) {
+        isDraggingRef.current = true;
+        el.scrollLeft = startScrollLeftRef.current - deltaX;
+        updateScrollButtons();
+      }
+    };
+
+    const handleWindowMouseUp = () => {
+      if (isMouseDownRef.current) {
+        isMouseDownRef.current = false;
+      }
+    };
+
+    window.addEventListener("mousemove", handleWindowMouseMove);
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleWindowMouseMove);
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+    };
+  }, [updateScrollButtons]);
+
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = scrollRef.current;
     if (!el || e.button !== 0) return;
     isMouseDownRef.current = true;
-    hasDraggedRef.current = false;
-    startXRef.current = e.pageX - el.offsetLeft;
-    initialScrollLeftRef.current = el.scrollLeft;
+    isDraggingRef.current = false;
+    startXRef.current = extractPointerX(e);
+    startScrollLeftRef.current = el.scrollLeft;
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!isMouseDownRef.current) return;
     const el = scrollRef.current;
     if (!el) return;
-    const x = e.pageX - el.offsetLeft;
-    const deltaX = x - startXRef.current;
-    if (Math.abs(deltaX) > 4) {
-      hasDraggedRef.current = true;
-      el.scrollLeft = initialScrollLeftRef.current - deltaX;
+    const currentX = extractPointerX(e);
+    const deltaX = currentX - startXRef.current;
+    if (Math.abs(deltaX) > 5) {
+      isDraggingRef.current = true;
+      el.scrollLeft = startScrollLeftRef.current - deltaX;
       updateScrollButtons();
     }
   };
 
-  const handleMouseUpOrLeave = () => {
+  const handleMouseUp = () => {
     isMouseDownRef.current = false;
   };
 
+  /**
+   * Перехватывает клик на фазе захвата (`Capture`), чтобы после перетягивания ленты мышкой
+   * случайно не нажималась дочерняя кнопка дня или слоя под курсором.
+   */
   const handleClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (hasDraggedRef.current) {
-      e.stopPropagation();
+    if (isDraggingRef.current) {
       e.preventDefault();
-      hasDraggedRef.current = false;
+      e.stopPropagation();
+      isDraggingRef.current = false;
     }
   };
 
@@ -141,7 +190,7 @@ export const HorizontalDragScroll: React.FC<HorizontalDragScrollProps> = ({
           aria-label="Прокрутить влево"
           title="Прокрутить влево"
           onClick={() => scrollByOffset(-scrollStepPx)}
-          className="absolute start-0 z-10 h-6 w-6 rounded-full bg-card/95 hover:bg-muted text-foreground border border-border shadow-sm flex items-center justify-center shrink-0"
+          className="absolute start-0 z-10 h-6 w-6 rounded-full opacity-100 bg-surface text-text border border-border shadow-md hover:bg-surface-muted flex items-center justify-center shrink-0 transition-colors"
         >
           <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
         </button>
@@ -154,9 +203,9 @@ export const HorizontalDragScroll: React.FC<HorizontalDragScrollProps> = ({
         onScroll={updateScrollButtons}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUpOrLeave}
-        onMouseLeave={handleMouseUpOrLeave}
+        onMouseUp={handleMouseUp}
         onClickCapture={handleClickCapture}
+        onDragStart={(e) => e.preventDefault()}
         onWheel={handleWheel}
         className={`flex items-center gap-1 overflow-x-auto no-scrollbar flex-nowrap flex-1 min-w-0 py-0.5 select-none cursor-grab active:cursor-grabbing ${contentClassName}`}
       >
@@ -170,7 +219,7 @@ export const HorizontalDragScroll: React.FC<HorizontalDragScrollProps> = ({
           aria-label="Прокрутить вправо"
           title="Прокрутить вправо"
           onClick={() => scrollByOffset(scrollStepPx)}
-          className="absolute end-0 z-10 h-6 w-6 rounded-full bg-card/95 hover:bg-muted text-foreground border border-border shadow-sm flex items-center justify-center shrink-0"
+          className="absolute end-0 z-10 h-6 w-6 rounded-full opacity-100 bg-surface text-text border border-border shadow-md hover:bg-surface-muted flex items-center justify-center shrink-0 transition-colors"
         >
           <ChevronRight className="w-3.5 h-3.5 shrink-0" />
         </button>

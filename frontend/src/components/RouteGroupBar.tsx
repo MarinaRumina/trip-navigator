@@ -4,7 +4,7 @@
  * Поддерживает создание непрерывного участка в 2 клика (`#A → #B`) со всеми промежуточными точками
  * и общие стыковочные точки между соседними участками (`[#5 -> #10]` и `[#10 -> #12]`).
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -418,6 +418,11 @@ export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
   onCreateContinuousSegment,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [popoverCoords, setPopoverCoords] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const allowStartSegment =
     canStartNewSegment !== undefined
@@ -431,6 +436,25 @@ export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
   if (memberGroups.length === 0 && !allowStartSegment) {
     return null;
   }
+
+  const handleToggleGroupMenu = () => {
+    setMenuOpen((prev) => {
+      const next = !prev;
+      if (next && triggerBtnRef.current) {
+        const rect = triggerBtnRef.current.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) {
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
+          const left = Math.max(8, Math.min(rect.left, vw - 268));
+          const top = Math.max(8, Math.min(rect.bottom + 4, vh - 252));
+          setPopoverCoords({ top, left });
+        } else {
+          setPopoverCoords(null);
+        }
+      }
+      return next;
+    });
+  };
 
   return (
     <div
@@ -455,10 +479,12 @@ export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
       {allowStartSegment && onCreateContinuousSegment && (
         <div className="relative inline-block">
           <button
+            ref={triggerBtnRef}
             type="button"
+            data-testid={`place-group-btn-${place.id}`}
             aria-label={`Добавить ${place.name} в группу`}
             title={`Создать непрерывный участок маршрута от #${stopOrderNumber}`}
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={handleToggleGroupMenu}
             className="inline-flex items-center gap-0.5 bg-surface hover:bg-muted text-muted-foreground hover:text-primary border border-border rounded px-1.5 py-0.5 text-[10px] font-semibold"
           >
             <Layers className="w-2.5 h-2.5 shrink-0" />
@@ -468,8 +494,16 @@ export const PlaceGroupBadges: React.FC<PlaceGroupBadgesProps> = ({
           {menuOpen && (
             <div
               role="menu"
+              data-testid={`place-group-popover-${place.id}`}
               aria-label={`Выберите конечную точку участка (от #${stopOrderNumber})`}
-              className="absolute top-full mt-1 start-0 z-30 w-64 max-h-60 overflow-y-auto bg-card border border-border rounded-xl shadow-lg p-2 flex flex-col gap-1 text-[11px]"
+              style={
+                popoverCoords
+                  ? { top: popoverCoords.top, left: popoverCoords.left }
+                  : undefined
+              }
+              className={`${
+                popoverCoords ? "fixed" : "absolute top-full mt-1 start-0"
+              } z-[900] w-64 max-h-60 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl p-2 flex flex-col gap-1 text-[11px]`}
             >
               <div className="flex items-center justify-between gap-1 pb-1 border-b border-border text-muted-foreground font-semibold">
                 <span>

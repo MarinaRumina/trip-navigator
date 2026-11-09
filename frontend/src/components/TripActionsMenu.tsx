@@ -131,7 +131,7 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
           role="menu"
           aria-label="Меню текущей поездки"
           data-testid="trip-actions-dropdown"
-          className="absolute end-0 mt-2 z-50"
+          className="absolute end-0 mt-2 z-[900]"
         >
           {!activeTrip ? (
             /* Если поездки есть, но конкретная не выбрана — сразу список поездок со звездочками */
@@ -217,7 +217,7 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
                 {activeSubmenu === "report" && (
                   <div
                     data-testid="trip-report-submenu"
-                    className="mt-1 sm:mt-0 sm:absolute sm:end-full sm:top-0 sm:me-1.5 w-48 bg-card text-foreground border border-border rounded-xl shadow-xl p-1.5 space-y-0.5 z-50 max-h-64 overflow-y-auto"
+                    className="mt-1 sm:mt-0 sm:absolute sm:end-full sm:top-0 sm:me-1.5 w-48 bg-card text-foreground border border-border rounded-xl shadow-xl p-1.5 space-y-0.5 z-[900] max-h-64 overflow-y-auto"
                   >
                     <button
                       type="button"
@@ -276,7 +276,7 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
                 </button>
 
                 {activeSubmenu === "trips" && (
-                  <div className="mt-1 sm:mt-0 sm:absolute sm:end-full sm:top-0 sm:me-1.5 z-50">
+                  <div className="mt-1 sm:mt-0 sm:absolute sm:end-full sm:top-0 sm:me-1.5 z-[900]">
                     <TripsSubmenuList
                       trips={trips}
                       activeTripSlug={activeTripSlug}

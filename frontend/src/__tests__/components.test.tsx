@@ -344,11 +344,33 @@ export function testHeaderBarAndParkingScenario(): void {
   expect(parkingHeaderBtn).toHaveTextContent("Где");
   expect(parkingHeaderBtn).toHaveTextContent("?");
 
-  // Проверяем адаптивный CSS Flex order верхней панели: Лого слева (order-1), Поездка+Юзер всегда справа (order-2 md:order-3 ms-auto), Инструменты (order-3 md:order-2)
-  expect(screen.getByTestId("header-logo-group").className).toContain("order-1");
-  expect(screen.getByTestId("header-right-group").className).toContain("order-2");
-  expect(screen.getByTestId("header-right-group").className).toContain("ms-auto");
-  expect(screen.getByTestId("header-tools-group").className).toContain("order-3");
+  // Проверяем строго однострочную верстку HeaderBar (flex items-center justify-between flex-nowrap h-14, z-[700])
+  expect(screen.getByTestId("header-bar").className).toContain("z-[700]");
+  expect(screen.getByTestId("header-bar").className).toContain("h-14");
+  const headerRow = screen.getByTestId("header-bar-row");
+  expect(headerRow.className).toContain("flex");
+  expect(headerRow.className).toContain("items-center");
+  expect(headerRow.className).toContain("justify-between");
+  expect(headerRow.className).toContain("flex-nowrap");
+  expect(headerRow.className).toContain("h-14");
+
+  // Блок инструментов прижат вправо (ms-auto flex items-center gap-1.5) вплотную перед выбором поездки и профилем
+  const toolsGroup = screen.getByTestId("header-tools-group");
+  expect(toolsGroup.className).toContain("ms-auto");
+  expect(toolsGroup.className).toContain("flex");
+  expect(toolsGroup.className).toContain("items-center");
+  expect(toolsGroup.className).toContain("gap-1.5");
+  expect(toolsGroup.nextElementSibling).toBe(
+    screen.getByTestId("header-right-group")
+  );
+
+  // Проверяем мобильное выпадающее меню инструментов [•••] (z-[900]) для узких экранов (< sm)
+  const mobileToolsBtn = screen.getByTestId("header-mobile-tools-btn");
+  fireEvent.click(mobileToolsBtn);
+  const mobileToolsMenu = screen.getByTestId("header-mobile-tools-menu");
+  expect(mobileToolsMenu.className).toContain("z-[900]");
+  fireEvent.click(screen.getByTestId("mobile-menu-budget-btn"));
+  expect(onOpenStats).toHaveBeenCalledWith(null);
 
   // Старый селектор участников удален из шапки
   expect(screen.queryByLabelText("Активный участник")).toBeNull();
@@ -1190,6 +1212,8 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
         fixingGpsMode={false}
         onToggleFixingGps={vi.fn()}
         onCenterUserLocation={vi.fn()}
+        onZoomIn={vi.fn()}
+        onZoomOut={vi.fn()}
         t={TRANSLATIONS.ru}
       />
 
@@ -1319,10 +1343,37 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
   expect(screen.getByTestId("day-tab-btn-22")).toHaveTextContent("Д22 • 14.11");
 
   const calendarBtn = screen.getByTestId("trip-calendar-dropdown-btn");
+  // Слово «Календарь» убрано с кнопки — оставлена только компактная кнопка с SVG-иконкой и шевроном
+  expect(calendarBtn.textContent).not.toContain("Календарь");
+  expect(
+    screen.getByTestId("trip-calendar-icon").getAttribute("class")
+  ).toContain("text-primary");
+
   fireEvent.click(calendarBtn);
-  expect(screen.getByTestId("trip-calendar-popover")).toBeInTheDocument();
+  // В нажатом (активном) состоянии иконка календаря и шеврон меняют цвет на белый (text-primary-foreground stroke-current)
+  expect(
+    screen.getByTestId("trip-calendar-icon").getAttribute("class")
+  ).toContain("text-primary-foreground");
+  expect(
+    screen.getByTestId("trip-calendar-icon").getAttribute("class")
+  ).toContain("stroke-current");
+  expect(
+    screen.getByTestId("trip-calendar-chevron").getAttribute("class")
+  ).toContain("text-primary-foreground");
+
+  const calendarPopover = screen.getByTestId("trip-calendar-popover");
+  expect(calendarPopover).toBeInTheDocument();
+  expect(calendarPopover.className).toContain("z-[900]");
   expect(screen.getByTestId("calendar-day-cell-1")).toHaveTextContent("24");
   expect(screen.getByTestId("calendar-day-cell-1")).toHaveTextContent("Д1");
+
+  // Сегодняшняя дата (todayIsoOverride="2026-10-26" -> День 3) визуально выделена ring-2 ring-primary и бейджем «Сегодня»
+  const todayTripCell = screen.getByTestId("calendar-day-cell-3");
+  expect(todayTripCell).toHaveAttribute("data-today", "true");
+  expect(todayTripCell.className).toContain("ring-2");
+  expect(todayTripCell.className).toContain("ring-primary");
+  expect(screen.getByTestId("calendar-today-badge")).toBeInTheDocument();
+
   // Переключаем месяц календаря вперед (Ноябрь 2026) и проверяем наличие Д22 (14 ноября)
   fireEvent.click(screen.getByTestId("calendar-next-month-btn"));
   expect(screen.getByTestId("calendar-day-cell-22")).toHaveTextContent("14");
@@ -1330,39 +1381,70 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
   fireEvent.click(screen.getByTestId("calendar-day-cell-22"));
   expect(screen.queryByTestId("trip-calendar-popover")).toBeNull();
 
-  // Проверяем, что «Рядом со мной» и «Кофе + М|Ж по пути» перенесены в HeaderBar
+  // Проверяем, что «Рядом со мной» и «Кофе + М|Ж по пути» находятся в блоке инструментов HeaderBar
   expect(screen.getByTestId("header-near-me-btn")).toHaveTextContent(
     TRANSLATIONS.ru.nearMe
   );
-  expect(screen.getByTestId("header-tools-scroll")).toContainElement(
+  expect(screen.getByTestId("header-tools-group")).toContainElement(
     screen.getByTestId("header-near-me-btn")
   );
-  expect(screen.getByTestId("header-tools-scroll")).toContainElement(
+  expect(screen.getByTestId("header-tools-group")).toContainElement(
     screen.getByTestId("wc-coffee-filter-btn")
   );
 
-  // Проверяем плавающие контролы карты в стиле Google Maps (SearchControl и LocateControl)
+  // Проверяем плавающие контролы карты (Search, Locate, +, −): единый стиль, z-[400] и отсутствие сдвига при раскрытии поиска
+  const floatingControls = screen.getByTestId("map-floating-controls");
+  expect(floatingControls.className).toContain("z-[400]");
+  const searchSlot = screen.getByTestId("map-search-slot");
+  expect(searchSlot.className).toContain("w-10");
+  expect(searchSlot.className).toContain("h-10");
+  expect(searchSlot.className).toContain("relative");
+
   const searchToggleBtn = screen.getByTestId("map-search-toggle-btn");
+  const locateBtn = screen.getByTestId("map-locate-control-btn");
+  const zoomInBtn = screen.getByTestId("map-zoom-in-btn");
+  const zoomOutBtn = screen.getByTestId("map-zoom-out-btn");
+  for (const ctrlBtn of [searchToggleBtn, locateBtn, zoomInBtn, zoomOutBtn]) {
+    expect(ctrlBtn.className).toContain("w-10");
+    expect(ctrlBtn.className).toContain("h-10");
+    expect(ctrlBtn.className).toContain("rounded-xl");
+    expect(ctrlBtn.className).toContain("bg-surface/95");
+  }
+
   fireEvent.click(searchToggleBtn);
-  expect(screen.getByTestId("map-search-expanded")).toBeInTheDocument();
+  const searchExpanded = screen.getByTestId("map-search-expanded");
+  expect(searchExpanded).toBeInTheDocument();
+  expect(searchExpanded.className).toContain("absolute");
+  expect(searchExpanded.className).toContain("start-0");
+  expect(searchExpanded.className).toContain("top-0");
+  expect(searchExpanded.className).toContain("h-10");
   expect(screen.getByTestId("map-search-suggestions")).toHaveTextContent(
     "Бойницкий замок"
   );
   fireEvent.click(screen.getByTestId("map-search-close-btn"));
   expect(screen.queryByTestId("map-search-expanded")).toBeNull();
 
-  const locateBtn = screen.getByTestId("map-locate-control-btn");
   fireEvent.click(locateBtn);
   expect(screen.getByTestId("map-locate-tooltip")).toBeInTheDocument();
   expect(screen.getByTestId("map-manual-gps-toggle-btn")).toHaveTextContent(
     "Указать мою геопозицию кликом на карте"
   );
 
-  // Проверяем Drag-to-Scroll в HorizontalDragScroll
+  // Проверяем Drag-to-Scroll в HorizontalDragScroll: захват поверх дочерней кнопки и блокировка случайного клика после перетягивания
   const dragStrip = screen.getByTestId("test-drag-scroll");
-  fireEvent.mouseDown(dragStrip, { button: 0, pageX: 200 });
-  fireEvent.mouseMove(dragStrip, { pageX: 120 });
-  fireEvent.mouseUp(dragStrip);
+  const chip1Btn = screen.getByText("Чип 1");
+  const onChipClick = vi.fn();
+  chip1Btn.onclick = onChipClick;
+  fireEvent.mouseDown(chip1Btn, { button: 0, clientX: 200, pageX: 200 });
+  fireEvent.mouseMove(dragStrip, { clientX: 120, pageX: 120 });
+  fireEvent.mouseUp(chip1Btn);
+  fireEvent.click(chip1Btn);
+  expect(onChipClick).not.toHaveBeenCalled();
+  // Обычный клик без перетягивания проходит штатно
+  fireEvent.mouseDown(chip1Btn, { button: 0, clientX: 120, pageX: 120 });
+  fireEvent.mouseUp(chip1Btn);
+  fireEvent.click(chip1Btn);
+  expect(onChipClick).toHaveBeenCalledTimes(1);
   fireEvent.wheel(dragStrip, { deltaY: 80, deltaX: 0 });
 
   fireEvent.click(screen.getByTestId("parking-preset-60"));

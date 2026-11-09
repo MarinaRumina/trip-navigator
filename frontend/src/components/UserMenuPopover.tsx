@@ -182,7 +182,7 @@ export const UserMenuPopover: React.FC<UserMenuPopoverProps> = ({
           role="menu"
           aria-label="Меню пользователя"
           data-testid="user-menu-popover"
-          className="absolute end-0 mt-2 w-60 bg-card text-foreground border border-border rounded-2xl shadow-2xl p-2.5 z-50 space-y-2 text-xs"
+          className="absolute end-0 mt-2 w-60 bg-card text-foreground border border-border rounded-2xl shadow-2xl p-2.5 z-[900] space-y-2 text-xs"
         >
           {/* Информация об аккаунте после входа */}
           {userAccount && (
@@ -278,7 +278,7 @@ export const UserMenuPopover: React.FC<UserMenuPopoverProps> = ({
               </button>
 
               {showTripsSubmenu && (
-                <div className="mt-1 sm:mt-0 sm:absolute sm:end-full sm:top-0 sm:me-1.5 z-50">
+                <div className="mt-1 sm:mt-0 sm:absolute sm:end-full sm:top-0 sm:me-1.5 z-[900]">
                   <TripsSubmenuList
                     trips={trips}
                     activeTripSlug={activeTripSlug}

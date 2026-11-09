@@ -21,6 +21,8 @@ export interface TripCalendarPopoverProps {
   nearMeMode: boolean;
   /** Дата начала поездки в формате `YYYY-MM-DD`. */
   tripStartDate?: string;
+  /** Переопределение сегодняшней даты в формате `YYYY-MM-DD` (для синхронизации и тестирования). */
+  todayIso?: string;
   /** Колбэк выбора дня маршрута. */
   onSelectDay: (day: number | null, nearMe?: boolean) => void;
 }
@@ -72,10 +74,16 @@ export const TripCalendarPopover: React.FC<TripCalendarPopoverProps> = ({
   activeDay,
   nearMeMode,
   tripStartDate,
+  todayIso,
   onSelectDay,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isOpen, setIsOpen] = useState(false);
+
+  const effectiveTodayIso = useMemo(
+    () => todayIso || new Date().toISOString().slice(0, 10),
+    [todayIso]
+  );
 
   const dateToDayMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -92,14 +100,15 @@ export const TripCalendarPopover: React.FC<TripCalendarPopoverProps> = ({
     const targetDay = activeDay ?? days[0] ?? 1;
     const iso =
       resolveDayIso(tripStartDate, targetDay) ||
-      resolveDayIso(tripStartDate, 1);
-    if (iso) {
+      resolveDayIso(tripStartDate, 1) ||
+      effectiveTodayIso;
+    if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
       const [y, m] = iso.split("-").map(Number);
       return { year: y, month: m - 1 };
     }
     const now = new Date();
     return { year: now.getUTCFullYear(), month: now.getUTCMonth() };
-  }, [activeDay, days, tripStartDate]);
+  }, [activeDay, days, tripStartDate, effectiveTodayIso]);
 
   const [viewYear, setViewYear] = useState(initialYearMonth.year);
   const [viewMonth, setViewMonth] = useState(initialYearMonth.month);
@@ -179,15 +188,28 @@ export const TripCalendarPopover: React.FC<TripCalendarPopoverProps> = ({
         aria-label="Календарь поездки"
         title="Открыть календарь дат поездки"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+        className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold border transition-colors ${
           isOpen
-            ? "bg-accent text-primary-foreground border-primary"
+            ? "bg-primary text-primary-foreground border-primary shadow-sm"
             : "bg-surface hover:bg-muted text-foreground border-border"
         }`}
       >
-        <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
-        <span className="hidden sm:inline">Календарь</span>
-        <ChevronDown className="w-3 h-3 shrink-0" />
+        <Calendar
+          data-testid="trip-calendar-icon"
+          className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+            isOpen
+              ? "text-primary-foreground stroke-current"
+              : "text-primary"
+          }`}
+        />
+        <ChevronDown
+          data-testid="trip-calendar-chevron"
+          className={`w-3 h-3 shrink-0 transition-colors ${
+            isOpen
+              ? "text-primary-foreground stroke-current"
+              : "text-muted-foreground"
+          }`}
+        />
       </button>
 
       {isOpen && (
@@ -195,105 +217,136 @@ export const TripCalendarPopover: React.FC<TripCalendarPopoverProps> = ({
           role="dialog"
           aria-label="Календарь дат поездки"
           data-testid="trip-calendar-popover"
-          className="absolute start-0 top-full mt-1.5 z-50 w-72 bg-card text-foreground border border-border rounded-2xl shadow-xl p-3 text-xs space-y-2.5"
+          className="absolute start-0 top-full mt-1.5 z-[900] w-72 bg-card text-foreground border border-border rounded-2xl shadow-2xl p-3 text-xs space-y-2.5"
         >
-          {dateToDayMap.size > 0 ? (
-            <>
-              <div className="flex items-center justify-between gap-2 pb-1 border-b border-border">
-                <button
-                  type="button"
-                  data-testid="calendar-prev-month-btn"
-                  aria-label="Предыдущий месяц"
-                  onClick={() => shiftMonth(-1)}
-                  className="p-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <span
-                  data-testid="calendar-month-title"
-                  className="font-bold text-foreground"
-                >
-                  {MONTH_NAMES_RU[viewMonth]} {viewYear}
-                </span>
-                <button
-                  type="button"
-                  data-testid="calendar-next-month-btn"
-                  aria-label="Следующий месяц"
-                  onClick={() => shiftMonth(1)}
-                  className="p-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+          <div className="flex items-center justify-between gap-2 pb-1 border-b border-border">
+            <button
+              type="button"
+              data-testid="calendar-prev-month-btn"
+              aria-label="Предыдущий месяц"
+              onClick={() => shiftMonth(-1)}
+              className="p-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <span
+              data-testid="calendar-month-title"
+              className="font-bold text-foreground"
+            >
+              {MONTH_NAMES_RU[viewMonth]} {viewYear}
+            </span>
+            <button
+              type="button"
+              data-testid="calendar-next-month-btn"
+              aria-label="Следующий месяц"
+              onClick={() => shiftMonth(1)}
+              className="p-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-muted-foreground">
+            {WEEKDAY_LABELS_RU.map((wd) => (
+              <div key={wd} className="py-0.5">
+                {wd}
               </div>
+            ))}
+          </div>
 
-              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-muted-foreground">
-                {WEEKDAY_LABELS_RU.map((wd) => (
-                  <div key={wd} className="py-0.5">
-                    {wd}
-                  </div>
-                ))}
-              </div>
+          <div
+            data-testid="calendar-days-grid"
+            className="grid grid-cols-7 gap-1"
+          >
+            {calendarCells.map((cell) => {
+              if (cell.dayOfMonth === null) {
+                return <div key={cell.key} className="h-9" />;
+              }
+              const isTripDay = cell.tripDayNumber !== null;
+              const isToday = cell.dateIso === effectiveTodayIso;
+              const isSelected =
+                isTripDay &&
+                !nearMeMode &&
+                activeDay === cell.tripDayNumber;
 
-              <div
-                data-testid="calendar-days-grid"
-                className="grid grid-cols-7 gap-1"
-              >
-                {calendarCells.map((cell) => {
-                  if (cell.dayOfMonth === null) {
-                    return <div key={cell.key} className="h-9" />;
-                  }
-                  const isTripDay = cell.tripDayNumber !== null;
-                  const isSelected =
-                    isTripDay &&
-                    !nearMeMode &&
-                    activeDay === cell.tripDayNumber;
-
-                  if (!isTripDay) {
-                    return (
-                      <div
-                        key={cell.key}
-                        className="h-9 rounded-lg flex flex-col items-center justify-center text-muted-foreground opacity-45 select-none"
-                      >
-                        <span className="text-[11px]">{cell.dayOfMonth}</span>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <button
-                      key={cell.key}
-                      type="button"
-                      data-testid={`calendar-day-cell-${cell.tripDayNumber}`}
-                      data-date-iso={cell.dateIso ?? ""}
-                      onClick={() => {
-                        onSelectDay(cell.tripDayNumber, false);
-                        setIsOpen(false);
-                      }}
-                      title={`День ${cell.tripDayNumber} (${cell.dateIso})`}
-                      className={`h-9 rounded-lg flex flex-col items-center justify-center leading-tight border transition-all ${
-                        isSelected
-                          ? "bg-accent text-primary-foreground border-primary ring-2 ring-primary font-extrabold shadow-sm"
-                          : "bg-surface hover:bg-muted text-primary border-primary font-bold"
-                      }`}
-                    >
-                      <span className="text-[11px]">{cell.dayOfMonth}</span>
+              if (!isTripDay) {
+                return (
+                  <div
+                    key={cell.key}
+                    data-testid={isToday ? "calendar-today-cell" : undefined}
+                    data-date-iso={cell.dateIso ?? ""}
+                    data-today={isToday ? "true" : undefined}
+                    title={isToday ? `Сегодня (${cell.dateIso})` : cell.dateIso ?? ""}
+                    className={`h-9 rounded-lg flex flex-col items-center justify-center leading-tight select-none relative ${
+                      isToday
+                        ? "bg-surface text-foreground border border-primary ring-2 ring-primary font-extrabold shadow-sm"
+                        : "text-muted-foreground opacity-45"
+                    }`}
+                  >
+                    <span className="text-[11px]">{cell.dayOfMonth}</span>
+                    {isToday && (
                       <span
-                        className={`text-[9px] font-extrabold ${
-                          isSelected
-                            ? "text-primary-foreground"
-                            : "text-primary"
-                        }`}
+                        data-testid="calendar-today-badge"
+                        className="text-[8px] font-extrabold text-primary leading-none"
                       >
-                        Д{cell.tripDayNumber}
+                        Сегодня
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            <div className="space-y-1.5">
-              <div className="font-bold text-foreground pb-1 border-b border-border">
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  data-testid={`calendar-day-cell-${cell.tripDayNumber}`}
+                  data-date-iso={cell.dateIso ?? ""}
+                  data-today={isToday ? "true" : undefined}
+                  onClick={() => {
+                    onSelectDay(cell.tripDayNumber, false);
+                    setIsOpen(false);
+                  }}
+                  title={
+                    isToday
+                      ? `Сегодня • День ${cell.tripDayNumber} (${cell.dateIso})`
+                      : `День ${cell.tripDayNumber} (${cell.dateIso})`
+                  }
+                  className={`h-9 rounded-lg flex flex-col items-center justify-center leading-tight border transition-all relative ${
+                    isSelected
+                      ? "bg-accent text-primary-foreground border-primary ring-2 ring-primary font-extrabold shadow-sm"
+                      : isToday
+                      ? "bg-surface hover:bg-muted text-primary border-primary ring-2 ring-primary font-extrabold shadow-sm"
+                      : "bg-surface hover:bg-muted text-primary border-primary font-bold"
+                  }`}
+                >
+                  {isToday && (
+                    <span
+                      data-testid="calendar-today-badge"
+                      aria-label="Сегодня"
+                      className={`absolute top-0.5 end-0.5 w-1.5 h-1.5 rounded-full ${
+                        isSelected ? "bg-card" : "bg-primary"
+                      }`}
+                    />
+                  )}
+                  <span className="text-[11px]">{cell.dayOfMonth}</span>
+                  <span
+                    className={`text-[9px] font-extrabold ${
+                      isSelected
+                        ? "text-primary-foreground"
+                        : "text-primary"
+                    }`}
+                  >
+                    Д{cell.tripDayNumber}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {dateToDayMap.size === 0 && (
+            <div className="space-y-1.5 pt-1 border-t border-border">
+              <div className="font-bold text-foreground">
                 Выберите день поездки
               </div>
               <div className="grid grid-cols-4 gap-1.5">

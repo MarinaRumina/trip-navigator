@@ -24,6 +24,7 @@ export interface MapViewportControllerProps {
   selectedGroupCoords?: [number, number][] | null;
   locateUserTrigger?: number;
   userCoords?: [number, number] | null;
+  onMapReady?: (map: ReturnType<typeof useMap>) => void;
   onMapClick: (lat: number, lng: number) => void;
 }
 
@@ -47,10 +48,17 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
   selectedGroupCoords = null,
   locateUserTrigger = 0,
   userCoords = null,
+  onMapReady,
   onMapClick,
 }) => {
   const map = useMap();
   const lastFittedDayKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (map && onMapReady) {
+      onMapReady(map);
+    }
+  }, [map, onMapReady]);
 
   useMapEvents({
     click(e) {

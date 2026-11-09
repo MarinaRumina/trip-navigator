@@ -293,7 +293,7 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
       onClick={(e) => e.stopPropagation()}
       role="region"
       aria-label="Новая точка на карте"
-      className="absolute top-3 inset-x-0 mx-auto z-[1000] max-w-xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-border rounded-2xl shadow-lg px-3.5 py-2.5 text-xs flex flex-col gap-2"
+      className="absolute top-3 inset-x-0 mx-auto z-[400] max-w-xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-border rounded-2xl shadow-lg px-3.5 py-2.5 text-xs flex flex-col gap-2"
     >
       {/* Основная строка плавающего оверлея выбранной точки */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -360,7 +360,7 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
               <div
                 role="menu"
                 aria-label="Выбор навигатора"
-                className="absolute top-full mt-1.5 end-0 z-[1050] w-44 bg-card border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1"
+                className="absolute top-full mt-1.5 end-0 z-[900] w-44 bg-card border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1"
               >
                 <button
                   type="button"

@@ -48,7 +48,7 @@ export const UnplannedStopsBar: React.FC<UnplannedStopsBarProps> = ({
     <div
       role="region"
       aria-label="Незапланированные остановки"
-      className="fixed top-14 inset-x-0 mx-auto z-[1000] max-w-2xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-border rounded-2xl shadow-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2"
+      className="fixed top-14 inset-x-0 mx-auto z-[1100] max-w-2xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-border rounded-2xl shadow-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2"
     >
       <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
         <MapPin className="w-4 h-4 text-amber-500 shrink-0" />

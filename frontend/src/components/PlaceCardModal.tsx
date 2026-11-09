@@ -269,7 +269,7 @@ export const PlaceCardModal: React.FC<PlaceCardModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={place.name}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
     >
       <div className="w-full max-w-2xl bg-card text-foreground border border-border rounded-2xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-surface">

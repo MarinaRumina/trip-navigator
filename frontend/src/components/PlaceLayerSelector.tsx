@@ -322,7 +322,7 @@ export const PlaceLayerSelector: React.FC<PlaceLayerSelectorProps> = ({
     return (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="inline-flex flex-wrap items-center gap-1 bg-surface border border-primary rounded-lg px-2 py-1 text-[11px]"
+        className="relative z-[900] inline-flex flex-wrap items-center gap-1 bg-surface border border-primary rounded-lg px-2 py-1 text-[11px]"
       >
         <Plus className="w-3 h-3 text-primary shrink-0" />
         <input

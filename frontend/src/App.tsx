@@ -1428,7 +1428,7 @@ export const App: React.FC = () => {
       {geo.autoCheckInToast && (
         <div
           role="status"
-          className="fixed top-14 inset-x-0 mx-auto max-w-2xl z-[1010] px-3 pointer-events-none"
+          className="fixed top-14 inset-x-0 mx-auto max-w-2xl z-[1100] px-3 pointer-events-none"
         >
           <div className="pointer-events-auto bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-green-500">

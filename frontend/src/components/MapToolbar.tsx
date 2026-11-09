@@ -290,8 +290,9 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   return (
     <div
       ref={toolbarRef}
+      data-testid="map-toolbar"
       onClick={(e) => e.stopPropagation()}
-      className="z-20 relative"
+      className="z-[600] relative"
     >
       {/* Первая полоса: [Календарь ▾] -> Горизонтальная карусель Дней (Все дни, Д1 • 24.10 ...) -> [Архив (N) ▾] */}
       <div className="bg-card border-b border-border px-2.5 py-1 flex items-center gap-1.5 relative">
@@ -300,6 +301,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
           activeDay={activeDay}
           nearMeMode={nearMeMode}
           tripStartDate={tripStartDate}
+          todayIso={todayIsoOverride}
           onSelectDay={onSelectDay}
         />
 
@@ -372,7 +374,7 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
                 role="menu"
                 aria-label="Архив прошедших дней"
                 data-testid="days-archive-dropdown-menu"
-                className="absolute end-0 top-full mt-1 z-50 w-44 bg-card text-foreground border border-border rounded-xl shadow-xl p-1.5 space-y-0.5 text-xs"
+                className="absolute end-0 top-full mt-1 z-[900] w-44 bg-card text-foreground border border-border rounded-xl shadow-xl p-1.5 space-y-0.5 text-xs"
               >
                 {archivedDays.map((day) => {
                   const isSel = activeDay === day && !nearMeMode;

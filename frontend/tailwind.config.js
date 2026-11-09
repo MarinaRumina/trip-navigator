@@ -7,6 +7,7 @@ export default {
       colors: {
         background: "var(--bg-background)",
         foreground: "var(--text-foreground)",
+        text: "var(--text-foreground)",
         card: "var(--bg-card)",
         surface: {
           DEFAULT: "var(--bg-surface)",

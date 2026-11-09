@@ -1,14 +1,24 @@
 /**
- * Плавающие контролы карты в стиле Google Maps (`MapFloatingControls`).
- * Размещаются в левом верхнем углу карты (`top-3 start-3`), прямо над кнопками масштаба `[+]` и `[−]`:
- * 1. Сворачиваемый Поиск (`SearchControl`): круглая кнопка с лупой (`w-10 h-10 rounded-full`),
- *    раскрывающаяся вправо в поле ввода с автофокусом, подсказками мест и кнопкой `✕`.
- * 2. Круглая кнопка Прицела геопозиции (`LocateFixed`): центрирует карту на координатах пользователя
- *    и открывает компактный переключатель ручной корректировки геопозиции («Указать мою геопозицию кликом на карте»).
+ * Плавающие контролы карты в едином визуальном стиле (`MapFloatingControls`).
+ * Размещаются в левом верхнем углу карты (`top-3 start-3 z-[400]`) в одном вертикальном блоке:
+ * 1. Сворачиваемый Поиск (`SearchControl`): слот фиксированного размера `w-10 h-10 relative`,
+ *    при клике поле ввода раскрывается абсолютно вправо (`absolute start-0 top-0 z-10 h-10 w-72 sm:w-80`),
+ *    чтобы кнопки под ним никогда не сдвигались вниз.
+ * 2. Кнопка Прицела геопозиции (`LocateFixed`).
+ * 3. Кнопка Увеличить масштаб (`+` -> `map.zoomIn()`).
+ * 4. Кнопка Уменьшить масштаб (`−` -> `map.zoomOut()`).
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import { Crosshair, LocateFixed, MapPin, Search, X } from "lucide-react";
+import {
+  Crosshair,
+  LocateFixed,
+  MapPin,
+  Minus,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { TranslationDictionary } from "../i18n/translations";
 import { Place } from "../types";
 
@@ -29,12 +39,20 @@ export interface MapFloatingControlsProps {
   onToggleFixingGps: () => void;
   /** Колбэк центрирования карты на текущей геопозиции пользователя. */
   onCenterUserLocation: () => void;
+  /** Колбэк увеличения масштаба карты (`map.zoomIn()`). */
+  onZoomIn?: () => void;
+  /** Колбэк уменьшения масштаба карты (`map.zoomOut()`). */
+  onZoomOut?: () => void;
   /** Словарь переводов. */
   t: TranslationDictionary;
 }
 
+/** Единый визуальный класс для всех 4 кнопок управления картой (Поиск, Прицел, +, −). */
+export const MAP_CONTROL_BTN_CLASS =
+  "w-10 h-10 rounded-xl bg-surface/95 backdrop-blur border border-border shadow-md text-text hover:bg-surface-muted flex items-center justify-center transition-colors";
+
 /**
- * Отображает блок плавающих контролов поиска и геопозиции в левом верхнем углу карты.
+ * Отображает блок из 4 плавающих контролов (Поиск, Прицел, +, −) в левом верхнем углу карты.
  *
  * @param props Свойства `MapFloatingControlsProps`.
  * @returns JSX-элемент плавающих контролов карты.
@@ -48,6 +66,8 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
   fixingGpsMode,
   onToggleFixingGps,
   onCenterUserLocation,
+  onZoomIn,
+  onZoomOut,
   t,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -103,36 +123,39 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
       ref={containerRef}
       data-testid="map-floating-controls"
       onClick={(e) => e.stopPropagation()}
-      className="absolute top-3 start-3 z-[990] flex flex-col items-start gap-2 pointer-events-none"
+      className="absolute top-3 start-3 z-[400] flex flex-col items-start gap-2 pointer-events-none"
     >
-      {/* 1. Сворачиваемый Поиск (SearchControl) */}
-      <div className="pointer-events-auto relative">
-        {!isSearchExpanded ? (
-          <button
-            type="button"
-            data-testid="map-search-toggle-btn"
-            aria-label="Поиск места на карте"
-            title="Поиск места на карте"
-            onClick={() => setIsSearchExpanded(true)}
-            className="w-10 h-10 rounded-full bg-surface hover:bg-muted text-foreground shadow-md border border-border flex items-center justify-center transition-all"
-          >
-            <Search className="w-4 h-4 text-primary shrink-0" />
-          </button>
-        ) : (
+      {/* 1. Слот кнопки Поиска строго фиксированного размера w-10 h-10 relative (не толкает нижние кнопки при раскрытии) */}
+      <div
+        data-testid="map-search-slot"
+        className="w-10 h-10 relative pointer-events-auto shrink-0"
+      >
+        <button
+          type="button"
+          data-testid="map-search-toggle-btn"
+          aria-label="Поиск места на карте"
+          title="Поиск места на карте"
+          onClick={() => setIsSearchExpanded(true)}
+          className={MAP_CONTROL_BTN_CLASS}
+        >
+          <Search className="w-4 h-4 text-primary shrink-0" />
+        </button>
+
+        {isSearchExpanded && (
           <div
             data-testid="map-search-expanded"
-            className="w-64 sm:w-80 bg-card text-foreground border border-border rounded-2xl shadow-lg p-1.5 transition-all"
+            className="absolute start-0 top-0 z-10 h-10 w-72 sm:w-80 bg-surface/95 backdrop-blur text-text border border-border rounded-xl shadow-md px-1.5 flex items-center transition-all"
           >
             <form
               onSubmit={onSearchSubmit}
               data-testid="map-search-form"
-              className="flex items-center gap-1"
+              className="flex items-center gap-1 w-full h-full"
             >
               <button
                 type="submit"
                 aria-label="Найти место"
                 title="Найти место"
-                className="p-1.5 rounded-full text-primary hover:bg-muted shrink-0"
+                className="p-1.5 rounded-lg text-primary hover:bg-surface-muted shrink-0"
               >
                 <Search className="w-4 h-4 shrink-0" />
               </button>
@@ -155,7 +178,7 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
                   onChangeSearchQuery("");
                   setIsSearchExpanded(false);
                 }}
-                className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-muted shrink-0"
               >
                 <X className="w-3.5 h-3.5 shrink-0" />
               </button>
@@ -166,7 +189,7 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
                 role="listbox"
                 aria-label="Подсказки поиска"
                 data-testid="map-search-suggestions"
-                className="mt-1 pt-1 border-t border-border max-h-48 overflow-y-auto space-y-0.5 text-xs"
+                className="absolute start-0 top-full mt-1 z-[900] w-72 sm:w-80 bg-card text-foreground border border-border rounded-xl shadow-xl p-1.5 max-h-48 overflow-y-auto space-y-0.5 text-xs"
               >
                 {matchingSuggestions.map((place) => (
                   <button
@@ -200,8 +223,11 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
         )}
       </div>
 
-      {/* 2. Круглая кнопка Прицела геопозиции (LocateFixed / Crosshair) */}
-      <div className="pointer-events-auto flex items-center gap-2">
+      {/* 2. Кнопка Прицела геопозиции (LocateFixed) в едином стиле */}
+      <div
+        data-testid="map-locate-slot"
+        className="w-10 h-10 relative pointer-events-auto shrink-0"
+      >
         <button
           type="button"
           data-testid="map-locate-control-btn"
@@ -211,19 +237,21 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
             onCenterUserLocation();
             setIsLocateTooltipOpen((prev) => !prev);
           }}
-          className={`w-10 h-10 rounded-full shadow-md border flex items-center justify-center transition-colors ${
-            fixingGpsMode
-              ? "bg-accent text-primary-foreground border-primary"
-              : "bg-surface hover:bg-muted text-primary border-border"
+          className={`${MAP_CONTROL_BTN_CLASS} ${
+            fixingGpsMode ? "ring-2 ring-primary text-primary" : ""
           }`}
         >
-          <LocateFixed className="w-4 h-4 shrink-0" />
+          <LocateFixed
+            className={`w-4 h-4 shrink-0 ${
+              fixingGpsMode ? "text-primary" : "text-primary"
+            }`}
+          />
         </button>
 
         {(isLocateTooltipOpen || fixingGpsMode) && (
           <div
             data-testid="map-locate-tooltip"
-            className="bg-card text-foreground border border-border rounded-xl shadow-lg px-2.5 py-1.5 text-xs flex items-center gap-2"
+            className="absolute start-full ms-2 top-0 z-[900] bg-card text-foreground border border-border rounded-xl shadow-lg px-2.5 py-1.5 text-xs flex items-center gap-2 whitespace-nowrap"
           >
             <button
               type="button"
@@ -258,6 +286,30 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
           </div>
         )}
       </div>
+
+      {/* 3. Кнопка Увеличить масштаб (+) в едином стиле */}
+      <button
+        type="button"
+        data-testid="map-zoom-in-btn"
+        aria-label="Увеличить масштаб карты"
+        title="Увеличить масштаб (+)"
+        onClick={() => onZoomIn?.()}
+        className={`${MAP_CONTROL_BTN_CLASS} pointer-events-auto shrink-0`}
+      >
+        <Plus className="w-4 h-4 shrink-0" />
+      </button>
+
+      {/* 4. Кнопка Уменьшить масштаб (−) в едином стиле */}
+      <button
+        type="button"
+        data-testid="map-zoom-out-btn"
+        aria-label="Уменьшить масштаб карты"
+        title="Уменьшить масштаб (−)"
+        onClick={() => onZoomOut?.()}
+        className={`${MAP_CONTROL_BTN_CLASS} pointer-events-auto shrink-0`}
+      >
+        <Minus className="w-4 h-4 shrink-0" />
+      </button>
     </div>
   );
 };

@@ -243,7 +243,7 @@ export const NavigatorDropdownButton: React.FC<NavigatorDropdownButtonProps> = (
         <div
           role="menu"
           aria-label="Выбор навигатора"
-          className="absolute top-full mt-1 end-0 z-[1050] w-44 bg-card border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1 text-xs"
+          className="absolute top-full mt-1 end-0 z-[900] w-44 bg-card border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1 text-xs"
         >
           <a
             href={navLinks.waze}

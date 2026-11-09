@@ -477,7 +477,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
       aria-label="Сводка погоды"
       data-testid="morning-briefing-modal"
       onClick={handleBackdropClick}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-3"
     >
       <div
         ref={dialogCardRef}

@@ -39,7 +39,7 @@ export const AiEnrichProgressModal: React.FC<AiEnrichProgressModalProps> = ({
       role="status"
       aria-live="polite"
       aria-label="Прогресс обработки маршрута и ИИ-обогащения"
-      className="fixed top-14 end-4 z-[900] w-80 max-w-[calc(100vw-2rem)] pointer-events-auto"
+      className="fixed top-14 end-4 z-[1100] w-80 max-w-[calc(100vw-2rem)] pointer-events-auto"
     >
       <div className="w-full rounded-2xl bg-card border-2 border-primary shadow-xl p-3 space-y-2 text-start">
         <div className="flex items-center justify-between gap-2">

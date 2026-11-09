@@ -172,6 +172,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [previewPin, setPreviewPin] = useState<PreviewPinState | null>(null);
   const isDraggingMarkerRef = useRef(false);
+  const leafletMapRef = useRef<L.Map | null>(null);
 
   const shapingNodeIcon = useMemo(
     () =>
@@ -591,6 +592,12 @@ export const MapView: React.FC<MapViewProps> = ({
           fixingGpsMode={fixingGpsMode}
           onToggleFixingGps={() => setFixingGpsMode((v) => !v)}
           onCenterUserLocation={() => setLocateUserTrigger((n) => n + 1)}
+          onZoomIn={() => {
+            leafletMapRef.current?.zoomIn?.();
+          }}
+          onZoomOut={() => {
+            leafletMapRef.current?.zoomOut?.();
+          }}
           t={t}
         />
 
@@ -633,7 +640,7 @@ export const MapView: React.FC<MapViewProps> = ({
           <div
             role="region"
             aria-label="Выбранный участок дороги"
-            className="absolute top-3 inset-x-0 mx-auto z-[995] max-w-xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-primary rounded-2xl shadow-lg px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+            className="absolute top-3 inset-x-0 mx-auto z-[400] max-w-xl w-[calc(100%-1.5rem)] bg-card/95 backdrop-blur-md border border-primary rounded-2xl shadow-lg px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {selectedLegStop.transport_mode === "walking" ? (
@@ -686,37 +693,45 @@ export const MapView: React.FC<MapViewProps> = ({
           </div>
         )}
 
-        <MapContainer
-          center={[48.95, 19.55]}
-          zoom={8}
-          className="w-full h-full"
+        <div
+          data-testid="leaflet-map-wrapper"
+          className="w-full h-full relative z-0 isolate"
         >
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          <MapViewportController
-            tripSlug={tripSlug}
-            activeDay={activeDay}
-            nearMeMode={nearMeMode}
-            dayPlaces={dayBoundsPlaces}
-            focusedPlaceId={focusedPlaceId}
-            focusedCoords={
-              focusedPlace ? [focusedPlace.lat, focusedPlace.lng] : null
-            }
-            previewCoords={
-              previewPin ? [previewPin.lat, previewPin.lng] : null
-            }
-            selectedLegStopId={selectedLegStopId}
-            selectedLegCoords={selectedLegStop?.leg_coords || null}
-            selectedGroupId={selectedGroupId}
-            selectedGroupCoords={selectedGroupCoords}
-            locateUserTrigger={locateUserTrigger}
-            userCoords={
-              consensus ? [consensus.lat, consensus.lng] : [48.95, 19.55]
-            }
-            onMapClick={handleMapClick}
-          />
+          <MapContainer
+            center={[48.95, 19.55]}
+            zoom={8}
+            zoomControl={false}
+            className="w-full h-full"
+          >
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+            <MapViewportController
+              tripSlug={tripSlug}
+              activeDay={activeDay}
+              nearMeMode={nearMeMode}
+              dayPlaces={dayBoundsPlaces}
+              focusedPlaceId={focusedPlaceId}
+              focusedCoords={
+                focusedPlace ? [focusedPlace.lat, focusedPlace.lng] : null
+              }
+              previewCoords={
+                previewPin ? [previewPin.lat, previewPin.lng] : null
+              }
+              selectedLegStopId={selectedLegStopId}
+              selectedLegCoords={selectedLegStop?.leg_coords || null}
+              selectedGroupId={selectedGroupId}
+              selectedGroupCoords={selectedGroupCoords}
+              locateUserTrigger={locateUserTrigger}
+              userCoords={
+                consensus ? [consensus.lat, consensus.lng] : [48.95, 19.55]
+              }
+              onMapReady={(m) => {
+                leafletMapRef.current = m;
+              }}
+              onMapClick={handleMapClick}
+            />
 
           {legsWithCoords.length > 0
             ? legsWithCoords.map((stop) => {
@@ -1062,7 +1077,8 @@ export const MapView: React.FC<MapViewProps> = ({
               </Marker>
             );
           })}
-        </MapContainer>
+          </MapContainer>
+        </div>
       </div>
     </section>
   );

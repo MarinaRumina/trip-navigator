@@ -728,7 +728,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
       data-testid="day-timeline-container"
       data-panel-snap={sheetSnap}
       style={liveDragStyle}
-      className={`fixed lg:absolute inset-x-0 bottom-0 lg:inset-y-0 lg:inset-x-auto lg:end-0 z-30 flex flex-col lg:flex-row items-stretch overflow-visible ${
+      className={`fixed lg:absolute inset-x-0 bottom-0 lg:inset-y-0 lg:inset-x-auto lg:end-0 z-[500] flex flex-col lg:flex-row items-stretch overflow-visible ${
         dragPreviewPercent !== null
           ? "transition-none"
           : "transition-all duration-200 ease-out"
@@ -751,7 +751,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             : `Панель маршрута (${sheetSnap}%) — потяните или нажмите для переключения`
         }
         title="Потяните за язычок вверх/вниз (0% / 30% / 50% / 75% / 100%) или кликните для открытия на 50%"
-        className="lg:hidden self-center -mt-6 z-30 w-24 h-6 rounded-t-2xl bg-card hover:bg-muted border border-b-0 border-border shadow-md flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing shrink-0 transition-colors"
+        className="lg:hidden self-center -mt-6 z-[500] w-24 h-6 rounded-t-2xl bg-card hover:bg-muted border border-b-0 border-border shadow-md flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing shrink-0 transition-colors"
       >
         <span
           data-testid="bottom-sheet-tap-pill"
@@ -774,7 +774,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
             : `Боковая панель маршрута (${sheetSnap}%) — потяните влево/вправо или нажмите`
         }
         title="Потяните за язычок влево/вправо (0% / 30% / 50% / 75% / 100%) или кликните для открытия на 50%"
-        className="hidden lg:flex items-center justify-center self-center -ms-6 z-30 w-6 h-24 rounded-s-2xl bg-card hover:bg-muted border border-e-0 border-border shadow-md select-none touch-none cursor-grab active:cursor-grabbing shrink-0 transition-colors"
+        className="hidden lg:flex items-center justify-center self-center -ms-6 z-[500] w-6 h-24 rounded-s-2xl bg-card hover:bg-muted border border-e-0 border-border shadow-md select-none touch-none cursor-grab active:cursor-grabbing shrink-0 transition-colors"
       >
         <span
           data-testid="desktop-sidebar-grab-pill"
@@ -789,7 +789,7 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
         className={`w-full flex-1 bg-card border-t lg:border-t-0 lg:border-s flex flex-col h-full overflow-y-auto rounded-t-2xl lg:rounded-none shadow-2xl transition-all duration-200 ${
           isPanelHidden
             ? "translate-y-full lg:translate-y-0 lg:translate-x-full opacity-0 pointer-events-none overflow-hidden p-0 border-0"
-            : "translate-y-0 lg:translate-x-0 opacity-100 p-3 gap-3"
+            : "opacity-100 p-3 gap-3"
         } ${
           isMultiSelectFrameActive
             ? "border-primary ring-2 ring-primary/35"
