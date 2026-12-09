@@ -1,0 +1,221 @@
+/**
+ * Модульный REST API клиент для хранилища билетов (`Ticket Vault`),
+ * синхронизации броней (Gmail / Calendar / PDF), списков Google Maps и участников `trip_members`.
+ */
+import {
+  BookingConflictItem,
+  BookingItem,
+  TicketItem,
+  TripMemberItem,
+} from "../types/cityMode";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+
+async function requestVaultJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(options?.headers || {}),
+    },
+    ...options,
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || `HTTP error ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+/** Формирует URL скачивания/кэширования файла билета в `Ticket Vault`. */
+export function getTicketFileDownloadUrl(tripSlug: string, ticketId: number): string {
+  return `${API_BASE}/api/trips/${tripSlug}/tickets/${ticketId}/file`;
+}
+
+/** Загружает билеты поездки (или конкретной точки `placeId`). */
+export async function fetchPlaceTickets(
+  tripSlug: string,
+  placeId?: number
+): Promise<TicketItem[]> {
+  const qs = placeId !== undefined ? `?place_id=${placeId}` : "";
+  return requestVaultJson<TicketItem[]>(`/api/trips/${tripSlug}/tickets${qs}`);
+}
+
+/** Создает запись билета с опциональной синхронизацией в расходы и `fixed_time_slot`. */
+export async function createPlaceTicket(
+  tripSlug: string,
+  payload: {
+    place_id: number;
+    status: "not_required" | "need_to_buy" | "purchased";
+    slot_date?: string | null;
+    slot_time?: string | null;
+    cost_amount?: number | null;
+    cost_currency?: string;
+    sync_to_expenses?: boolean;
+    payment_date?: string | null;
+    booking_url?: string | null;
+    qr_payload?: string | null;
+    notes?: string | null;
+  }
+): Promise<TicketItem> {
+  return requestVaultJson<TicketItem>(`/api/trips/${tripSlug}/tickets`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Обновляет существующий билет. */
+export async function patchPlaceTicket(
+  tripSlug: string,
+  ticketId: number,
+  payload: Record<string, unknown>
+): Promise<TicketItem> {
+  return requestVaultJson<TicketItem>(
+    `/api/trips/${tripSlug}/tickets/${ticketId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/** Загружает PDF или изображение QR-кода для билета. */
+export async function uploadTicketAttachment(
+  tripSlug: string,
+  ticketId: number,
+  file: File,
+  qrPayload?: string
+): Promise<TicketItem> {
+  const form = new FormData();
+  form.append("file", file);
+  if (qrPayload && qrPayload.trim()) {
+    form.append("qr_payload", qrPayload.trim());
+  }
+  const res = await fetch(
+    `${API_BASE}/api/trips/${tripSlug}/tickets/${ticketId}/file`,
+    {
+      method: "POST",
+      body: form,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await res.text());
+  }
+  return res.json() as Promise<TicketItem>;
+}
+
+/** Удаляет билет из `Ticket Vault`. */
+export async function removePlaceTicket(
+  tripSlug: string,
+  ticketId: number
+): Promise<void> {
+  await requestVaultJson(`/api/trips/${tripSlug}/tickets/${ticketId}`, {
+    method: "DELETE",
+  });
+}
+
+/** Выполняет дельта-синхронизацию папки сохраненных мест Google Maps (`POST /places/sync-google-list`). */
+export async function syncGoogleMapsSavedList(
+  tripSlug: string,
+  url: string
+): Promise<{
+  created_count: number;
+  skipped_existing_count: number;
+  enrichment_deferred: boolean;
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/places/sync-google-list`, {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+}
+
+/** Запрашивает URL подключения Google Calendar + Gmail (`offline` + `consent`). */
+export async function fetchGoogleOfflineConsentUrl(
+  loginHint?: string
+): Promise<{ authorization_url: string; scopes: string[] }> {
+  const qs = loginHint ? `?login_hint=${encodeURIComponent(loginHint)}` : "";
+  return requestVaultJson(`/api/auth/google/consent-url${qs}`);
+}
+
+/** Обменивает OAuth `code` на зашифрованный `google_refresh_token_enc` в профиле пользователя. */
+export async function exchangeGoogleOfflineAuthCode(code: string): Promise<void> {
+  await requestVaultJson("/api/auth/google/exchange-code", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
+/** Загружает список броней поездки и конфликты черновых отелей. */
+export async function fetchTripBookings(tripSlug: string): Promise<{
+  items: BookingItem[];
+  conflicts: BookingConflictItem[];
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/bookings`);
+}
+
+/** Запускает автоимпорт броней из подключенных Gmail и Google Calendar. */
+export async function syncTripBookingsFromGoogle(tripSlug: string): Promise<{
+  imported_count: number;
+  skipped_duplicates: number;
+  imported: BookingItem[];
+  conflicts: BookingConflictItem[];
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/bookings/sync-google`, {
+    method: "POST",
+  });
+}
+
+/** Импортирует бронь из загруженного PDF-ваучера или пересланного текста письма. */
+export async function importTripBookingDocument(
+  tripSlug: string,
+  params: { file?: File | null; rawText?: string }
+): Promise<{
+  booking: BookingItem;
+  deduplicated: boolean;
+  conflicts: BookingConflictItem[];
+}> {
+  const form = new FormData();
+  if (params.file) form.append("file", params.file);
+  if (params.rawText && params.rawText.trim()) {
+    form.append("raw_text", params.rawText.trim());
+  }
+  const res = await fetch(
+    `${API_BASE}/api/trips/${tripSlug}/bookings/import-document`,
+    {
+      method: "POST",
+      body: form,
+    }
+  );
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+/** Обновляет статус брони (например, скрывает конфликтующий черновик `status='cancelled'`). */
+export async function patchTripBooking(
+  tripSlug: string,
+  bookingId: number,
+  payload: Record<string, unknown>
+): Promise<{ booking: BookingItem; conflicts: BookingConflictItem[] }> {
+  return requestVaultJson(`/api/trips/${tripSlug}/bookings/${bookingId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Загружает состав участников поездки (`trip_members`). */
+export async function fetchTripMembersList(
+  tripSlug: string
+): Promise<TripMemberItem[]> {
+  return requestVaultJson<TripMemberItem[]>(`/api/trips/${tripSlug}/members`);
+}
+
+/** Добавляет существующего пользователя в поездку по email с назначением роли. */
+export async function addTripMemberByEmail(
+  tripSlug: string,
+  email: string,
+  role: "owner" | "editor" | "viewer" = "editor"
+): Promise<TripMemberItem> {
+  return requestVaultJson<TripMemberItem>(`/api/trips/${tripSlug}/members`, {
+    method: "POST",
+    body: JSON.stringify({ email, role }),
+  });
+}

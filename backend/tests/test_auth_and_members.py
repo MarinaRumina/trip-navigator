@@ -248,3 +248,28 @@ async def test_trip_members_roles_invites_and_expense_splitting():
             headers={"X-User-Id": str(u_marina["id"])},
         )
         assert rem_vika.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_public_config_exposes_only_frontend_keys_never_server_secrets(
+    isolated_env, monkeypatch
+):
+    """Проверяет, что GET /api/public-config отдает только публичные фронтенд-ключи без утечки серверного ключа."""
+    monkeypatch.setenv("GOOGLE_MAPS_FRONTEND_API_KEY", "AIza_public_front_key")
+    monkeypatch.setenv("GOOGLE_MAPS_MAP_ID", "map_id_city_v2")
+    monkeypatch.setenv("GOOGLE_MAPS_SERVER_API_KEY", "AIza_TOP_SECRET_SERVER_KEY")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "GOCSPX_SECRET_OAUTH")
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/api/public-config")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["google_maps_frontend_api_key"] == "AIza_public_front_key"
+        assert body["google_maps_map_id"] == "map_id_city_v2"
+        assert "google_oauth_client_id" in body
+        raw_json = resp.text
+        assert "AIza_TOP_SECRET_SERVER_KEY" not in raw_json
+        assert "GOCSPX_SECRET_OAUTH" not in raw_json
+        assert "google_maps_server_api_key" not in body
+

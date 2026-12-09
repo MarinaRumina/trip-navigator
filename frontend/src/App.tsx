@@ -45,6 +45,7 @@ import {
   AiEnrichProgressState,
 } from "./components/AiEnrichProgressModal";
 import { AiToastBanner } from "./components/AiToastBanner";
+import { CityModeWorkspace } from "./components/CityModeWorkspace";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
 import { HeaderBar } from "./components/HeaderBar";
@@ -98,6 +99,8 @@ export const App: React.FC = () => {
       id: 1,
       name: "Словакия 2026",
       slug: "slovakia-2026",
+      trip_mode: "roadtrip",
+      map_provider: "leaflet",
       base_currency: "EUR",
       start_date: "2026-10-24",
       end_date: "2026-10-31",
@@ -375,8 +378,12 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleExecuteUndo]);
 
+  const activeTripObj =
+    trips.find((tr) => tr.slug === activeTripSlug) || trips[0] || null;
+  const isCityTripMode = activeTripObj?.trip_mode === "city";
+
   useEffect(() => {
-    if (activeDay === null) {
+    if (isCityTripMode || activeDay === null) {
       setRouteResult(null);
       setDayWeatherMap({});
       return;
@@ -398,7 +405,7 @@ export const App: React.FC = () => {
         setDayWeatherMap(nextMap);
       })
       .catch(() => setDayWeatherMap({}));
-  }, [activeTripSlug, activeDay, places, previewPlaceId]);
+  }, [activeTripSlug, activeDay, places, previewPlaceId, isCityTripMode]);
 
   const handleCreateTrip = async (name: string) => {
     const created = await createNewTrip({ name });
@@ -548,9 +555,6 @@ export const App: React.FC = () => {
       pushActionToast("Точка парковки сброшена");
     }
   };
-
-  const activeTripObj =
-    trips.find((tr) => tr.slug === activeTripSlug) || trips[0] || null;
 
   const activeDayPlan: DayPlan = {
     day_number: activeDay ?? 1,
@@ -1479,122 +1483,141 @@ export const App: React.FC = () => {
         t={t}
       />
 
-      {/* Основная рабочая область: Split-View (Карта + Дневной чеклист справа на lg: / Bottom Sheet на < lg) */}
+      {/* Основная рабочая область: City Mode v2 или сохраненный интерфейс автопутешествия Roadtrip */}
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
-        <MapView
-          tripSlug={activeTripSlug}
-          tripStartDate={activeTripObj?.start_date}
-          places={places}
-          layers={placeLayers}
-          onCreateCustomLayer={handleCreateCustomLayer}
-          activeDay={activeDay}
-          nearMeMode={nearMeMode}
-          wcCoffeeCorridorMode={wcCoffeeCorridorMode}
-          onToggleWcCoffeeCorridor={() => setWcCoffeeCorridorMode((v) => !v)}
-          onSelectDay={(day, nearMe) => {
-            setActiveDay(day);
-            setNearMeMode(Boolean(nearMe));
-            handleClearAllSelection();
-          }}
-          routeGeometry={routeResult?.geometry_coords || []}
-          routeStops={routeResult?.stops || []}
-          focusedPlaceId={focusedPlaceId}
-          selectedLegStopId={selectedLegStopId}
-          onFocusPlace={handleFocusSinglePlace}
-          onSelectLeg={(stopId) => {
-            setSelectedLegStopId(stopId);
-            if (stopId) {
-              setFocusedPlaceId(stopId);
-              setSelectedGroupId(null);
-              setSelectedPlaceIds([]);
-            }
-          }}
-          onClearSelection={handleClearAllSelection}
-          routeGroups={routeGroups}
-          selectedPlaceIds={selectedPlaceIds}
-          selectedGroupId={selectedGroupId}
-          isMultiSelectMode={isMultiSelectMode}
-          onSelectGroup={handleSelectGroupClean}
-          onSelectPlaceMulti={handleSelectPlaceMulti}
-          onLongPressPlace={handleLongPressPlace}
-          onInsertShapingWaypoint={handleInsertShapingWaypoint}
-          onMovePlace={handleMovePlace}
-          consensus={geo.consensus}
-          onManualFixGps={geo.manualOverridePosition}
-          onAddUnplannedPlace={handleAddUnplannedPlace}
-          onOpenPlaceModal={setSelectedPlace}
-          previewPlaceId={previewPlaceId}
-          onTryInRoute={(pid) => setPreviewPlaceId(pid)}
-          t={t}
-        />
-
-        {activeDay !== null && !nearMeMode && (
-          <DayTimelineSheet
-            activeDay={activeDay}
+        {isCityTripMode && activeTripObj ? (
+          <CityModeWorkspace
+            trip={activeTripObj}
             places={places}
-            weatherByPlaceId={dayWeatherMap}
-            layers={placeLayers}
-            routeResult={routeResult}
-            previewPlaceId={previewPlaceId}
-            onSetPreviewPlaceId={setPreviewPlaceId}
-            onAcceptPreviewPlace={handleAcceptPreviewPlace}
-            onTogglePlaceActive={handleTogglePlaceActive}
-            onSwitchAlternative={handleSwitchAlternative}
-            onApplyBranchPreset={handleApplyBranchPreset}
-            onChangeDuration={handleChangePlaceDuration}
-            onChangeLayer={handleChangePlaceLayer}
-            onCreateCustomLayer={handleCreateCustomLayer}
-            onChangeTransportMode={handleChangeTransportMode}
-            onForceKeepPlace={handleForceKeepPlace}
-            onSkipPlace={handleSkipPlace}
-            onPostponePlace={handlePostponePlace}
-            onRestoreSkippedPlace={handleRestoreSkippedPlace}
-            onRenamePlace={handleRenamePlace}
-            onDeletePlace={handleDeletePlace}
-            onReorderPlaces={handleReorderPlaces}
-            onUnloopDay={handleUnloopDay}
-            onOpenPlaceModal={setSelectedPlace}
-            onOpenMorningBriefing={() => setIsMorningBriefingOpen(true)}
-            onShareDayWhatsApp={handleShareDayWhatsApp}
-            onShareDayTelegram={handleShareDayTelegram}
-            focusedPlaceId={focusedPlaceId}
-            selectedLegStopId={selectedLegStopId}
-            onFocusPlace={handleFocusSinglePlace}
-            onSelectLeg={(stopId) => {
-              setSelectedLegStopId(stopId);
-              if (stopId) {
-                setFocusedPlaceId(stopId);
-                setSelectedGroupId(null);
-                setSelectedPlaceIds([]);
-              }
+            locale={locale}
+            onRefreshPlacesAndTrips={refreshTripData}
+            onPlaceUpdatedInList={(upd) => {
+              setPlaces((prev) =>
+                prev.some((p) => p.id === upd.id)
+                  ? prev.map((p) => (p.id === upd.id ? upd : p))
+                  : [...prev, upd]
+              );
             }}
-            routeGroups={routeGroups}
-            selectedPlaceIds={selectedPlaceIds}
-            selectedGroupId={selectedGroupId}
-            isMultiSelectMode={isMultiSelectMode}
-            onToggleMultiSelectMode={() => {
-              setIsMultiSelectMode((prev) => {
-                const next = !prev;
-                if (!next) setSelectedPlaceIds([]);
-                return next;
-              });
-            }}
-            onSelectPlaceMulti={handleSelectPlaceMulti}
-            onLongPressPlace={handleLongPressPlace}
-            onClearMultiSelect={handleClearAllSelection}
-            onSelectGroup={handleSelectGroupClean}
-            onCreateRouteGroup={handleCreateRouteGroup}
-            onAddPlacesToGroup={handleAddPlacesToGroup}
-            onRemovePlaceFromGroup={handleRemovePlaceFromGroup}
-            onToggleCollapseGroup={handleToggleCollapseGroup}
-            onDeleteRouteGroup={handleDeleteRouteGroup}
-            canUndo={undoStack.length > 0}
-            undoLabel={undoStack[0]?.label ?? null}
-            onUndo={handleExecuteUndo}
-            hotelLinks={hotelLinks}
-            onLoadHotelLinks={handleLoadHotelLinks}
-            t={t}
+            onNotify={(msg) => pushActionToast(msg)}
           />
+        ) : (
+          <>
+            <MapView
+              tripSlug={activeTripSlug}
+              tripStartDate={activeTripObj?.start_date}
+              places={places}
+              layers={placeLayers}
+              onCreateCustomLayer={handleCreateCustomLayer}
+              activeDay={activeDay}
+              nearMeMode={nearMeMode}
+              wcCoffeeCorridorMode={wcCoffeeCorridorMode}
+              onToggleWcCoffeeCorridor={() => setWcCoffeeCorridorMode((v) => !v)}
+              onSelectDay={(day, nearMe) => {
+                setActiveDay(day);
+                setNearMeMode(Boolean(nearMe));
+                handleClearAllSelection();
+              }}
+              routeGeometry={routeResult?.geometry_coords || []}
+              routeStops={routeResult?.stops || []}
+              focusedPlaceId={focusedPlaceId}
+              selectedLegStopId={selectedLegStopId}
+              onFocusPlace={handleFocusSinglePlace}
+              onSelectLeg={(stopId) => {
+                setSelectedLegStopId(stopId);
+                if (stopId) {
+                  setFocusedPlaceId(stopId);
+                  setSelectedGroupId(null);
+                  setSelectedPlaceIds([]);
+                }
+              }}
+              onClearSelection={handleClearAllSelection}
+              routeGroups={routeGroups}
+              selectedPlaceIds={selectedPlaceIds}
+              selectedGroupId={selectedGroupId}
+              isMultiSelectMode={isMultiSelectMode}
+              onSelectGroup={handleSelectGroupClean}
+              onSelectPlaceMulti={handleSelectPlaceMulti}
+              onLongPressPlace={handleLongPressPlace}
+              onInsertShapingWaypoint={handleInsertShapingWaypoint}
+              onMovePlace={handleMovePlace}
+              consensus={geo.consensus}
+              onManualFixGps={geo.manualOverridePosition}
+              onAddUnplannedPlace={handleAddUnplannedPlace}
+              onOpenPlaceModal={setSelectedPlace}
+              previewPlaceId={previewPlaceId}
+              onTryInRoute={(pid) => setPreviewPlaceId(pid)}
+              t={t}
+            />
+
+            {activeDay !== null && !nearMeMode && (
+              <DayTimelineSheet
+                activeDay={activeDay}
+                places={places}
+                weatherByPlaceId={dayWeatherMap}
+                layers={placeLayers}
+                routeResult={routeResult}
+                previewPlaceId={previewPlaceId}
+                onSetPreviewPlaceId={setPreviewPlaceId}
+                onAcceptPreviewPlace={handleAcceptPreviewPlace}
+                onTogglePlaceActive={handleTogglePlaceActive}
+                onSwitchAlternative={handleSwitchAlternative}
+                onApplyBranchPreset={handleApplyBranchPreset}
+                onChangeDuration={handleChangePlaceDuration}
+                onChangeLayer={handleChangePlaceLayer}
+                onCreateCustomLayer={handleCreateCustomLayer}
+                onChangeTransportMode={handleChangeTransportMode}
+                onForceKeepPlace={handleForceKeepPlace}
+                onSkipPlace={handleSkipPlace}
+                onPostponePlace={handlePostponePlace}
+                onRestoreSkippedPlace={handleRestoreSkippedPlace}
+                onRenamePlace={handleRenamePlace}
+                onDeletePlace={handleDeletePlace}
+                onReorderPlaces={handleReorderPlaces}
+                onUnloopDay={handleUnloopDay}
+                onOpenPlaceModal={setSelectedPlace}
+                onOpenMorningBriefing={() => setIsMorningBriefingOpen(true)}
+                onShareDayWhatsApp={handleShareDayWhatsApp}
+                onShareDayTelegram={handleShareDayTelegram}
+                focusedPlaceId={focusedPlaceId}
+                selectedLegStopId={selectedLegStopId}
+                onFocusPlace={handleFocusSinglePlace}
+                onSelectLeg={(stopId) => {
+                  setSelectedLegStopId(stopId);
+                  if (stopId) {
+                    setFocusedPlaceId(stopId);
+                    setSelectedGroupId(null);
+                    setSelectedPlaceIds([]);
+                  }
+                }}
+                routeGroups={routeGroups}
+                selectedPlaceIds={selectedPlaceIds}
+                selectedGroupId={selectedGroupId}
+                isMultiSelectMode={isMultiSelectMode}
+                onToggleMultiSelectMode={() => {
+                  setIsMultiSelectMode((prev) => {
+                    const next = !prev;
+                    if (!next) setSelectedPlaceIds([]);
+                    return next;
+                  });
+                }}
+                onSelectPlaceMulti={handleSelectPlaceMulti}
+                onLongPressPlace={handleLongPressPlace}
+                onClearMultiSelect={handleClearAllSelection}
+                onSelectGroup={handleSelectGroupClean}
+                onCreateRouteGroup={handleCreateRouteGroup}
+                onAddPlacesToGroup={handleAddPlacesToGroup}
+                onRemovePlaceFromGroup={handleRemovePlaceFromGroup}
+                onToggleCollapseGroup={handleToggleCollapseGroup}
+                onDeleteRouteGroup={handleDeleteRouteGroup}
+                canUndo={undoStack.length > 0}
+                undoLabel={undoStack[0]?.label ?? null}
+                onUndo={handleExecuteUndo}
+                hotelLinks={hotelLinks}
+                onLoadHotelLinks={handleLoadHotelLinks}
+                t={t}
+              />
+            )}
+          </>
         )}
       </main>
 

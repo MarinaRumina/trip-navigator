@@ -247,6 +247,21 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "TripPilot Backend"}
 
 
+@app.get("/api/public-config")
+def get_public_client_config() -> dict[str, str]:
+    """Отдает строго публичные клиентские параметры карт и OAuth без раскрытия серверных секретов.
+
+    Позволяет фронтенду инициализировать Google Maps JS API (`Map ID`, публичный Referrer-restricted ключ)
+    и Google Sign-In без дублирования ключей в `frontend/.env`. Серверные секреты
+    (`GOOGLE_MAPS_SERVER_API_KEY`, `GOOGLE_CLIENT_SECRET`, `GEMINI_API_KEY`) никогда не включаются в ответ.
+    """
+    return {
+        "google_maps_frontend_api_key": os.getenv("GOOGLE_MAPS_FRONTEND_API_KEY", "").strip(),
+        "google_maps_map_id": os.getenv("GOOGLE_MAPS_MAP_ID", "").strip(),
+        "google_oauth_client_id": os.getenv("GOOGLE_CLIENT_ID", "").strip(),
+    }
+
+
 @app.get("/uploads/{trip_slug}/{filename}")
 def serve_uploaded_photo(trip_slug: str, filename: str):
     """Отдает загруженную пользователем фотографию из папки `data/trips/{trip_slug}/uploads/`."""

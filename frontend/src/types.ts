@@ -76,29 +76,66 @@ export interface TripSettings {
   id: number;
   name: string;
   slug: string;
+  trip_mode?: "city" | "roadtrip";
+  map_provider?: "google" | "leaflet";
+  base_city_name?: string | null;
+  base_lat?: number | null;
+  base_lng?: number | null;
+  timezone?: string;
   base_currency: CurrencyCode;
   start_date: string;
   end_date: string;
   fx_rates: Record<string, number>;
+  google_saved_list_url?: string | null;
+}
+
+/** Элемент мультикатегории места (TripPilot 2.0). */
+export interface PlaceCategoryBadge {
+  category: string;
+  is_primary: boolean;
+}
+
+/** Окно работы локации внутри дня (поддерживает перерыв на сиесту). */
+export interface PlaceTimeInterval {
+  open_time: string;
+  close_time: string;
+}
+
+/** Изолированный блок расписания и логистики места (TripPilot 2.0). */
+export interface PlaceLogisticsData {
+  weekly_hours?: Record<string, PlaceTimeInterval[]>;
+  closed_weekdays?: string[];
+  last_entry_offset_min?: number;
+  seasonal_or_gated?: boolean;
+  access_restrictions?: string[];
+  adult_ticket_price?: string | null;
+  official_ticket_url?: string | null;
+  reservation_required?: boolean;
 }
 
 /** Точка маршрута или локация на карте. */
 export interface Place {
   id: number;
   slug: string;
+  google_place_id?: string | null;
   name: string;
+  local_name?: string | null;
+  address?: string | null;
   lat: number;
   lng: number;
+  environment?: "indoor" | "outdoor" | "mixed";
   elevation_m?: number | null;
   day_number: number | null;
   sort_order: number;
   layer_category: LayerCategory;
+  categories?: PlaceCategoryBadge[];
   is_optional?: boolean;
   branch_group?: string | null;
   branch_option?: number | null;
   transport_mode?: TransportMode;
   linked_place_id?: number | null;
   status: PlaceStatus;
+  visit_status?: "unvisited" | "visited" | "skipped";
   is_active_in_route: boolean;
   is_unplanned: boolean;
   skip_reason: string | null;
@@ -108,7 +145,18 @@ export interface Place {
   close_time: string | null;
   requires_daylight: boolean;
   planned_duration_min: number;
+  official_website?: string | null;
+  google_maps_url?: string | null;
+  photo_url?: string | null;
   external_links: ExternalLink[];
+  user_notes?: string | null;
+  logistics?: PlaceLogisticsData;
+  locked_fields?: string[];
+  ai_practical_tips?: string | null;
+  ai_story?: string | null;
+  verification_source?: string;
+  ai_verified_at?: string | null;
+  source?: string;
   arrived_at: string | null;
   departed_at: string | null;
   actual_duration_min: number | null;

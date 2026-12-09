@@ -1,0 +1,304 @@
+/**
+ * Вкладка «Пул опций» и ручного добавления точек (`OptionsPoolTab`).
+ *
+ * Отвечает за:
+ * - Живой поиск `Places Autocomplete` со строгим удержанием одного `session_token`
+ *   на всю сессию набора текста (`AutocompleteSessionManager`) и сбросом токена
+ *   только после выбора конкретной подсказки;
+ * - Включение режима «Поставить точку на карте» (`source = 'map_pin'`) без вызовов внешних API;
+ * - Фильтрацию доступных опций дня по мультикатегориям и добавление точки в выбранный День N.
+ */
+import React, { useRef, useState } from "react";
+import {
+  MapPin,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
+import { Place } from "../../types";
+import {
+  AutocompleteSuggestion,
+  PlaceCategoryCode,
+} from "../../types/cityMode";
+import { extractPlaceCategories } from "../../utils/cityLayerFilters";
+import { AutocompleteSessionManager } from "../../utils/polylineCodec";
+import {
+  ALL_CITY_CATEGORY_CODES,
+  CITY_CATEGORIES_META,
+  CategorySvgIcon,
+} from "../map/CategoryIconBadge";
+
+export interface OptionsPoolTabProps {
+  dayNumber: number;
+  activeOptions: Place[];
+  allPlaces: Place[];
+  plannedPlaceIds: Set<number>;
+  isMapPinPlacementMode: boolean;
+  onToggleMapPinPlacementMode: () => void;
+  onSearchAutocomplete: (
+    query: string,
+    sessionToken: string
+  ) => Promise<AutocompleteSuggestion[]>;
+  onCreatePlaceFromSuggestion: (
+    suggestion: AutocompleteSuggestion,
+    addToCurrentDay: boolean
+  ) => Promise<void>;
+  onAddPlaceToDay: (placeId: number) => Promise<void>;
+  onSelectOptionPlace: (place: Place) => void;
+}
+
+/**
+ * Рендерит вкладку «Пул опций» с экономным поиском Autocomplete и фильтрами категорий.
+ */
+export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
+  dayNumber,
+  activeOptions,
+  allPlaces,
+  plannedPlaceIds,
+  isMapPinPlacementMode,
+  onToggleMapPinPlacementMode,
+  onSearchAutocomplete,
+  onCreatePlaceFromSuggestion,
+  onAddPlaceToDay,
+  onSelectOptionPlace,
+}) => {
+  const sessionManagerRef = useRef(new AutocompleteSessionManager());
+  const [searchQuery, setSearchQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<AutocompleteSuggestion[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<
+    PlaceCategoryCode | "all"
+  >("all");
+
+  const handleQueryChange = async (nextVal: string) => {
+    setSearchQuery(nextVal);
+    const trimmed = nextVal.trim();
+    if (trimmed.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    const token = sessionManagerRef.current.getOrCreateToken();
+    setIsSearching(true);
+    try {
+      const items = await onSearchAutocomplete(trimmed, token);
+      setSuggestions(items);
+    } catch {
+      setSuggestions([]);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handlePickSuggestion = async (
+    suggestion: AutocompleteSuggestion,
+    addToDay: boolean
+  ) => {
+    // Схлопываем сессию ввода и сбрасываем session_token только при выборе подсказки
+    sessionManagerRef.current.consumeAndReset();
+    setSearchQuery("");
+    setSuggestions([]);
+    await onCreatePlaceFromSuggestion(suggestion, addToDay);
+  };
+
+  // Формируем единый пул не запланированных на этот день опций
+  const poolSource =
+    activeOptions.length > 0
+      ? activeOptions
+      : allPlaces.filter(
+          (p) => !plannedPlaceIds.has(p.id) && p.visit_status !== "visited"
+        );
+
+  const filteredPool = poolSource.filter((pl) => {
+    if (plannedPlaceIds.has(pl.id)) return false;
+    if (selectedCategory === "all") return true;
+    const cats = extractPlaceCategories(pl);
+    return cats.includes(selectedCategory);
+  });
+
+  return (
+    <div data-testid="city-options-pool-tab" className="p-3 space-y-3">
+      {/* Поиск Google Places Autocomplete с единым session_token + кнопка пина на карте */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              data-testid="city-autocomplete-input"
+              value={searchQuery}
+              onChange={(e) => handleQueryChange(e.target.value)}
+              placeholder="Поиск места или адреса..."
+              className="w-full bg-surface text-foreground border border-border rounded-xl ps-8 pe-7 py-2 text-xs font-medium"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Очистить поиск"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSuggestions([]);
+                }}
+                className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            data-testid="toggle-map-pin-mode-btn"
+            onClick={onToggleMapPinPlacementMode}
+            title="Поставить произвольную точку кликом на карте"
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors shrink-0 ${
+              isMapPinPlacementMode
+                ? "bg-accent text-accent-foreground border-border"
+                : "bg-surface hover:bg-muted text-foreground border-border"
+            }`}
+          >
+            <MapPin className="w-3.5 h-3.5 text-primary" />
+            <span>На карте</span>
+          </button>
+        </div>
+
+        {/* Выпадающий список подсказок Autocomplete */}
+        {(isSearching || suggestions.length > 0) && (
+          <div
+            data-testid="city-autocomplete-dropdown"
+            className="rounded-xl bg-card border border-border shadow-md divide-y divide-border overflow-hidden"
+          >
+            {isSearching && suggestions.length === 0 && (
+              <div className="px-3 py-2 text-xs text-muted-foreground">
+                Поиск подсказок...
+              </div>
+            )}
+            {suggestions.map((sug) => (
+              <div
+                key={sug.google_place_id}
+                data-testid={`autocomplete-item-${sug.google_place_id}`}
+                className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-surface text-xs"
+              >
+                <button
+                  type="button"
+                  data-testid={`pick-suggestion-pool-${sug.google_place_id}`}
+                  onClick={() => handlePickSuggestion(sug, false)}
+                  className="min-w-0 flex-1 text-start"
+                >
+                  <div className="font-semibold text-foreground truncate">
+                    {sug.main_text}
+                  </div>
+                  {sug.secondary_text && (
+                    <div className="text-[11px] text-muted-foreground truncate">
+                      {sug.secondary_text}
+                    </div>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-testid={`pick-suggestion-day-${sug.google_place_id}`}
+                  onClick={() => handlePickSuggestion(sug, true)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-accent text-accent-foreground font-semibold text-[11px] shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>В Д{dayNumber}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Чипсы фильтрации по категориям */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <button
+          type="button"
+          onClick={() => setSelectedCategory("all")}
+          className={`px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${
+            selectedCategory === "all"
+              ? "bg-accent text-accent-foreground border-border"
+              : "bg-surface text-foreground border-border"
+          }`}
+        >
+          Все ({poolSource.length})
+        </button>
+        {ALL_CITY_CATEGORY_CODES.map((cat) => {
+          const meta = CITY_CATEGORIES_META[cat];
+          const active = selectedCategory === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              data-testid={`pool-filter-${cat}`}
+              onClick={() => setSelectedCategory(cat)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${
+                active
+                  ? "bg-accent text-accent-foreground border-border"
+                  : "bg-surface text-foreground border-border"
+              }`}
+            >
+              <CategorySvgIcon category={cat} className="w-3 h-3" />
+              <span>{meta.labelRu}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Карточки пула опций */}
+      <div className="space-y-2">
+        {filteredPool.length === 0 ? (
+          <div className="p-4 rounded-xl bg-surface border border-border text-xs text-muted-foreground text-center">
+            Нет доступных локаций по выбранному фильтру. Используйте поиск выше или импортируйте список Google Maps.
+          </div>
+        ) : (
+          filteredPool.map((place) => {
+            const cats = extractPlaceCategories(place);
+            return (
+              <div
+                key={place.id}
+                data-testid={`option-card-${place.id}`}
+                className="p-2.5 rounded-xl bg-card border border-border flex items-center justify-between gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectOptionPlace(place)}
+                  className="min-w-0 flex-1 text-start space-y-1"
+                >
+                  <div className="text-xs font-bold text-foreground truncate">
+                    {place.name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                    {cats.map((c) => (
+                      <span
+                        key={c}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-surface border border-border text-foreground"
+                      >
+                        <CategorySvgIcon category={c} className="w-3 h-3" />
+                        <span>{CITY_CATEGORIES_META[c]?.labelRu || c}</span>
+                      </span>
+                    ))}
+                    <span>• {place.planned_duration_min || 60} мин</span>
+                  </div>
+                  {place.user_notes && (
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {place.user_notes}
+                    </p>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`add-option-to-day-${place.id}`}
+                  onClick={() => onAddPlaceToDay(place.id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface hover:bg-accent hover:text-accent-foreground text-primary border border-border text-xs font-semibold shrink-0 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>В Д{dayNumber}</span>
+                </button>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};

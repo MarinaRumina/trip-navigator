@@ -1,0 +1,686 @@
+/**
+ * Единое рабочее пространство городского режима TripPilot 2.0 (`CityModeWorkspace`).
+ *
+ * Архитектурные гарантии:
+ * - Экземпляр карты `<MapViewport />` постоянно смонтирован в DOM и никогда не размонтируется
+ *   при смене вкладок `Маршрут дня / Пул опций`, движении мобильной шторки `Bottom Sheet`,
+ *   открытии карточки `PlaceDetailSheet` или переключении в полевой режим `Walk Mode` (`0` лишних `Map Load`);
+ * - Split-View на десктопе (`lg:flex-row`, панель слева `lg:w-[420px]`) и 3-уровневый
+ *   `Bottom Sheet` на смартфоне (`20%` обзор карты, `50%` карта + список, `90%` полный список).
+ */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ListOrdered, Sparkles } from "lucide-react";
+import {
+  addStopToCityDay,
+  createCityPlace,
+  deleteCityDayStop,
+  fetchCityDayContext,
+  fetchCityTripDays,
+  fetchLegLiveNavigationLink,
+  fetchPlacesAutocomplete,
+  fetchPublicClientConfig,
+  patchCityDayMeta,
+  patchCityDayStop,
+  patchCityRouteLeg,
+  patchTripSettingsV2,
+  reorderCityDayStops,
+} from "../services/cityModeApi";
+import { fetchTripBookings } from "../services/ticketsAndImportsApi";
+import { Place, SupportedLocale, TripSettings } from "../types";
+import {
+  AutocompleteSuggestion,
+  BookingConflictItem,
+  BookingItem,
+  CityDayStop,
+  CityLegViaPoint,
+  CityMapLayerId,
+  CitySuggestedFix,
+  CityTransportMode,
+  CityTripDaySummary,
+  DayContextResponse,
+  MapProviderId,
+  PublicClientConfig,
+} from "../types/cityMode";
+import {
+  DEFAULT_ENABLED_CITY_LAYERS,
+  ResolvedCityMapPin,
+  resolveVisibleCityMapPins,
+} from "../utils/cityLayerFilters";
+import { CityDayTimelineTab } from "./itinerary/CityDayTimelineTab";
+import { CityDayTopBar } from "./itinerary/CityDayTopBar";
+import { OptionsPoolTab } from "./itinerary/OptionsPoolTab";
+import { TripImportsAndMembersModal } from "./itinerary/TripImportsAndMembersModal";
+import { CityCameraFocusRequest } from "./map/LeafletCityMapAdapter";
+import { MapViewport } from "./map/MapViewport";
+import { PlaceDetailSheet } from "./place/PlaceDetailSheet";
+import { NearbyFreeHourModal } from "./walkmode/NearbyFreeHourModal";
+import { WalkModeHUD } from "./walkmode/WalkModeHUD";
+
+export type MobileSheetSnapLevel = 20 | 50 | 90;
+
+export interface CityModeWorkspaceProps {
+  trip: TripSettings;
+  places: Place[];
+  locale: SupportedLocale;
+  onRefreshPlacesAndTrips: () => Promise<void>;
+  onPlaceUpdatedInList: (updated: Place) => void;
+  onNotify: (msg: string) => void;
+}
+
+const SNAP_HEIGHT_CLASS: Record<MobileSheetSnapLevel, string> = {
+  20: "h-[20vh]",
+  50: "h-[50vh]",
+  90: "h-[88vh]",
+};
+
+/**
+ * Рендерит адаптивное рабочее пространство для поездок с `trip_mode === 'city'`.
+ */
+export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
+  trip,
+  places,
+  locale,
+  onRefreshPlacesAndTrips,
+  onPlaceUpdatedInList,
+  onNotify,
+}) => {
+  const [publicConfig, setPublicConfig] = useState<PublicClientConfig | null>(
+    null
+  );
+  const [days, setDays] = useState<CityTripDaySummary[]>([]);
+  const [activeDayNumber, setActiveDayNumber] = useState<number>(1);
+  const [dayContext, setDayContext] = useState<DayContextResponse | null>(null);
+  const [bookings, setBookings] = useState<BookingItem[]>([]);
+  const [bookingConflicts, setBookingConflicts] = useState<
+    BookingConflictItem[]
+  >([]);
+
+  const [enabledLayers, setEnabledLayers] = useState<
+    Record<CityMapLayerId, boolean>
+  >(DEFAULT_ENABLED_CITY_LAYERS);
+  const [mapProvider, setMapProvider] = useState<MapProviderId>(
+    trip.map_provider || "google"
+  );
+  const [activePlannerTab, setActivePlannerTab] = useState<"timeline" | "pool">(
+    "timeline"
+  );
+  const [mobileSnap, setMobileSnap] = useState<MobileSheetSnapLevel>(50);
+  const [isWalkMode, setIsWalkMode] = useState(false);
+
+  const [selectedPlaceId, setSelectedPlaceId] = useState<number | null>(null);
+  const [detailPlaceId, setDetailPlaceId] = useState<number | null>(null);
+  const [isMapPinPlacementMode, setIsMapPinPlacementMode] = useState(false);
+  const [isImportsModalOpen, setIsImportsModalOpen] = useState(false);
+  const [isNearbyModalOpen, setIsNearbyModalOpen] = useState(false);
+
+  const [fitDayTrigger, setFitDayTrigger] = useState(0);
+  const [focusRequest, setFocusRequest] =
+    useState<CityCameraFocusRequest | null>(null);
+  const focusSeqRef = useRef(0);
+
+  useEffect(() => {
+    setMapProvider(trip.map_provider || "google");
+  }, [trip.slug, trip.map_provider]);
+
+  useEffect(() => {
+    fetchPublicClientConfig()
+      .then(setPublicConfig)
+      .catch(() => setPublicConfig(null));
+  }, []);
+
+  const loadDaysAndBookings = useCallback(async () => {
+    try {
+      const [daysList, bookingsRes] = await Promise.all([
+        fetchCityTripDays(trip.slug),
+        fetchTripBookings(trip.slug).catch(() => ({ items: [], conflicts: [] })),
+      ]);
+      setDays(daysList);
+      setBookings(bookingsRes.items || []);
+      setBookingConflicts(bookingsRes.conflicts || []);
+      if (
+        daysList.length > 0 &&
+        !daysList.some((d) => d.day_number === activeDayNumber)
+      ) {
+        setActiveDayNumber(daysList[0].day_number);
+      }
+    } catch {
+      /* офлайн-режим */
+    }
+  }, [trip.slug, activeDayNumber]);
+
+  const loadDayContext = useCallback(async () => {
+    try {
+      const ctx = await fetchCityDayContext(trip.slug, activeDayNumber);
+      setDayContext(ctx);
+      if (ctx.day.suggest_luggage_layer) {
+        setEnabledLayers((prev) => ({ ...prev, luggage: true }));
+      }
+    } catch {
+      /* офлайн-режим */
+    }
+  }, [trip.slug, activeDayNumber]);
+
+  useEffect(() => {
+    void loadDaysAndBookings();
+  }, [loadDaysAndBookings]);
+
+  useEffect(() => {
+    void loadDayContext();
+  }, [loadDayContext]);
+
+  const placesById = useMemo(() => {
+    const map: Record<number, Place> = {};
+    places.forEach((p) => {
+      map[p.id] = p;
+    });
+    (dayContext?.active_options || []).forEach((p) => {
+      if (!map[p.id]) map[p.id] = p;
+    });
+    (dayContext?.muted_places || []).forEach((m) => {
+      if (!map[m.place.id]) map[m.place.id] = m.place;
+    });
+    return map;
+  }, [places, dayContext]);
+
+  const bookingsById = useMemo(() => {
+    const map: Record<number, BookingItem> = {};
+    bookings.forEach((b) => {
+      map[b.id] = b;
+    });
+    return map;
+  }, [bookings]);
+
+  const visiblePins = useMemo(
+    () =>
+      resolveVisibleCityMapPins(
+        dayContext,
+        enabledLayers,
+        placesById,
+        bookingsById
+      ),
+    [dayContext, enabledLayers, placesById, bookingsById]
+  );
+
+  const plannedPlaceIds = useMemo(() => {
+    const ids = new Set<number>();
+    (dayContext?.stops || []).forEach((s) => {
+      if (s.place_id) ids.add(s.place_id);
+    });
+    return ids;
+  }, [dayContext]);
+
+  const defaultCenter: [number, number] = useMemo(() => {
+    if (dayContext?.weather_and_daylight) {
+      return [
+        dayContext.weather_and_daylight.base_lat,
+        dayContext.weather_and_daylight.base_lng,
+      ];
+    }
+    if (trip.base_lat && trip.base_lng) {
+      return [trip.base_lat, trip.base_lng];
+    }
+    const firstStop = dayContext?.stops[0];
+    if (firstStop) return [firstStop.lat, firstStop.lng];
+    return [40.8518, 14.2681];
+  }, [dayContext, trip.base_lat, trip.base_lng]);
+
+  const triggerFocus = (lat: number, lng: number, source: "pin" | "list") => {
+    focusSeqRef.current += 1;
+    setFocusRequest({ lat, lng, source, seq: focusSeqRef.current });
+  };
+
+  // Клик по маркеру на карте: НЕ меняет зум, просто открывает карточку места
+  const handleSelectPinOnMap = (pin: ResolvedCityMapPin) => {
+    triggerFocus(pin.lat, pin.lng, "pin");
+    if (pin.placeId) {
+      setSelectedPlaceId(pin.placeId);
+      setDetailPlaceId(pin.placeId);
+    }
+  };
+
+  // Клик по карточке в списке: мягкий panTo (зум до 15 только если был мелким < 14)
+  const handleSelectStopFromList = (stop: CityDayStop) => {
+    if (stop.place_id) setSelectedPlaceId(stop.place_id);
+    triggerFocus(stop.lat, stop.lng, "list");
+  };
+
+  const handleChangeProvider = async (nextProvider: MapProviderId) => {
+    setMapProvider(nextProvider);
+    try {
+      await patchTripSettingsV2(trip.slug, { map_provider: nextProvider });
+    } catch {
+      /* игнорируем при офлайне */
+    }
+  };
+
+  const handleOpenLiveNavigation = async (legId: number) => {
+    const requestAndOpen = async (coords?: { lat: number; lng: number }) => {
+      try {
+        const res = await fetchLegLiveNavigationLink(trip.slug, legId, coords);
+        window.open(res.navigation_url, "_blank", "noopener,noreferrer");
+      } catch (e) {
+        onNotify(`Не удалось построить ссылку навигации: ${(e as Error).message}`);
+      }
+    };
+
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          void requestAndOpen({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          }),
+        () => void requestAndOpen(),
+        { timeout: 3000, maximumAge: 60000 }
+      );
+    } else {
+      await requestAndOpen();
+    }
+  };
+
+  const handleApplySuggestedFix = async (fix: CitySuggestedFix) => {
+    try {
+      if (fix.fix_type === "switch_leg_mode" && fix.leg_id && fix.to_mode) {
+        const nextCtx = await patchCityRouteLeg(trip.slug, fix.leg_id, {
+          transport_mode: fix.to_mode,
+        });
+        setDayContext(nextCtx);
+        onNotify(`Переход переключен на ${fix.to_mode}`);
+        return;
+      }
+      if (
+        fix.fix_type === "swap_stops" &&
+        fix.stop_id &&
+        fix.swap_with_stop_id &&
+        dayContext
+      ) {
+        const ids = dayContext.stops.map((s) => s.id);
+        const idxA = ids.indexOf(fix.stop_id);
+        const idxB = ids.indexOf(fix.swap_with_stop_id);
+        if (idxA >= 0 && idxB >= 0) {
+          ids[idxA] = fix.swap_with_stop_id;
+          ids[idxB] = fix.stop_id;
+          const nextCtx = await reorderCityDayStops(
+            trip.slug,
+            activeDayNumber,
+            ids
+          );
+          setDayContext(nextCtx);
+          onNotify("Точки поменяны местами");
+        }
+        return;
+      }
+      if (
+        fix.fix_type === "replace_with_option" &&
+        fix.stop_id &&
+        fix.replacement_place_id &&
+        dayContext
+      ) {
+        const targetStop = dayContext.stops.find((s) => s.id === fix.stop_id);
+        const targetIdx = targetStop?.order_index;
+        await deleteCityDayStop(trip.slug, activeDayNumber, fix.stop_id);
+        const nextCtx = await addStopToCityDay(trip.slug, activeDayNumber, {
+          place_id: fix.replacement_place_id,
+          order_index: targetIdx,
+          planned_duration_min: fix.planned_duration_min || 60,
+        });
+        setDayContext(nextCtx);
+        onNotify(`Заменено на «${fix.replacement_name || "новую точку"}»`);
+      }
+    } catch (e) {
+      onNotify(`Не удалось применить решение: ${(e as Error).message}`);
+    }
+  };
+
+  const handleMapPinDrop = async (lat: number, lng: number) => {
+    setIsMapPinPlacementMode(false);
+    try {
+      const created = await createCityPlace(trip.slug, {
+        name: `Точка на карте (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+        lat,
+        lng,
+        source: "map_pin",
+        categories: ["sight"],
+        primary_category: "sight",
+      });
+      await onRefreshPlacesAndTrips();
+      await loadDayContext();
+      setSelectedPlaceId(created.id);
+      setDetailPlaceId(created.id);
+      onNotify("Произвольная точка создана на карте без расхода квот API");
+    } catch (e) {
+      onNotify(`Ошибка создания точки: ${(e as Error).message}`);
+    }
+  };
+
+  const handleCreateFromSuggestion = async (
+    sug: AutocompleteSuggestion,
+    addToCurrentDay: boolean
+  ) => {
+    try {
+      const created = await createCityPlace(trip.slug, {
+        name: sug.main_text || sug.full_text,
+        lat: defaultCenter[0],
+        lng: defaultCenter[1],
+        google_place_id: sug.google_place_id,
+        address: sug.secondary_text || sug.full_text,
+        source: "autocomplete",
+        categories: ["sight"],
+        primary_category: "sight",
+      });
+      if (addToCurrentDay) {
+        const nextCtx = await addStopToCityDay(trip.slug, activeDayNumber, {
+          place_id: created.id,
+        });
+        setDayContext(nextCtx);
+        setActivePlannerTab("timeline");
+      }
+      await onRefreshPlacesAndTrips();
+      await loadDayContext();
+      onNotify(`Добавлено: «${created.name}»`);
+    } catch (e) {
+      onNotify(`Не удалось добавить место: ${(e as Error).message}`);
+    }
+  };
+
+  const detailPlace = detailPlaceId ? placesById[detailPlaceId] || null : null;
+
+  return (
+    <div
+      data-testid="city-mode-workspace"
+      className="flex-1 flex flex-col w-full h-full overflow-hidden bg-background"
+    >
+      {/* Верхняя панель дня: дни, погода, закат, багаж, импорт, Walk Mode */}
+      <CityDayTopBar
+        days={days}
+        activeDayNumber={activeDayNumber}
+        onSelectDay={(d) => {
+          setActiveDayNumber(d);
+          setSelectedPlaceId(null);
+        }}
+        weatherAndDaylight={dayContext?.weather_and_daylight || null}
+        isAccommodationChangeDay={Boolean(
+          dayContext?.day.is_accommodation_change_day
+        )}
+        isLuggageLayerEnabled={Boolean(enabledLayers.luggage)}
+        onEnableLuggageLayer={() =>
+          setEnabledLayers((prev) => ({ ...prev, luggage: !prev.luggage }))
+        }
+        isWalkMode={isWalkMode}
+        onToggleWalkMode={setIsWalkMode}
+        onOpenImportsAndMembers={() => setIsImportsModalOpen(true)}
+      />
+
+      {/* Рабочая область: слева панель на десктопе / снизу 3-snap шторка на мобильном + постоянно смонтированная карта */}
+      <div className="flex-1 relative flex flex-col lg:flex-row overflow-hidden">
+        {!isWalkMode && (
+          <aside
+            data-testid="city-planner-sheet"
+            className={`order-2 lg:order-1 w-full lg:w-[420px] lg:h-full ${SNAP_HEIGHT_CLASS[mobileSnap]} shrink-0 bg-card border-t lg:border-t-0 lg:border-e border-border flex flex-col z-[500] transition-all`}
+          >
+            {/* Мобильный переключатель 3 уровней Bottom Sheet (20% / 50% / 90%) */}
+            <div className="lg:hidden flex items-center justify-center gap-1.5 py-1.5 border-b border-border bg-surface text-[11px]">
+              {([20, 50, 90] as MobileSheetSnapLevel[]).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  data-testid={`sheet-snap-${lvl}`}
+                  onClick={() => setMobileSnap(lvl)}
+                  className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                    mobileSnap === lvl
+                      ? "bg-accent text-accent-foreground"
+                      : "bg-card text-muted-foreground border border-border"
+                  }`}
+                >
+                  {lvl}%
+                </button>
+              ))}
+            </div>
+
+            {/* Переключатель вкладок «Маршрут дня» / «Пул опций» */}
+            <div className="grid grid-cols-2 gap-1 p-2 border-b border-border bg-surface text-xs font-bold">
+              <button
+                type="button"
+                data-testid="tab-btn-timeline"
+                onClick={() => setActivePlannerTab("timeline")}
+                className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-xl transition-colors ${
+                  activePlannerTab === "timeline"
+                    ? "bg-card text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ListOrdered className="w-3.5 h-3.5 text-primary" />
+                <span>Маршрут ({dayContext?.stops.length || 0})</span>
+              </button>
+              <button
+                type="button"
+                data-testid="tab-btn-options-pool"
+                onClick={() => setActivePlannerTab("pool")}
+                className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-xl transition-colors ${
+                  activePlannerTab === "pool"
+                    ? "bg-card text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>
+                  Пул опций ({dayContext?.active_options?.length || 0})
+                </span>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              {activePlannerTab === "timeline" ? (
+                <CityDayTimelineTab
+                  dayNumber={activeDayNumber}
+                  dayStartTime={dayContext?.day.day_start_time || "09:00"}
+                  stops={dayContext?.stops || []}
+                  legs={dayContext?.legs || []}
+                  placesById={placesById}
+                  availableViaCandidates={Object.values(placesById)}
+                  selectedPlaceId={selectedPlaceId}
+                  onChangeDayStartTime={async (t) => {
+                    const next = await patchCityDayMeta(
+                      trip.slug,
+                      activeDayNumber,
+                      { day_start_time: t }
+                    );
+                    setDayContext(next);
+                  }}
+                  onSelectStopFromList={handleSelectStopFromList}
+                  onOpenPlaceDetail={(pid) => setDetailPlaceId(pid)}
+                  onReorderStops={async (ids) => {
+                    const next = await reorderCityDayStops(
+                      trip.slug,
+                      activeDayNumber,
+                      ids
+                    );
+                    setDayContext(next);
+                  }}
+                  onUpdateStopMeta={async (stopId, payload) => {
+                    const next = await patchCityDayStop(
+                      trip.slug,
+                      activeDayNumber,
+                      stopId,
+                      payload
+                    );
+                    setDayContext(next);
+                    await onRefreshPlacesAndTrips();
+                  }}
+                  onDeleteStop={async (stopId) => {
+                    const next = await deleteCityDayStop(
+                      trip.slug,
+                      activeDayNumber,
+                      stopId
+                    );
+                    setDayContext(next);
+                  }}
+                  onChangeLegMode={async (legId, mode: CityTransportMode) => {
+                    const next = await patchCityRouteLeg(trip.slug, legId, {
+                      transport_mode: mode,
+                    });
+                    setDayContext(next);
+                  }}
+                  onUpdateLegViaPoints={async (
+                    legId,
+                    viaPoints: CityLegViaPoint[]
+                  ) => {
+                    const next = await patchCityRouteLeg(trip.slug, legId, {
+                      via_points: viaPoints,
+                    });
+                    setDayContext(next);
+                  }}
+                  onOpenLiveNavigation={handleOpenLiveNavigation}
+                  onApplySuggestedFix={handleApplySuggestedFix}
+                />
+              ) : (
+                <OptionsPoolTab
+                  dayNumber={activeDayNumber}
+                  activeOptions={dayContext?.active_options || []}
+                  allPlaces={places}
+                  plannedPlaceIds={plannedPlaceIds}
+                  isMapPinPlacementMode={isMapPinPlacementMode}
+                  onToggleMapPinPlacementMode={() =>
+                    setIsMapPinPlacementMode((v) => !v)
+                  }
+                  onSearchAutocomplete={(q, token) =>
+                    fetchPlacesAutocomplete(trip.slug, q, token, locale)
+                  }
+                  onCreatePlaceFromSuggestion={handleCreateFromSuggestion}
+                  onAddPlaceToDay={async (placeId) => {
+                    const next = await addStopToCityDay(
+                      trip.slug,
+                      activeDayNumber,
+                      { place_id: placeId }
+                    );
+                    setDayContext(next);
+                    onNotify("Место добавлено в план дня");
+                  }}
+                  onSelectOptionPlace={(pl) => {
+                    setSelectedPlaceId(pl.id);
+                    setDetailPlaceId(pl.id);
+                    triggerFocus(pl.lat, pl.lng, "list");
+                  }}
+                />
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Постоянно смонтированный контейнер карты (никогда не размонтируется!) */}
+        <div className="order-1 lg:order-2 flex-1 relative min-h-[220px]">
+          <MapViewport
+            dayKey={`${trip.slug}-day-${activeDayNumber}`}
+            defaultCenter={defaultCenter}
+            preferredProvider={mapProvider}
+            publicConfig={publicConfig}
+            enabledLayers={enabledLayers}
+            onToggleLayer={(layerId) =>
+              setEnabledLayers((prev) => ({
+                ...prev,
+                [layerId]: !prev[layerId],
+              }))
+            }
+            onChangeProvider={handleChangeProvider}
+            pins={visiblePins}
+            legs={dayContext?.legs || []}
+            selectedPlaceId={selectedPlaceId}
+            focusRequest={focusRequest}
+            fitDayTrigger={fitDayTrigger}
+            onFitEntireDay={() => setFitDayTrigger((c) => c + 1)}
+            isMapPinPlacementMode={isMapPinPlacementMode}
+            onCancelMapPinMode={() => setIsMapPinPlacementMode(false)}
+            onSelectPin={handleSelectPinOnMap}
+            onMapPinDrop={handleMapPinDrop}
+            isWalkMode={isWalkMode}
+            locale={locale}
+          />
+
+          {isWalkMode && (
+            <WalkModeHUD
+              tripSlug={trip.slug}
+              stops={dayContext?.stops || []}
+              legs={dayContext?.legs || []}
+              placesById={placesById}
+              weatherAndDaylight={dayContext?.weather_and_daylight || null}
+              onOpenLiveLegNavigation={handleOpenLiveNavigation}
+              onMarkStopVisited={async (stopId) => {
+                const next = await patchCityDayStop(
+                  trip.slug,
+                  activeDayNumber,
+                  stopId,
+                  { visit_status: "visited" }
+                );
+                setDayContext(next);
+                await onRefreshPlacesAndTrips();
+                onNotify("Точка отмечена как посещенная");
+              }}
+              onOpenPlaceDetail={(pid) => setDetailPlaceId(pid)}
+              onOpenNearbyRadar={() => setIsNearbyModalOpen(true)}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Оверлей карточки места (открывается поверх без размонтирования карты) */}
+      <PlaceDetailSheet
+        tripSlug={trip.slug}
+        place={detailPlace}
+        baseCurrency={trip.base_currency}
+        onClose={() => setDetailPlaceId(null)}
+        onPlaceUpdated={(updated) => {
+          onPlaceUpdatedInList(updated);
+          void loadDayContext();
+        }}
+        onTimelineRefreshNeeded={async () => {
+          await onRefreshPlacesAndTrips();
+          await loadDayContext();
+        }}
+        onNotify={onNotify}
+      />
+
+      {/* Радар «Свободный час / Что открыто рядом сейчас» */}
+      <NearbyFreeHourModal
+        isOpen={isNearbyModalOpen}
+        tripSlug={trip.slug}
+        fallbackCoords={{ lat: defaultCenter[0], lng: defaultCenter[1] }}
+        onClose={() => setIsNearbyModalOpen(false)}
+        onInsertAsNextStep={async (placeId) => {
+          const nextUnvisitedIdx = (dayContext?.stops || []).findIndex((st) => {
+            if (st.stop_role === "anchor_start") return false;
+            const pl = st.place_id ? placesById[st.place_id] : undefined;
+            return pl?.visit_status !== "visited";
+          });
+          const insertIdx =
+            nextUnvisitedIdx >= 0
+              ? nextUnvisitedIdx
+              : (dayContext?.stops.length || 0);
+          const next = await addStopToCityDay(trip.slug, activeDayNumber, {
+            place_id: placeId,
+            order_index: insertIdx,
+          });
+          setDayContext(next);
+          onNotify("Локация вставлена следующим шагом маршрута");
+        }}
+      />
+
+      {/* Модалка импорта списков Google Maps, броней и участников */}
+      <TripImportsAndMembersModal
+        isOpen={isImportsModalOpen}
+        tripSlug={trip.slug}
+        initialSavedListUrl={trip.google_saved_list_url}
+        mapProvider={mapProvider}
+        bookings={bookings}
+        bookingConflicts={bookingConflicts}
+        onClose={() => setIsImportsModalOpen(false)}
+        onChangeMapProvider={handleChangeProvider}
+        onDataSynced={async () => {
+          await onRefreshPlacesAndTrips();
+          await loadDaysAndBookings();
+          await loadDayContext();
+        }}
+        onNotify={onNotify}
+      />
+    </div>
+  );
+};

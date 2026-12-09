@@ -1,0 +1,271 @@
+/**
+ * Адаптер векторной карты `Google Maps JS API` (`GoogleMapAdapter`) для TripPilot 2.0.
+ *
+ * Экономия квот `Map Loads` и защита зума:
+ * - Скрипт Google Maps загружается глобально ровно один раз на сессию браузера.
+ * - Экземпляр `google.maps.Map` создается один раз в контейнере и остается смонтированным в DOM.
+ * - Использует `AdvancedMarkerElement` (при наличии `mapId`) с кастомными векторными пинами.
+ * - При пустом ключе или недоступности сети мгновенно переключает родительский `MapViewport`
+ *   в мягкий фоллбэк `Leaflet / OSM`.
+ */
+import React, { useEffect, useMemo, useRef } from "react";
+import {
+  applyStableFocusCameraRule,
+  shouldTriggerExplicitFitBounds,
+} from "../../hooks/useMapZoomLock";
+import { decodeGooglePolyline } from "../../utils/polylineCodec";
+import { buildCityPinHtml } from "./CategoryIconBadge";
+import { CityMapAdapterCommonProps } from "./LeafletCityMapAdapter";
+
+export interface GoogleMapAdapterProps extends CityMapAdapterCommonProps {
+  apiKey: string;
+  mapId?: string;
+  onScriptLoadError: () => void;
+}
+
+declare global {
+  interface Window {
+    google?: any;
+  }
+}
+
+let googleMapsScriptPromise: Promise<void> | null = null;
+
+function loadGoogleMapsJsSingleton(apiKey: string): Promise<void> {
+  if (typeof window !== "undefined" && window.google?.maps?.Map) {
+    return Promise.resolve();
+  }
+  if (googleMapsScriptPromise) {
+    return googleMapsScriptPromise;
+  }
+  googleMapsScriptPromise = new Promise<void>((resolve, reject) => {
+    if (typeof document === "undefined") {
+      reject(new Error("No DOM"));
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
+      apiKey
+    )}&v=weekly&libraries=marker`;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      googleMapsScriptPromise = null;
+      reject(new Error("Failed to load Google Maps JS API"));
+    };
+    document.head.appendChild(script);
+  });
+  return googleMapsScriptPromise;
+}
+
+/**
+ * Рендерит постоянно смонтированную векторную карту Google Maps без скачков зума.
+ */
+export const GoogleMapAdapter: React.FC<GoogleMapAdapterProps> = ({
+  apiKey,
+  mapId,
+  dayKey,
+  defaultCenter,
+  pins,
+  legs,
+  showRouteLine,
+  selectedPlaceId,
+  focusRequest,
+  fitDayTrigger,
+  isMapPinPlacementMode,
+  onSelectPin,
+  onMapPinDrop,
+  onScriptLoadError,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapInstanceRef = useRef<any>(null);
+  const markersRef = useRef<any[]>([]);
+  const polylinesRef = useRef<any[]>([]);
+  const fitStateRef = useRef<{ dayKey: string | null; fitTrigger: number }>({
+    dayKey: null,
+    fitTrigger: 0,
+  });
+  const lastFocusSeqRef = useRef<number>(0);
+  const pinDropModeRef = useRef(isMapPinPlacementMode);
+  pinDropModeRef.current = isMapPinPlacementMode;
+
+  const fitPoints = useMemo<[number, number][]>(() => {
+    const planPts = pins
+      .filter((p) => p.kind === "plan_stop" || p.kind === "booking_anchor")
+      .map((p): [number, number] => [p.lat, p.lng]);
+    return planPts.length > 0
+      ? planPts
+      : pins.map((p): [number, number] => [p.lat, p.lng]);
+  }, [pins]);
+
+  // 1. Однократная инициализация экземпляра google.maps.Map (экономия Map Load!)
+  useEffect(() => {
+    let cancelled = false;
+    if (!apiKey.trim()) {
+      onScriptLoadError();
+      return;
+    }
+
+    loadGoogleMapsJsSingleton(apiKey)
+      .then(() => {
+        if (cancelled || !containerRef.current || mapInstanceRef.current) return;
+        const gmaps = window.google?.maps;
+        if (!gmaps?.Map) {
+          onScriptLoadError();
+          return;
+        }
+        const mapInstance = new gmaps.Map(containerRef.current, {
+          center: { lat: defaultCenter[0], lng: defaultCenter[1] },
+          zoom: 14,
+          mapId: mapId || undefined,
+          disableDefaultUI: true,
+          zoomControl: true,
+          clickableIcons: true,
+        });
+        mapInstance.addListener("click", (ev: any) => {
+          if (pinDropModeRef.current && ev?.latLng) {
+            onMapPinDrop(ev.latLng.lat(), ev.latLng.lng());
+          }
+        });
+        mapInstanceRef.current = mapInstance;
+      })
+      .catch(() => {
+        if (!cancelled) onScriptLoadError();
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiKey]);
+
+  // 2. Обновление векторных пинов на существующем экземпляре карты без пересоздания Map
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const gmaps = window.google?.maps;
+    if (!map || !gmaps) return;
+
+    markersRef.current.forEach((m) => {
+      if (m.setMap) m.setMap(null);
+      else m.map = null;
+    });
+    markersRef.current = [];
+
+    pins.forEach((pin) => {
+      const isSelected = Boolean(pin.placeId !== null && pin.placeId === selectedPlaceId);
+      const pos = { lat: pin.lat, lng: pin.lng };
+
+      if (mapId && gmaps.marker?.AdvancedMarkerElement) {
+        const el = document.createElement("div");
+        el.innerHTML = buildCityPinHtml(pin, isSelected);
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          onSelectPin(pin);
+        });
+        const advMarker = new gmaps.marker.AdvancedMarkerElement({
+          map,
+          position: pos,
+          title: pin.title,
+          content: el,
+        });
+        markersRef.current.push(advMarker);
+      } else {
+        const stdMarker = new gmaps.Marker({
+          map,
+          position: pos,
+          title: pin.title,
+          label:
+            pin.kind === "plan_stop" && pin.orderNumber
+              ? String(pin.orderNumber)
+              : undefined,
+        });
+        stdMarker.addListener("click", () => onSelectPin(pin));
+        markersRef.current.push(stdMarker);
+      }
+    });
+  }, [pins, selectedPlaceId, mapId, onSelectPin]);
+
+  // 3. Отрисовка кодированных полилайнов route_legs
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const gmaps = window.google?.maps;
+    if (!map || !gmaps) return;
+
+    polylinesRef.current.forEach((p) => p.setMap(null));
+    polylinesRef.current = [];
+
+    if (!showRouteLine) return;
+
+    legs.forEach((leg) => {
+      const pts = decodeGooglePolyline(leg.encoded_polyline);
+      if (pts.length < 2) return;
+      const strokeColor =
+        leg.transport_mode === "walk"
+          ? "#2563eb"
+          : leg.transport_mode === "transit"
+            ? "#7c3aed"
+            : "#ea580c";
+      const poly = new gmaps.Polyline({
+        map,
+        path: pts.map(([lat, lng]) => ({ lat, lng })),
+        strokeColor,
+        strokeOpacity: leg.transport_mode === "walk" ? 0.75 : 0.92,
+        strokeWeight: leg.transport_mode === "transit" ? 5 : 4,
+      });
+      polylinesRef.current.push(poly);
+    });
+  }, [legs, showRouteLine]);
+
+  // 4. Жесткий замок fitBounds (только при смене дня или кнопке «Весь день»)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const gmaps = window.google?.maps;
+    if (!map || !gmaps?.LatLngBounds) return;
+    if (
+      !shouldTriggerExplicitFitBounds(
+        fitStateRef.current,
+        dayKey,
+        fitDayTrigger,
+        fitPoints.length
+      )
+    ) {
+      return;
+    }
+    fitStateRef.current = { dayKey, fitTrigger: fitDayTrigger };
+    const bounds = new gmaps.LatLngBounds();
+    fitPoints.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
+    map.fitBounds(bounds, 48);
+  }, [dayKey, fitDayTrigger, fitPoints]);
+
+  // 5. Мягкий фокус без скачков зума
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !focusRequest || focusRequest.seq === lastFocusSeqRef.current) {
+      return;
+    }
+    lastFocusSeqRef.current = focusRequest.seq;
+    applyStableFocusCameraRule(
+      {
+        getZoom: () => map.getZoom?.() ?? 15,
+        panTo: (lat, lng) => map.panTo?.({ lat, lng }),
+        panAndZoomTo: (lat, lng, targetZoom) => {
+          map.panTo?.({ lat, lng });
+          map.setZoom?.(targetZoom);
+        },
+        fitBounds: () => {},
+      },
+      focusRequest.lat,
+      focusRequest.lng,
+      focusRequest.source
+    );
+  }, [focusRequest]);
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="city-google-map-adapter"
+      className="w-full h-full relative z-0"
+    />
+  );
+};

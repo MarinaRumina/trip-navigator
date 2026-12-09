@@ -243,6 +243,43 @@ def get_trip_details(
     }
 
 
+@router.patch("/{trip_slug}/settings", response_model=TripSettingsResponse)
+def update_trip_settings_v2(
+    trip_slug: str,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+) -> TripSettingsResponse:
+    """Обновляет настройки поездки (`map_provider`, `trip_mode`, `base_city_name`, `timezone`, `google_saved_list_url`)."""
+    _ = trip_slug
+    settings = db.query(TripSettings).first()
+    if not settings:
+        raise HTTPException(status_code=404, detail="Поездка не найдена")
+
+    if "map_provider" in payload and payload["map_provider"] in ("google", "leaflet"):
+        settings.map_provider = str(payload["map_provider"])
+    if "trip_mode" in payload and payload["trip_mode"] in ("city", "roadtrip"):
+        settings.trip_mode = str(payload["trip_mode"])
+    if "name" in payload and str(payload["name"]).strip():
+        settings.name = str(payload["name"]).strip()
+    if "base_city_name" in payload:
+        settings.base_city_name = str(payload["base_city_name"]).strip() if payload["base_city_name"] else None
+    if "base_lat" in payload and payload["base_lat"] is not None:
+        settings.base_lat = float(payload["base_lat"])
+    if "base_lng" in payload and payload["base_lng"] is not None:
+        settings.base_lng = float(payload["base_lng"])
+    if "timezone" in payload and str(payload["timezone"]).strip():
+        settings.timezone = str(payload["timezone"]).strip()
+    if "google_saved_list_url" in payload:
+        settings.google_saved_list_url = (
+            str(payload["google_saved_list_url"]).strip()
+            if payload["google_saved_list_url"]
+            else None
+        )
+    db.commit()
+    db.refresh(settings)
+    return _serialize_settings(settings)
+
+
 @router.put("/{trip_slug}/context")
 def update_trip_context(
     trip_slug: str,

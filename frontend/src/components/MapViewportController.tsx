@@ -8,6 +8,11 @@
  */
 import React, { useEffect, useRef } from "react";
 import { useMap, useMapEvents } from "react-leaflet";
+import {
+  FocusSelectionSource,
+  applyStableFocusCameraRule,
+  shouldTriggerExplicitFitBounds,
+} from "../hooks/useMapZoomLock";
 import { Place } from "../types";
 
 export interface MapViewportControllerProps {
@@ -17,6 +22,8 @@ export interface MapViewportControllerProps {
   dayPlaces: Place[];
   focusedPlaceId?: number | null;
   focusedCoords: [number, number] | null;
+  focusSource?: FocusSelectionSource;
+  fitDayTrigger?: number;
   previewCoords?: [number, number] | null;
   selectedLegStopId?: number | null;
   selectedLegCoords: [number, number][] | null;
@@ -41,6 +48,8 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
   dayPlaces,
   focusedPlaceId = null,
   focusedCoords,
+  focusSource = "list",
+  fitDayTrigger = 0,
   previewCoords = null,
   selectedLegStopId = null,
   selectedLegCoords,
@@ -52,7 +61,10 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
   onMapClick,
 }) => {
   const map = useMap();
-  const lastFittedDayKeyRef = useRef<string | null>(null);
+  const fitStateRef = useRef<{ dayKey: string | null; fitTrigger: number }>({
+    dayKey: null,
+    fitTrigger: 0,
+  });
 
   useEffect(() => {
     if (map && onMapReady) {
@@ -68,44 +80,67 @@ export const MapViewportController: React.FC<MapViewportControllerProps> = ({
 
   const dayKey = `${tripSlug}:${activeDay ?? "all"}:${nearMeMode ? "near" : "day"}`;
 
-  // Авто-зум (fitBounds) срабатывает ТОЛЬКО при смене вкладки дня или первичном появлении точек поездки
+  // Авто-зум (fitBounds) срабатывает СТРОГО при смене вкладки дня или нажатии кнопки «Показать весь день»
   useEffect(() => {
     if (!map || typeof map.fitBounds !== "function") return;
-    if (dayPlaces.length === 0) return;
-    if (lastFittedDayKeyRef.current === dayKey) return;
+    if (
+      !shouldTriggerExplicitFitBounds(
+        fitStateRef.current,
+        dayKey,
+        fitDayTrigger,
+        dayPlaces.length
+      )
+    ) {
+      return;
+    }
 
-    lastFittedDayKeyRef.current = dayKey;
+    fitStateRef.current = { dayKey, fitTrigger: fitDayTrigger };
     const bounds: [number, number][] = dayPlaces.map((p) => [p.lat, p.lng]);
     try {
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
     } catch {
       /* игнорируем в JSDOM-окружении без реального контейнера */
     }
-  }, [map, dayKey, dayPlaces]);
+  }, [map, dayKey, fitDayTrigger, dayPlaces]);
 
   const focusedLat = focusedCoords ? focusedCoords[0] : null;
   const focusedLng = focusedCoords ? focusedCoords[1] : null;
 
-  // Плавное приближение (flyTo, комфортный обзорный zoom = 15) к выбранной точке маршрута
+  // Клик по пину не меняет зум; клик из списка делает panTo (поднимая зум до 15 только если был < 14)
   useEffect(() => {
     if (
       !map ||
       focusedPlaceId === null ||
       selectedLegStopId !== null ||
       focusedLat === null ||
-      focusedLng === null ||
-      typeof map.flyTo !== "function"
+      focusedLng === null
     ) {
       return;
     }
     try {
-      map.flyTo([focusedLat, focusedLng], 15, {
-        duration: 0.65,
-      });
+      applyStableFocusCameraRule(
+        {
+          getZoom: () => (typeof map.getZoom === "function" ? map.getZoom() : 15),
+          panTo: (lat, lng) => {
+            if (typeof map.panTo === "function") {
+              map.panTo([lat, lng]);
+            }
+          },
+          panAndZoomTo: (lat, lng, targetZoom) => {
+            if (typeof map.flyTo === "function") {
+              map.flyTo([lat, lng], targetZoom, { duration: 0.5 });
+            }
+          },
+          fitBounds: () => {},
+        },
+        focusedLat,
+        focusedLng,
+        focusSource
+      );
     } catch {
       /* игнорируем в JSDOM-окружении */
     }
-  }, [map, focusedPlaceId, selectedLegStopId, focusedLat, focusedLng]);
+  }, [map, focusedPlaceId, selectedLegStopId, focusedLat, focusedLng, focusSource]);
 
   const previewLat = previewCoords ? previewCoords[0] : null;
   const previewLng = previewCoords ? previewCoords[1] : null;

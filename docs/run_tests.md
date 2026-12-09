@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 59 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 14 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 60 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 22 модульных и компонентных теста на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -106,10 +106,11 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 45. [`test_quota_guard_cache_hit_and_hard_cap_429`](../backend/tests/test_migrations_v2.py#L374-L448) — проверяет работу `execute_with_quota_guard`: возврат ответа из `google_api_cache` без списания лимита, атомарный инкремент `google_api_usage` и жесткую блокировку `QuotaExceededError` (`HTTP 429`) без обращения к серверам Google при достижении дневного лимита.
 46. [`test_locked_fields_protection_and_multicategory_enrichment_matrix`](../backend/tests/test_migrations_v2.py#L451-L498) — проверяет защиту ручных правок расписания и `last_entry_offset_min` через `merge_logistics_respecting_locks` и расчет приоритетов матрицы автообогащения для мультикатегорийных точек (`["food_snack", "sight"]`).
 
-### 2.9. [`backend/tests/test_auth_and_members.py`](../backend/tests/test_auth_and_members.py) (3 интеграционных теста авторизации, ролей и взаиморасчетов)
+### 2.9. [`backend/tests/test_auth_and_members.py`](../backend/tests/test_auth_and_members.py) (4 интеграционных теста авторизации, ролей, публичного конфига и взаиморасчетов)
 47. [`test_allowed_emails_filter_and_is_approved_flag`](../backend/tests/test_auth_and_members.py) — проверяет блокировку посторонних аккаунтов через `ALLOWED_EMAILS` и `is_approved=False` (`HTTP 403`).
 48. [`test_google_offline_oauth_consent_and_encrypted_refresh_token`](../backend/tests/test_auth_and_members.py) — проверяет генерацию OAuth ссылки (`access_type=offline`, `prompt=consent`, `calendar.readonly`, `gmail.readonly`) и обратимое шифрование `refresh_token` в `user_accounts.google_refresh_token_enc`.
 49. [`test_trip_members_roles_invites_and_expense_splitting`](../backend/tests/test_auth_and_members.py) — проверяет авто-назначение `owner` создателю поездки, добавление участников по email и `invite_token`, защиту единственного `owner` и точное деление мультивалютных расходов (`member_balances`, `settlements`) строго между участниками поездки.
+50. [`test_public_config_exposes_only_frontend_keys_never_server_secrets`](../backend/tests/test_auth_and_members.py) — проверяет, что `GET /api/public-config` отдает только публичные фронтенд-ключи карт и OAuth, никогда не раскрывая `GOOGLE_MAPS_SERVER_API_KEY` или `GOOGLE_CLIENT_SECRET`.
 
 ### 2.10. [`backend/tests/test_places_multicategory_ai.py`](../backend/tests/test_places_multicategory_ai.py) (3 теста мультикатегорий, Google Places FieldMask и ForceEnrich)
 50. [`test_economical_field_mask_excludes_expensive_skus_and_parses_siesta`](../backend/tests/test_places_multicategory_ai.py) — проверяет отсутствие дорогих полей (`reviews`, `editorialSummary`, `atmosphere`) в `X-Goog-FieldMask` и парсинг двойных интервалов сиесты из `regularOpeningHours`.
@@ -150,3 +151,12 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 12. [`testChatAndStatsModalsScenario`](../frontend/src/__tests__/components.test.tsx#L848-L929) — проверяет отправку сообщения в шторку `GeminiChatDrawer`, сохранение ответа из архива в заметки места и отображение отчета в `StatsExportModal`.
 13. [`testMapPreviewOverlayAndMarkdownRendererScenario`](../frontend/src/__tests__/components.test.tsx#L934-L1036) — проверяет чистый рендеринг `MarkdownRenderer`, диалог подтверждения названия с кнопкой очистки `✕` (`end-2`), выбор дня гео-вставки и меню навигаторов `Поехать сюда` в `MapPreviewOverlay`.
 14. [`testStage2WeatherBriefingParkingGastroScenario`](../frontend/src/__tests__/components.test.tsx#L1086-L1670) — проверяет карточку сохраненной парковки с крупной кнопкой `[Пешком к машине]` в `ParkingModal`, размещение кнопок `Рядом со мной` и `[Кофе + М|Ж по пути]` в блоке инструментов `HeaderBar`, отображение дат без года на кнопках дней (`Д1 • 24.10`, `Д22 • 14.11`), компактную кнопку календаря `TripCalendarPopover` без слова «Календарь» (с белой иконкой в активном состоянии, `z-[900]` и подсветкой сегодняшней даты `todayIso` с `ring-2 ring-primary` и бейджем «Сегодня»), единый стиль 4 кнопок `MapFloatingControls` (`Поиск`, `Прицел`, `+`, `−` с `z-[400]` и абсолютным раскрытием строки поиска без сдвига нижних кнопок), карусель `HorizontalDragScroll` с захватом поверх кнопок и блокировкой случайного клика в `onClickCapture`, погодный радар `WeatherBadge`, окно «Сводка погоды» (`MorningBriefingModal`), `TelegramSettingsModal` и гастро-шпаргалку в `PlaceCardModal`.
+
+### 3.3. [`frontend/src/__tests__/city_layers_and_zoom.test.tsx`](../frontend/src/__tests__/city_layers_and_zoom.test.tsx) (4 теста City Mode: зум и мультикатегории)
+15–16. `Фикс зума карты (useMapZoomLock)` — проверяют полное отсутствие вызовов `fitBounds` и отсутствие сброса зума `17 -> 15` при клике на пин (`source='pin'`) или карточку в списке (`source='list'`), а также вызов `fitBounds` строго при смене активного дня или нажатии кнопки «Весь день».
+17–18. `Контекстные слои Дня N и мультикатегорийность` — проверяют видимость мультикатегорийной точки (`["food_snack", "sight"]`) при включении хотя бы одного её слоя, рендер вторичного индикатора `pin-secondary-cat`, серый слой `muted` и интерактивность `CityLayerChipsBar`.
+
+### 3.4. [`frontend/src/__tests__/city_timeline_and_tickets.test.tsx`](../frontend/src/__tests__/city_timeline_and_tickets.test.tsx) (4 теста City Mode: переходы, конфликты, Autocomplete и офлайн-билеты)
+19–20. `RouteLegCard и разрешение конфликтов suggested_fixes` — проверяют переключение режима транспорта на сегменте, предупреждение крутого подъема `steep_climb` (`+84 м`), кросс-дневной статус «Уже посещено в День 1» и применение `suggested_fixes` в 1 клик.
+21. `Places Autocomplete с единым session_token` — проверяет, что `OptionsPoolTab` передает строго один и тот же `session_token` на все нажатия клавиш в сессии поиска и сбрасывает его только после выбора конкретной подсказки.
+22. `Ticket Vault и офлайн Cache Storage API` — проверяет сохранение загруженного PDF/QR билета в браузерный `Cache Storage API` (`trippilot-ticket-vault-v2`) и его успешное открытие в авиарежиме при отключенной сети.

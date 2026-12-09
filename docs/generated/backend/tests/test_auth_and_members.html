@@ -42,6 +42,9 @@
             <li>
                     <a class="function" href="#test_trip_members_roles_invites_and_expense_splitting">test_trip_members_roles_invites_and_expense_splitting</a>
             </li>
+            <li>
+                    <a class="function" href="#test_public_config_exposes_only_frontend_keys_never_server_secrets">test_public_config_exposes_only_frontend_keys_never_server_secrets</a>
+            </li>
     </ul>
 
 
@@ -315,6 +318,30 @@
 </span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a>            <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"X-User-Id"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">u_marina</span><span class="p">[</span><span class="s2">"id"</span><span class="p">])},</span>
 </span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a>        <span class="p">)</span>
 </span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a>        <span class="k">assert</span> <span class="n">rem_vika</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>
+</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a>
+</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a><span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">asyncio</span>
+</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_public_config_exposes_only_frontend_keys_never_server_secrets</span><span class="p">(</span>
+</span><span id="L-255"><a href="#L-255"><span class="linenos">255</span></a>    <span class="n">isolated_env</span><span class="p">,</span> <span class="n">monkeypatch</span>
+</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a><span class="p">):</span>
+</span><span id="L-257"><a href="#L-257"><span class="linenos">257</span></a><span class="w">    </span><span class="sd">"""Проверяет, что GET /api/public-config отдает только публичные фронтенд-ключи без утечки серверного ключа."""</span>
+</span><span id="L-258"><a href="#L-258"><span class="linenos">258</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_FRONTEND_API_KEY"</span><span class="p">,</span> <span class="s2">"AIza_public_front_key"</span><span class="p">)</span>
+</span><span id="L-259"><a href="#L-259"><span class="linenos">259</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_MAP_ID"</span><span class="p">,</span> <span class="s2">"map_id_city_v2"</span><span class="p">)</span>
+</span><span id="L-260"><a href="#L-260"><span class="linenos">260</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_SERVER_API_KEY"</span><span class="p">,</span> <span class="s2">"AIza_TOP_SECRET_SERVER_KEY"</span><span class="p">)</span>
+</span><span id="L-261"><a href="#L-261"><span class="linenos">261</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_CLIENT_SECRET"</span><span class="p">,</span> <span class="s2">"GOCSPX_SECRET_OAUTH"</span><span class="p">)</span>
+</span><span id="L-262"><a href="#L-262"><span class="linenos">262</span></a>
+</span><span id="L-263"><a href="#L-263"><span class="linenos">263</span></a>    <span class="n">transport</span> <span class="o">=</span> <span class="n">ASGITransport</span><span class="p">(</span><span class="n">app</span><span class="o">=</span><span class="n">app</span><span class="p">)</span>
+</span><span id="L-264"><a href="#L-264"><span class="linenos">264</span></a>    <span class="k">async</span> <span class="k">with</span> <span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">(</span><span class="n">transport</span><span class="o">=</span><span class="n">transport</span><span class="p">,</span> <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://test"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+</span><span id="L-265"><a href="#L-265"><span class="linenos">265</span></a>        <span class="n">resp</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/api/public-config"</span><span class="p">)</span>
+</span><span id="L-266"><a href="#L-266"><span class="linenos">266</span></a>        <span class="k">assert</span> <span class="n">resp</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+</span><span id="L-267"><a href="#L-267"><span class="linenos">267</span></a>        <span class="n">body</span> <span class="o">=</span> <span class="n">resp</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+</span><span id="L-268"><a href="#L-268"><span class="linenos">268</span></a>        <span class="k">assert</span> <span class="n">body</span><span class="p">[</span><span class="s2">"google_maps_frontend_api_key"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"AIza_public_front_key"</span>
+</span><span id="L-269"><a href="#L-269"><span class="linenos">269</span></a>        <span class="k">assert</span> <span class="n">body</span><span class="p">[</span><span class="s2">"google_maps_map_id"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"map_id_city_v2"</span>
+</span><span id="L-270"><a href="#L-270"><span class="linenos">270</span></a>        <span class="k">assert</span> <span class="s2">"google_oauth_client_id"</span> <span class="ow">in</span> <span class="n">body</span>
+</span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a>        <span class="n">raw_json</span> <span class="o">=</span> <span class="n">resp</span><span class="o">.</span><span class="n">text</span>
+</span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a>        <span class="k">assert</span> <span class="s2">"AIza_TOP_SECRET_SERVER_KEY"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">raw_json</span>
+</span><span id="L-273"><a href="#L-273"><span class="linenos">273</span></a>        <span class="k">assert</span> <span class="s2">"GOCSPX_SECRET_OAUTH"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">raw_json</span>
+</span><span id="L-274"><a href="#L-274"><span class="linenos">274</span></a>        <span class="k">assert</span> <span class="s2">"google_maps_server_api_key"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">body</span>
 </span></pre></div>
 
 
@@ -625,6 +652,48 @@
 
 
             <div class="docstring"><p>Проверяет авто-роль <code>owner</code> при создании поездки, <code>invite_token</code>, роли <code>trip_members</code> и баланс расходов.</p>
+</div>
+
+
+                </section>
+                <section id="test_public_config_exposes_only_frontend_keys_never_server_secrets">
+                            <input id="test_public_config_exposes_only_frontend_keys_never_server_secrets-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+                    <div class="decorator decorator-pytest.mark.asyncio">@pytest.mark.asyncio</div>
+
+        <span class="def">async def</span>
+        <span class="name">test_public_config_exposes_only_frontend_keys_never_server_secrets</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">isolated_env</span>, </span><span class="param"><span class="n">monkeypatch</span></span><span class="return-annotation">):</span></span>
+
+                <label class="view-source-button" for="test_public_config_exposes_only_frontend_keys_never_server_secrets-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#test_public_config_exposes_only_frontend_keys_never_server_secrets"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-254"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-254"><span class="linenos">254</span></a><span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">asyncio</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-255"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-255"><span class="linenos">255</span></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_public_config_exposes_only_frontend_keys_never_server_secrets</span><span class="p">(</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-256"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-256"><span class="linenos">256</span></a>    <span class="n">isolated_env</span><span class="p">,</span> <span class="n">monkeypatch</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-257"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-257"><span class="linenos">257</span></a><span class="p">):</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-258"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-258"><span class="linenos">258</span></a><span class="w">    </span><span class="sd">"""Проверяет, что GET /api/public-config отдает только публичные фронтенд-ключи без утечки серверного ключа."""</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-259"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-259"><span class="linenos">259</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_FRONTEND_API_KEY"</span><span class="p">,</span> <span class="s2">"AIza_public_front_key"</span><span class="p">)</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-260"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-260"><span class="linenos">260</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_MAP_ID"</span><span class="p">,</span> <span class="s2">"map_id_city_v2"</span><span class="p">)</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-261"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-261"><span class="linenos">261</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_SERVER_API_KEY"</span><span class="p">,</span> <span class="s2">"AIza_TOP_SECRET_SERVER_KEY"</span><span class="p">)</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-262"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-262"><span class="linenos">262</span></a>    <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setenv</span><span class="p">(</span><span class="s2">"GOOGLE_CLIENT_SECRET"</span><span class="p">,</span> <span class="s2">"GOCSPX_SECRET_OAUTH"</span><span class="p">)</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-263"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-263"><span class="linenos">263</span></a>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-264"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-264"><span class="linenos">264</span></a>    <span class="n">transport</span> <span class="o">=</span> <span class="n">ASGITransport</span><span class="p">(</span><span class="n">app</span><span class="o">=</span><span class="n">app</span><span class="p">)</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-265"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-265"><span class="linenos">265</span></a>    <span class="k">async</span> <span class="k">with</span> <span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">(</span><span class="n">transport</span><span class="o">=</span><span class="n">transport</span><span class="p">,</span> <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://test"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-266"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-266"><span class="linenos">266</span></a>        <span class="n">resp</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/api/public-config"</span><span class="p">)</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-267"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-267"><span class="linenos">267</span></a>        <span class="k">assert</span> <span class="n">resp</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-268"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-268"><span class="linenos">268</span></a>        <span class="n">body</span> <span class="o">=</span> <span class="n">resp</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-269"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-269"><span class="linenos">269</span></a>        <span class="k">assert</span> <span class="n">body</span><span class="p">[</span><span class="s2">"google_maps_frontend_api_key"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"AIza_public_front_key"</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-270"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-270"><span class="linenos">270</span></a>        <span class="k">assert</span> <span class="n">body</span><span class="p">[</span><span class="s2">"google_maps_map_id"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"map_id_city_v2"</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-271"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-271"><span class="linenos">271</span></a>        <span class="k">assert</span> <span class="s2">"google_oauth_client_id"</span> <span class="ow">in</span> <span class="n">body</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-272"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-272"><span class="linenos">272</span></a>        <span class="n">raw_json</span> <span class="o">=</span> <span class="n">resp</span><span class="o">.</span><span class="n">text</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-273"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-273"><span class="linenos">273</span></a>        <span class="k">assert</span> <span class="s2">"AIza_TOP_SECRET_SERVER_KEY"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">raw_json</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-274"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-274"><span class="linenos">274</span></a>        <span class="k">assert</span> <span class="s2">"GOCSPX_SECRET_OAUTH"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">raw_json</span>
+</span><span id="test_public_config_exposes_only_frontend_keys_never_server_secrets-275"><a href="#test_public_config_exposes_only_frontend_keys_never_server_secrets-275"><span class="linenos">275</span></a>        <span class="k">assert</span> <span class="s2">"google_maps_server_api_key"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">body</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Проверяет, что GET /api/public-config отдает только публичные фронтенд-ключи без утечки серверного ключа.</p>
 </div>
 
 

@@ -1,0 +1,368 @@
+/**
+ * Вкладка «Маршрут дня» городского планировщика (`CityDayTimelineTab`).
+ *
+ * Реализует цепочку карточек `Stop -> RouteLeg -> Stop` с поддержкой:
+ * - Drag-and-Drop перестановки остановок (`PUT /stops/reorder`) + кнопок вверх/вниз для мобильных;
+ * - Редактирования времени старта дня (`day_start_time`), длительности визита и `fixed_time_slot`;
+ * - Локального бейджа погоды для выездных локаций (`local_weather` > 10 км или перепад высоты > 300 м);
+ * - Удаления точки обратно в пул опций (`DELETE /stops/{stop_id}`);
+ * - Рендера переходов `RouteLegCard` и блока разрешения конфликтов `CityConflictActions`.
+ */
+import React, { useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  BedDouble,
+  CheckCircle2,
+  Clock,
+  CloudRain,
+  GripVertical,
+  Lock,
+  MapPin,
+  Trash2,
+} from "lucide-react";
+import { Place } from "../../types";
+import {
+  CityDayStop,
+  CityLegViaPoint,
+  CityRouteLeg,
+  CitySuggestedFix,
+  CityTransportMode,
+} from "../../types/cityMode";
+import { CityConflictActions } from "./CityConflictActions";
+import { RouteLegCard } from "./RouteLegCard";
+
+export interface CityDayTimelineTabProps {
+  dayNumber: number;
+  dayStartTime: string;
+  stops: CityDayStop[];
+  legs: CityRouteLeg[];
+  placesById: Record<number, Place>;
+  availableViaCandidates: Place[];
+  selectedPlaceId: number | null;
+  onChangeDayStartTime: (nextTime: string) => Promise<void>;
+  onSelectStopFromList: (stop: CityDayStop) => void;
+  onOpenPlaceDetail: (placeId: number) => void;
+  onReorderStops: (orderedStopIds: number[]) => Promise<void>;
+  onUpdateStopMeta: (
+    stopId: number,
+    payload: {
+      planned_duration_min?: number;
+      fixed_time_slot?: string | null;
+      visit_status?: "unvisited" | "visited" | "skipped";
+    }
+  ) => Promise<void>;
+  onDeleteStop: (stopId: number) => Promise<void>;
+  onChangeLegMode: (legId: number, mode: CityTransportMode) => Promise<void>;
+  onUpdateLegViaPoints: (
+    legId: number,
+    viaPoints: CityLegViaPoint[]
+  ) => Promise<void>;
+  onOpenLiveNavigation: (legId: number) => Promise<void>;
+  onApplySuggestedFix: (fix: CitySuggestedFix) => Promise<void>;
+}
+
+/**
+ * Рендерит интерактивный каскадный таймлайн выбранного городского дня.
+ */
+export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
+  dayNumber,
+  dayStartTime,
+  stops,
+  legs,
+  placesById,
+  availableViaCandidates,
+  selectedPlaceId,
+  onChangeDayStartTime,
+  onSelectStopFromList,
+  onOpenPlaceDetail,
+  onReorderStops,
+  onUpdateStopMeta,
+  onDeleteStop,
+  onChangeLegMode,
+  onUpdateLegViaPoints,
+  onOpenLiveNavigation,
+  onApplySuggestedFix,
+}) => {
+  const [draggedStopId, setDraggedStopId] = useState<number | null>(null);
+  const [editingSlotStopId, setEditingSlotStopId] = useState<number | null>(null);
+  const [slotDraft, setSlotDraft] = useState<string>("");
+
+  const legsByFromStopId = new Map<number, CityRouteLeg>();
+  legs.forEach((leg) => {
+    legsByFromStopId.set(leg.from_stop_id, leg);
+  });
+
+  const handleMoveIndex = async (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= stops.length || fromIdx === toIdx) return;
+    const next = [...stops];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    await onReorderStops(next.map((s) => s.id));
+  };
+
+  const handleDropOnStop = async (targetStopId: number) => {
+    if (!draggedStopId || draggedStopId === targetStopId) {
+      setDraggedStopId(null);
+      return;
+    }
+    const fromIdx = stops.findIndex((s) => s.id === draggedStopId);
+    const toIdx = stops.findIndex((s) => s.id === targetStopId);
+    setDraggedStopId(null);
+    if (fromIdx >= 0 && toIdx >= 0) {
+      await handleMoveIndex(fromIdx, toIdx);
+    }
+  };
+
+  return (
+    <div data-testid="city-day-timeline-tab" className="p-3 space-y-2.5">
+      {/* Панель времени старта дня */}
+      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-border text-xs">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+          <Clock className="w-3.5 h-3.5 text-primary" />
+          <span>Старт Дня {dayNumber}:</span>
+        </span>
+        <input
+          type="time"
+          aria-label="Время старта дня"
+          value={dayStartTime || "09:00"}
+          onChange={(e) => onChangeDayStartTime(e.target.value)}
+          className="bg-card text-foreground border border-border rounded-lg px-2 py-1 text-xs font-semibold"
+        />
+      </div>
+
+      {stops.length === 0 ? (
+        <div
+          data-testid="city-empty-timeline"
+          className="p-6 rounded-2xl bg-surface border border-border text-center space-y-1.5"
+        >
+          <MapPin className="w-6 h-6 text-muted-foreground mx-auto" />
+          <p className="text-sm font-semibold text-foreground">
+            В плане Дня {dayNumber} пока нет остановок
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Перейдите во вкладку «Пул опций», чтобы добавить места или найти локацию через поиск.
+          </p>
+        </div>
+      ) : (
+        stops.map((stop, idx) => {
+          const place = stop.place_id ? placesById[stop.place_id] : undefined;
+          const isVisited = place?.visit_status === "visited";
+          const isAnchor =
+            stop.stop_role === "anchor_start" || stop.stop_role === "anchor_end";
+          const isSelected =
+            stop.place_id !== null && stop.place_id === selectedPlaceId;
+          const outgoingLeg = legsByFromStopId.get(stop.id);
+
+          return (
+            <React.Fragment key={stop.id}>
+              <div
+                data-testid={`city-stop-card-${stop.id}`}
+                draggable={!isAnchor}
+                onDragStart={() => setDraggedStopId(stop.id)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => handleDropOnStop(stop.id)}
+                className={`p-3 rounded-2xl bg-card border transition-colors ${
+                  isSelected
+                    ? "border-primary ring-1 ring-primary"
+                    : stop.validation_warnings.length > 0
+                      ? "border-red-500/60"
+                      : "border-border"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  {/* Левая часть: ручка перетаскивания, номер и название */}
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    {!isAnchor ? (
+                      <span
+                        title="Перетащите для изменения порядка"
+                        className="mt-0.5 text-muted-foreground cursor-grab shrink-0"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                    ) : (
+                      <BedDouble className="w-4 h-4 mt-0.5 text-primary shrink-0" />
+                    )}
+
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-accent text-accent-foreground text-[11px] font-bold shrink-0">
+                      {idx + 1}
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        data-testid={`city-stop-select-${stop.id}`}
+                        onClick={() => {
+                          onSelectStopFromList(stop);
+                          if (stop.place_id) {
+                            onOpenPlaceDetail(stop.place_id);
+                          }
+                        }}
+                        className="text-sm font-bold text-foreground hover:text-primary text-start truncate block w-full"
+                      >
+                        {stop.title}
+                      </button>
+
+                      {/* ETA - ETD и фиксированный слот билета */}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
+                        {stop.calculated_eta && (
+                          <span className="font-semibold text-foreground">
+                            {stop.calculated_eta}
+                            {stop.calculated_etd ? ` – ${stop.calculated_etd}` : ""}
+                          </span>
+                        )}
+                        {stop.fixed_time_slot && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-surface border border-border text-primary font-semibold">
+                            <Lock className="w-3 h-3" />
+                            <span>Слот {stop.fixed_time_slot}</span>
+                          </span>
+                        )}
+                        {isVisited && (
+                          <span className="inline-flex items-center gap-0.5 text-green-500 font-semibold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Посещено</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Правая часть: кнопки порядка и возврат в пул опций */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!isAnchor && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label="Поднять выше"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveIndex(idx, idx - 1)}
+                          className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-40"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Опустить ниже"
+                          disabled={idx === stops.length - 1}
+                          onClick={() => handleMoveIndex(idx, idx + 1)}
+                          className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-40"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      data-testid={`city-stop-remove-${stop.id}`}
+                      title="Убрать из плана дня в пул опций"
+                      onClick={() => onDeleteStop(stop.id)}
+                      className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-red-500"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Редактирование длительности, фиксированного слота и локальный бейдж погоды */}
+                {!isAnchor && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1 text-muted-foreground">
+                        <span>Визит:</span>
+                        <select
+                          aria-label={`Длительность ${stop.title}`}
+                          value={stop.planned_duration_min}
+                          onChange={(e) =>
+                            onUpdateStopMeta(stop.id, {
+                              planned_duration_min: Number(e.target.value),
+                            })
+                          }
+                          className="bg-surface text-foreground border border-border rounded-lg px-1.5 py-0.5 font-semibold"
+                        >
+                          {[15, 30, 45, 60, 90, 120, 150, 180, 240].map((m) => (
+                            <option key={m} value={m}>
+                              {m} мин
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      {editingSlotStopId === stop.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <input
+                            type="time"
+                            value={slotDraft}
+                            onChange={(e) => setSlotDraft(e.target.value)}
+                            className="bg-surface text-foreground border border-border rounded-lg px-1.5 py-0.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onUpdateStopMeta(stop.id, {
+                                fixed_time_slot: slotDraft || null,
+                              });
+                              setEditingSlotStopId(null);
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-accent text-accent-foreground font-semibold"
+                          >
+                            OK
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSlotDraft(stop.fixed_time_slot || stop.calculated_eta || "10:00");
+                            setEditingSlotStopId(stop.id);
+                          }}
+                          className="text-[11px] text-primary hover:underline font-medium"
+                        >
+                          {stop.fixed_time_slot ? "Изменить слот" : "+ Фикс. слот"}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Выездная локальная погода (> 10 км или перепад высот > 300 м) */}
+                    {stop.local_weather && (
+                      <span
+                        data-testid={`stop-${stop.id}-local-weather`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface border border-border text-[11px] font-semibold text-foreground"
+                        title={`Выездная погода (${stop.local_weather.distance_from_base_km ?? 0} км от базы)`}
+                      >
+                        <CloudRain className="w-3 h-3 text-primary" />
+                        <span>
+                          {Math.round(stop.local_weather.temp_c)}°C •{" "}
+                          {stop.local_weather.condition_label}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Блок предупреждений валидатора и suggested_fixes в 1 клик */}
+                <CityConflictActions
+                  stopId={stop.id}
+                  warnings={stop.validation_warnings || []}
+                  suggestedFixes={stop.suggested_fixes || []}
+                  onApplySuggestedFix={onApplySuggestedFix}
+                />
+              </div>
+
+              {/* Попарный переход к следующей остановке */}
+              {outgoingLeg && (
+                <RouteLegCard
+                  leg={outgoingLeg}
+                  availableViaCandidates={availableViaCandidates}
+                  onChangeMode={onChangeLegMode}
+                  onUpdateViaPoints={onUpdateLegViaPoints}
+                  onOpenLiveNavigation={onOpenLiveNavigation}
+                  onOpenViaPlaceDetails={onOpenPlaceDetail}
+                />
+              )}
+            </React.Fragment>
+          );
+        })
+      )}
+    </div>
+  );
+};
