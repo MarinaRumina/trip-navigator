@@ -158,6 +158,14 @@ def apply_manual_v2_patch_to_place(
     elif unlock_fields is not None:
         place.locked_fields_json = json.dumps(sorted(current_locks), ensure_ascii=False)
 
+    from app.models import TripDay
+
+    visited_day_num = update_data.pop("visited_on_day_number", None)
+    if visited_day_num is not None:
+        day_obj = db.query(TripDay).filter(TripDay.day_number == int(visited_day_num)).first()
+        if day_obj:
+            place.visited_on_day_id = day_obj.id
+
     # Двусторонняя синхронизация status (v1) <-> visit_status (v2)
     if "visit_status" in update_data and update_data["visit_status"] in ("visited", "skipped", "unvisited"):
         v_stat = update_data["visit_status"]

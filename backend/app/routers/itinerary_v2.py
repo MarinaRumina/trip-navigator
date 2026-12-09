@@ -1,0 +1,428 @@
+"""Модульный роутер городского маршрута v2.0 (`trip_days`, `day_stops`, `route_legs`, `DayContextMapLayers`, `nearby-now`).
+
+Не изменяет существующий роутер `routers/routing.py` (OSRM для `trip_mode == 'roadtrip'`).
+Эндпоинты:
+- `GET /api/trips/{trip_slug}/days` — календарь всех дней поездки с якорными бронями и флагом переезда.
+- `PATCH /api/trips/{trip_slug}/days/{day_number}` — обновление `day_start_time` или `title` дня + пересчет.
+- `GET /api/trips/{trip_slug}/days/{day_number}/context` — единый сводный ответ `DayContextMapLayers`
+  (метаданные дня, погода + закат `Astral`, `stops` с `suggested_fixes`, `legs`, `active_options`, `muted_places`, `category_layers`).
+- `POST /api/trips/{trip_slug}/days/{day_number}/stops` — добавление места из опций или брони в план дня.
+- `PUT /api/trips/{trip_slug}/days/{day_number}/stops/reorder` — Drag-and-Drop перестановка остановок дня.
+- `PATCH /api/trips/{trip_slug}/days/{day_number}/stops/{stop_id}` — изменение длительности, `fixed_time_slot` или отметка `visited`.
+- `DELETE /api/trips/{trip_slug}/days/{day_number}/stops/{stop_id}` — возврат остановки из плана обратно в пул опций.
+- `PATCH /api/trips/{trip_slug}/legs/{leg_id}` — переключение транспорта (`walk` | `transit` | `taxi`) и `via`-точек перехода.
+- `GET /api/trips/{trip_slug}/legs/{leg_id}/navigation-link` — генерация ссылки живой навигации Google Maps «Только следующий шаг».
+- `GET /api/trips/{trip_slug}/nearby-now` — радар «Свободный час / Что открыто рядом сейчас».
+"""
+
+from datetime import datetime, timezone
+import json
+from typing import Any, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.database import get_db, log_audit
+from app.models import (
+    Booking,
+    DayStop,
+    LegViaPoint,
+    Place,
+    RouteLeg,
+    Ticket,
+    TripDay,
+)
+from app.schemas_v2 import (
+    DayStopCreateRequest,
+    DayStopUpdateRequest,
+    ReorderDayStopsRequest,
+    RouteLegUpdateRequest,
+)
+from app.services.city_weather_and_layers import (
+    build_day_context_layers,
+    find_nearby_open_now,
+)
+from app.services.google_routes_service import build_live_step_navigation_url
+from app.services.timeline_engine import recalculate_city_day_timeline
+
+router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["City Itinerary V2"])
+
+
+def _get_trip_day_or_404(db: Session, day_number: int) -> TripDay:
+    """Находит запись `TripDay` по порядковому номеру дня или возвращает HTTP 404."""
+    day = db.query(TripDay).filter(TripDay.day_number == day_number).first()
+    if not day:
+        raise HTTPException(status_code=404, detail=f"День #{day_number} не найден в календаре поездки")
+    return day
+
+
+@router.get("/days")
+def list_trip_days(
+    trip_slug: str,
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Возвращает список всех календарных дней поездки с якорными бронями и признаком смены жилья."""
+    _ = trip_slug
+    days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
+    result: list[dict[str, Any]] = []
+    for d in days:
+        is_change = bool(
+            d.start_booking_id and d.end_booking_id and d.start_booking_id != d.end_booking_id
+        )
+        stops_cnt = db.query(DayStop).filter(DayStop.day_id == d.id).count()
+        result.append(
+            {
+                "id": d.id,
+                "day_number": d.day_number,
+                "trip_date": d.trip_date,
+                "title": d.title,
+                "day_start_time": d.day_start_time,
+                "start_booking_id": d.start_booking_id,
+                "end_booking_id": d.end_booking_id,
+                "is_accommodation_change_day": is_change,
+                "stops_count": stops_cnt,
+            }
+        )
+    return result
+
+
+@router.patch("/days/{day_number}")
+async def update_trip_day_meta(
+    trip_slug: str,
+    day_number: int,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Обновляет время старта дня (`day_start_time`) или заголовок (`title`) и пересчитывает таймлайн."""
+    _ = trip_slug
+    trip_day = _get_trip_day_or_404(db, day_number)
+    if "title" in payload:
+        trip_day.title = str(payload["title"]).strip() if payload["title"] is not None else None
+    if "day_start_time" in payload and payload["day_start_time"]:
+        trip_day.day_start_time = str(payload["day_start_time"]).strip()[:5]
+    db.flush()
+    return await recalculate_city_day_timeline(db, trip_day)
+
+
+@router.get("/days/{day_number}/context")
+async def get_day_context_map_layers(
+    trip_slug: str,
+    day_number: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Возвращает полный контекст выбранного Дня N (`DayContextMapLayers`) за один запрос."""
+    _ = trip_slug
+    trip_day = _get_trip_day_or_404(db, day_number)
+    timeline_data = await recalculate_city_day_timeline(db, trip_day)
+
+    planned_place_ids = {
+        int(st["place_id"])
+        for st in timeline_data["stops"]
+        if st.get("place_id") is not None
+    }
+    has_rain_risk = bool(
+        timeline_data["weather_and_daylight"].get("has_daytime_rain_risk", False)
+    )
+    layers_data = build_day_context_layers(
+        db=db,
+        trip_day=trip_day,
+        planned_place_ids=planned_place_ids,
+        has_rain_risk=has_rain_risk,
+    )
+    return {
+        **timeline_data,
+        **layers_data,
+    }
+
+
+@router.post("/days/{day_number}/stops")
+async def add_stop_to_city_day(
+    trip_slug: str,
+    day_number: int,
+    payload: DayStopCreateRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Добавляет место из пула опций (или якорную бронь) в план дня и каскадно пересчитывает таймлайн."""
+    trip_day = _get_trip_day_or_404(db, day_number)
+    if payload.place_id is None and payload.booking_id is None:
+        raise HTTPException(status_code=400, detail="Необходимо указать place_id или booking_id")
+
+    fixed_slot = payload.fixed_time_slot
+    duration_min = payload.planned_duration_min
+
+    if payload.place_id is not None:
+        place = db.query(Place).filter(Place.id == payload.place_id).first()
+        if not place:
+            raise HTTPException(status_code=404, detail="Локация не найдена")
+        if duration_min == 60 and place.planned_duration_min:
+            duration_min = place.planned_duration_min
+        # Авто-подхват купленного слота из Ticket Vault на дату этого дня
+        if not fixed_slot:
+            purchased_ticket = (
+                db.query(Ticket)
+                .filter(
+                    Ticket.place_id == place.id,
+                    Ticket.status == "purchased",
+                    Ticket.slot_date == trip_day.trip_date,
+                )
+                .first()
+            )
+            if purchased_ticket and purchased_ticket.slot_time:
+                fixed_slot = purchased_ticket.slot_time
+
+    if payload.booking_id is not None:
+        bk = db.query(Booking).filter(Booking.id == payload.booking_id).first()
+        if not bk:
+            raise HTTPException(status_code=404, detail="Бронь не найдена")
+
+    existing_stops = (
+        db.query(DayStop)
+        .filter(DayStop.day_id == trip_day.id)
+        .order_by(DayStop.order_index.asc(), DayStop.id.asc())
+        .all()
+    )
+    insert_idx = min(max(0, payload.order_index), len(existing_stops)) if payload.order_index else len(existing_stops)
+    if "order_index" not in payload.model_fields_set:
+        insert_idx = len(existing_stops)
+
+    for st in existing_stops:
+        if st.order_index >= insert_idx:
+            st.order_index += 1
+
+    new_stop = DayStop(
+        day_id=trip_day.id,
+        place_id=payload.place_id,
+        booking_id=payload.booking_id,
+        order_index=insert_idx,
+        stop_role=payload.stop_role,
+        planned_duration_min=duration_min,
+        fixed_time_slot=fixed_slot,
+    )
+    db.add(new_stop)
+    db.flush()
+
+    log_audit(db, "Марина", "day_stop_add", f"Добавлена остановка в День {day_number} ({trip_slug})")
+    return await recalculate_city_day_timeline(db, trip_day)
+
+
+@router.put("/days/{day_number}/stops/reorder")
+async def reorder_city_day_stops(
+    trip_slug: str,
+    day_number: int,
+    payload: ReorderDayStopsRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Изменяет порядок остановок дня (Drag-and-Drop) с пересчетом переходов по бакетированному кэшу."""
+    _ = trip_slug
+    trip_day = _get_trip_day_or_404(db, day_number)
+    stops = db.query(DayStop).filter(DayStop.day_id == trip_day.id).all()
+    by_id = {st.id: st for st in stops}
+
+    idx_cursor = 0
+    seen: set[int] = set()
+    for sid in payload.stop_ids:
+        if sid in by_id and sid not in seen:
+            by_id[sid].order_index = idx_cursor
+            idx_cursor += 1
+            seen.add(sid)
+    for st in sorted(stops, key=lambda x: x.order_index):
+        if st.id not in seen:
+            st.order_index = idx_cursor
+            idx_cursor += 1
+
+    db.flush()
+    return await recalculate_city_day_timeline(db, trip_day)
+
+
+@router.patch("/days/{day_number}/stops/{stop_id}")
+async def update_city_day_stop(
+    trip_slug: str,
+    day_number: int,
+    stop_id: int,
+    payload: DayStopUpdateRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Обновляет длительность, фиксированный слот или статус посещения (`visited` с привязкой `visited_on_day_id`)."""
+    _ = trip_slug
+    trip_day = _get_trip_day_or_404(db, day_number)
+    stop = (
+        db.query(DayStop)
+        .filter(DayStop.id == stop_id, DayStop.day_id == trip_day.id)
+        .first()
+    )
+    if not stop:
+        raise HTTPException(status_code=404, detail="Остановка дня не найдена")
+
+    data = payload.model_dump(exclude_unset=True)
+    new_visit_status = data.pop("visit_status", None)
+    for key, val in data.items():
+        setattr(stop, key, val)
+
+    if new_visit_status and stop.place_id:
+        pl = db.query(Place).filter(Place.id == stop.place_id).first()
+        if pl:
+            pl.visit_status = new_visit_status
+            pl.status = "planned" if new_visit_status == "unvisited" else new_visit_status
+            if new_visit_status == "visited":
+                pl.visited_on_day_id = trip_day.id
+            elif new_visit_status == "unvisited":
+                pl.visited_on_day_id = None
+
+    db.flush()
+    return await recalculate_city_day_timeline(db, trip_day)
+
+
+@router.delete("/days/{day_number}/stops/{stop_id}")
+async def remove_city_day_stop(
+    trip_slug: str,
+    day_number: int,
+    stop_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Удаляет остановку из плана дня (возвращая место обратно в пул опций) и пересчитывает соседний переход."""
+    _ = trip_slug
+    trip_day = _get_trip_day_or_404(db, day_number)
+    stop = (
+        db.query(DayStop)
+        .filter(DayStop.id == stop_id, DayStop.day_id == trip_day.id)
+        .first()
+    )
+    if not stop:
+        raise HTTPException(status_code=404, detail="Остановка дня не найдена")
+
+    db.delete(stop)
+    db.flush()
+    return await recalculate_city_day_timeline(db, trip_day)
+
+
+@router.patch("/legs/{leg_id}")
+async def update_route_leg_mode_and_vias(
+    trip_slug: str,
+    leg_id: int,
+    payload: RouteLegUpdateRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Переключает транспорт (`walk` | `transit` | `taxi`), расписание и `via`-точки на конкретном `route_leg`."""
+    _ = trip_slug
+    leg = db.query(RouteLeg).filter(RouteLeg.id == leg_id).first()
+    if not leg:
+        raise HTTPException(status_code=404, detail="Сегмент перехода route_leg не найден")
+
+    trip_day = db.query(TripDay).filter(TripDay.id == leg.day_id).first()
+    if not trip_day:
+        raise HTTPException(status_code=404, detail="День сегмента не найден")
+
+    if payload.transport_mode is not None:
+        leg.transport_mode = payload.transport_mode
+
+    if payload.last_departure_time is not None:
+        try:
+            td = json.loads(leg.transit_details_json or "{}")
+        except Exception:
+            td = {}
+        td["last_departure_time"] = payload.last_departure_time
+        leg.transit_details_json = json.dumps(td, ensure_ascii=False)
+
+    if payload.via_points is not None:
+        db.query(LegViaPoint).filter(LegViaPoint.leg_id == leg.id).delete()
+        db.flush()
+        for idx, vp in enumerate(payload.via_points):
+            pl = db.query(Place).filter(Place.id == vp.place_id).first()
+            if not pl:
+                raise HTTPException(status_code=404, detail=f"Транзитная via-точка place_id={vp.place_id} не найдена")
+            db.add(
+                LegViaPoint(
+                    leg_id=leg.id,
+                    place_id=vp.place_id,
+                    order_index=vp.order_index if vp.order_index else idx,
+                    pause_duration_min=max(0, vp.pause_duration_min),
+                )
+            )
+    db.flush()
+    return await recalculate_city_day_timeline(db, trip_day)
+
+
+@router.get("/legs/{leg_id}/navigation-link")
+def get_route_leg_live_navigation_link(
+    trip_slug: str,
+    leg_id: int,
+    current_lat: Optional[float] = Query(None, description="Текущая GPS-широта смартфона"),
+    current_lng: Optional[float] = Query(None, description="Текущая GPS-долгота смартфона"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Генерирует Deep Link живой навигации Google Maps от текущего GPS к следующей точке через `via`-узлы сегмента."""
+    _ = trip_slug
+    leg = db.query(RouteLeg).filter(RouteLeg.id == leg_id).first()
+    if not leg:
+        raise HTTPException(status_code=404, detail="Сегмент перехода route_leg не найден")
+
+    to_stop = db.query(DayStop).filter(DayStop.id == leg.to_stop_id).first()
+    if not to_stop:
+        raise HTTPException(status_code=404, detail="Целевая остановка сегмента не найдена")
+
+    dest_lat, dest_lng = 40.8518, 14.2681
+    dest_gpid: str | None = None
+    if to_stop.place_id:
+        pl = db.query(Place).filter(Place.id == to_stop.place_id).first()
+        if pl:
+            dest_lat, dest_lng, dest_gpid = pl.lat, pl.lng, pl.google_place_id
+    elif to_stop.booking_id:
+        bk = db.query(Booking).filter(Booking.id == to_stop.booking_id).first()
+        if bk and bk.lat is not None and bk.lng is not None:
+            dest_lat, dest_lng, dest_gpid = bk.lat, bk.lng, bk.google_place_id
+
+    via_rows = (
+        db.query(LegViaPoint, Place)
+        .join(Place, Place.id == LegViaPoint.place_id)
+        .filter(LegViaPoint.leg_id == leg.id)
+        .order_by(LegViaPoint.order_index.asc(), LegViaPoint.id.asc())
+        .all()
+    )
+    via_coords = [(pl.lat, pl.lng) for _vr, pl in via_rows]
+    origin_gps = (
+        (float(current_lat), float(current_lng))
+        if current_lat is not None and current_lng is not None
+        else None
+    )
+    url = build_live_step_navigation_url(
+        destination_lat=dest_lat,
+        destination_lng=dest_lng,
+        transport_mode=leg.transport_mode,
+        destination_google_place_id=dest_gpid,
+        via_coords=via_coords,
+        origin_gps=origin_gps,
+    )
+    return {
+        "leg_id": leg.id,
+        "transport_mode": leg.transport_mode,
+        "via_count": len(via_coords),
+        "navigation_url": url,
+    }
+
+
+@router.get("/nearby-now")
+def get_nearby_open_now_radar(
+    trip_slug: str,
+    lat: float = Query(..., description="Текущая широта GPS пользователя"),
+    lng: float = Query(..., description="Текущая долгота GPS пользователя"),
+    at_datetime: Optional[str] = Query(None, description="ISO дата-время проверки (YYYY-MM-DDTHH:MM)"),
+    max_walk_min: int = Query(15, ge=1, le=60, description="Пеший радиус в минутах"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Радар «Свободный час / Что открыто рядом сейчас» (опции и еда/кофе в радиусе `max_walk_min`, вне сиесты и до `last_entry`)."""
+    _ = trip_slug
+    target_iso = at_datetime or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    items = find_nearby_open_now(
+        db=db,
+        lat=lat,
+        lng=lng,
+        at_datetime_iso=target_iso,
+        max_walk_min=max_walk_min,
+    )
+    return {
+        "lat": lat,
+        "lng": lng,
+        "at_datetime": target_iso,
+        "max_walk_min": max_walk_min,
+        "count": len(items),
+        "items": items,
+    }

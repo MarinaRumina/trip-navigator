@@ -401,7 +401,7 @@ trip-navigator/
 │   │   │   ├── bookings.py                      # CRUD броней, автоимпорт Gmail/Calendar (/sync-google) и PDF/текста (/import-document)
 │   │   │   ├── places.py                        # CRUD точек, слои (PlaceLayer), мультикатегории, матрица автообогащения, map_pin
 │   │   │   ├── places_v2.py                     # Google Search, Autocomplete (session_token), дельта-импорт списков (/sync-google-list) и ForceEnrich
-│   │   │   ├── itinerary_legs.py                # [NEW] Дни (trip_days), остановки (day_stops), попарные route_legs и via
+│   │   │   ├── itinerary_v2.py                  # Дни (trip_days), остановки (day_stops), попарные route_legs, via, DayContextMapLayers и nearby-now
 │   │   │   ├── routing.py                       # Автомобильный роутер v1 (OSRM, What-If, 2-opt unloop, hotel-links)
 │   │   │   ├── route_groups.py                  # Непрерывные участки маршрута (RouteSegmentGroup)
 │   │   │   ├── tickets.py                       # Ticket Vault: CRUD билетов, загрузка/офлайн-раздача PDF/QR, связь с Expense и fixed_time_slot
@@ -413,10 +413,12 @@ trip-navigator/
 │   │       ├── quota_guard.py                   # Жесткий предохранитель дневных квот GCP (google_api_cache + google_api_usage Hard Cap 429)
 │   │       ├── oauth_crypto.py                  # Шифрование refresh_token (PBKDF2 + HMAC-SHA256) и обмен OAuth code для Gmail/Calendar
 │   │       ├── google_maps_service.py           # Клиент Places API (New): Search, Details и Autocomplete (sessionToken) с X-Goog-FieldMask
+│   │       ├── google_routes_service.py         # Клиент Routes API v2 (computeRoutes), бакетированный кэш, уклон >60м и Haversine-фоллбэк
 │   │       ├── booking_sync_service.py          # Чтение Gmail/Calendar/PDF, дедупликация до LLM, расстановка отелей и детектор конфликтов
 │   │       ├── google_list_sync.py              # Неразрушающий дельта-импорт списков сохраненных мест Google Maps и порог массовой загрузки
 │   │       ├── logistics_agent.py               # Скрапинг оф. сайтов + верификация часов, сиесты, last_entry и перекрытий с защитой locked_fields
-│   │       ├── city_timeline_engine.py          # [NEW] Каскадный расчет ETA/ETD по цепочке Stop->Leg->Stop, валидатор конфликтов и генератор замен
+│   │       ├── timeline_engine.py               # Каскадный расчет ETA/ETD по цепочке Stop->Leg->Stop, 5 валидаторов конфликтов и suggested_fixes
+│   │       ├── city_weather_and_layers.py       # Городская и выездная погода (>10 км / >300 м), Astral, фильтрация слоев Дня N и радар nearby-now
 │   │       ├── qr_ticket_service.py             # Хранение и валидация файлов ваучеров, связка с expenses и синхронизация fixed_time_slot
 │   │       ├── gemini_agent.py                  # Ядро вызовов Gemini / Vertex AI / Groq fallback
 │   │       ├── place_context.py                 # Промпты ИИ-гида (разделение на ai_practical_tips и ai_story)

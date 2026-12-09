@@ -22,7 +22,7 @@
    - Правила двунаправленной верстки (`dir="ltr"` для русского языка и `dir="rtl"` для иврита) на логических свойствах Tailwind (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`, `text-end`).
 
 4. **[Каталог тестов и руководство по запуску (`pytest` & `Vitest`)](./run_tests.md)**
-   - Полный реестр всех 56 тестов бэкенда ([`backend/tests/`](../backend/tests/)) и 14 тестов фронтенда ([`frontend/src/__tests__/`](../frontend/src/__tests__/)) с описанием проверяемых сценариев (включая миграцию БД v2, `ALLOWED_EMAILS`, `trip_members`, импорт броней Gmail/Calendar/PDF, дельта-импорт списков Google Maps, `Ticket Vault` и `quota_guard`).
+   - Полный реестр всех 59 тестов бэкенда ([`backend/tests/`](../backend/tests/)) и 14 тестов фронтенда ([`frontend/src/__tests__/`](../frontend/src/__tests__/)) с описанием проверяемых сценариев (включая миграцию БД v2, `ALLOWED_EMAILS`, `trip_members`, импорт броней, списки Google Maps, `Ticket Vault`, попарные `route_legs`, каскадный валидатор сиесты/`last_entry` и `DayContextMapLayers`).
    - Шпаргалка команд для запуска всех тестов сразу (`make test`), по модулям или по имени одной конкретной функции (`make test-k`, `make test-t`).
 
 5. **[Как запускать и обновлять автодокументацию](./how_to_run_documentation.md)**

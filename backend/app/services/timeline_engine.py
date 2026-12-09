@@ -1,0 +1,594 @@
+"""Каскадный движок городского таймлайна (`Stop -> RouteLeg -> Stop`), 5 валидаторов конфликтов и `suggested_fixes`.
+
+Не затрагивает линейный автомобильный маршрутизатор `services/routing.py` (OSRM для `trip_mode == 'roadtrip'`).
+Обеспечивает для `trip_mode == 'city'`:
+- Синхронизацию попарных переходов `route_legs` и `leg_via_points` с сохранением выбранного транспорта.
+- Каскадный расчет `calculated_eta` / `calculated_etd` от `day_start_time` с учетом `fixed_time_slot` и пауз на `via`.
+- Детекцию 5 классов конфликтов:
+  1) `closed_day` / `siesta_overlap`;
+  2) `missed_last_entry` / `insufficient_visit_time`;
+  3) `after_last_transit` / `gated_or_weather_closed` на переходах и `via`-точках;
+  4) `rain_on_outdoor` (ливень/шторм на открытой локации) + автозагрузка `local_weather_json` для выездов `>10 км` / `>300 м`;
+  5) `already_visited_other_day` (кросс-дневной статус посещения).
+- Генерацию точечных быстрых решений `suggested_fixes`: `switch_leg_mode`, `swap_stops`, `replace_with_option`.
+"""
+
+import json
+import re
+from typing import Any
+from sqlalchemy.orm import Session
+
+from app.models import (
+    Booking,
+    DayStop,
+    LegViaPoint,
+    Place,
+    RouteLeg,
+    TripDay,
+    TripSettings,
+    utc_now,
+)
+from app.services.city_weather_and_layers import (
+    OPTION_PRIMARY_CATEGORIES,
+    evaluate_visit_against_schedule,
+    get_base_city_weather_and_daylight,
+    is_place_open_at_instant,
+    load_trip_categories_map,
+    parse_place_logistics,
+    resolve_stop_weather_for_eta,
+    weekday_code_for_date,
+)
+from app.services.google_routes_service import compute_city_route_leg
+from app.services.kml_importer import haversine_meters
+from app.services.routing import minutes_to_hhmm, parse_hhmm_to_minutes
+
+
+def _resolve_stop_coordinates(
+    stop: DayStop,
+    places_by_id: dict[int, Place],
+    bookings_by_id: dict[int, Booking],
+    fallback_coords: tuple[float, float],
+) -> tuple[float, float, float | None, str]:
+    """Возвращает `(lat, lng, elevation_m, title)` для остановки (`Place` или якорного `Booking`)."""
+    if stop.place_id and stop.place_id in places_by_id:
+        pl = places_by_id[stop.place_id]
+        return float(pl.lat), float(pl.lng), getattr(pl, "elevation_m", None), pl.name
+    if stop.booking_id and stop.booking_id in bookings_by_id:
+        bk = bookings_by_id[stop.booking_id]
+        lat = float(bk.lat) if bk.lat is not None else fallback_coords[0]
+        lng = float(bk.lng) if bk.lng is not None else fallback_coords[1]
+        return lat, lng, None, bk.title
+    return fallback_coords[0], fallback_coords[1], None, f"Stop #{stop.id}"
+
+
+def _extract_last_transit_minutes(
+    transit_details: dict[str, Any],
+    from_place: Place | None,
+    to_place: Place | None,
+) -> tuple[int | None, str | None]:
+    """Определяет время последнего рейса в минутах от полуночи из `transit_details` или ограничений станции."""
+    explicit_last = transit_details.get("last_departure_time")
+    if isinstance(explicit_last, str) and re.match(r"^\d{2}:\d{2}$", explicit_last.strip()):
+        return parse_hhmm_to_minutes(explicit_last.strip()), explicit_last.strip()
+
+    for line in transit_details.get("lines") or []:
+        if isinstance(line, dict) and isinstance(line.get("last_departure_time"), str):
+            val = line["last_departure_time"].strip()
+            if re.match(r"^\d{2}:\d{2}$", val):
+                return parse_hhmm_to_minutes(val), val
+
+    # Проверяем текстовые ограничения и часы закрытия привязанных транспортных станций
+    for pl in (from_place, to_place):
+        if pl is None:
+            continue
+        log = parse_place_logistics(pl)
+        for restr in log.access_restrictions:
+            m = re.search(r"(?:последн\w*\s+(?:рейс|поезд|фуникулер)|last\s+(?:train|departure))\D*(\d{2}:\d{2})", restr, re.I)
+            if m:
+                hhmm = m.group(1)
+                return parse_hhmm_to_minutes(hhmm), hhmm
+    return None, None
+
+
+def _sync_adjacent_route_legs(db: Session, trip_day: TripDay, stops: list[DayStop]) -> list[RouteLeg]:
+    """Гарантирует наличие записей `RouteLeg` ровно между соседними остановками `stops[i] -> stops[i+1]`."""
+    existing_legs = db.query(RouteLeg).filter(RouteLeg.day_id == trip_day.id).all()
+    existing_map: dict[tuple[int, int], RouteLeg] = {
+        (leg.from_stop_id, leg.to_stop_id): leg for leg in existing_legs
+    }
+
+    required_pairs: set[tuple[int, int]] = set()
+    ordered_legs: list[RouteLeg] = []
+    for idx in range(len(stops) - 1):
+        pair = (stops[idx].id, stops[idx + 1].id)
+        required_pairs.add(pair)
+        leg = existing_map.get(pair)
+        if leg is None:
+            leg = RouteLeg(
+                day_id=trip_day.id,
+                from_stop_id=pair[0],
+                to_stop_id=pair[1],
+                transport_mode="walk",
+            )
+            db.add(leg)
+            db.flush()
+        ordered_legs.append(leg)
+
+    for pair, old_leg in existing_map.items():
+        if pair not in required_pairs:
+            db.delete(old_leg)
+    db.flush()
+    return ordered_legs
+
+
+async def _build_suggested_fixes_for_stop(
+    db: Session,
+    trip_day: TripDay,
+    stop_idx: int,
+    stops: list[DayStop],
+    ordered_legs: list[RouteLeg],
+    places_by_id: dict[int, Place],
+    bookings_by_id: dict[int, Booking],
+    warnings: list[dict[str, Any]],
+    eta_min: int,
+    etd_min: int,
+    prev_eta_min: int | None,
+    is_rainy_at_eta: bool,
+    planned_place_ids: set[int],
+    cat_map: dict[int, list[str]],
+    wd_code: str,
+    base_coords: tuple[float, float],
+) -> list[dict[str, Any]]:
+    """Генерирует точечные решения `switch_leg_mode`, `swap_stops` и `replace_with_option` для проблемной точки."""
+    if not warnings or not stops[stop_idx].place_id:
+        return []
+
+    fixes: list[dict[str, Any]] = []
+    cur_stop = stops[stop_idx]
+    cur_place = places_by_id[cur_stop.place_id]
+    warn_codes = {w.get("code") for w in warnings}
+    time_conflict_codes = {"missed_last_entry", "insufficient_visit_time", "siesta_overlap"}
+
+    # Определяем самый ранний дедлайн, до которого нужно успеть прибыть
+    deadlines = [int(w["deadline_min"]) for w in warnings if w.get("deadline_min") is not None]
+    target_deadline_min = min(deadlines) if deadlines else None
+
+    # Решение 1: Ускорить предыдущий переход (walk -> taxi / transit)
+    if (warn_codes & time_conflict_codes) and stop_idx > 0:
+        prev_leg = ordered_legs[stop_idx - 1]
+        cur_leg_dur = int(prev_leg.duration_min or 0)
+        if prev_leg.transport_mode == "walk" and cur_leg_dur >= 8:
+            o_lat, o_lng, o_el, _ = _resolve_stop_coordinates(stops[stop_idx - 1], places_by_id, bookings_by_id, base_coords)
+            d_lat, d_lng, d_el, _ = _resolve_stop_coordinates(cur_stop, places_by_id, bookings_by_id, base_coords)
+            for candidate_mode, mode_ru in (("taxi", "Такси"), ("transit", "Транспорт")):
+                alt_leg = await compute_city_route_leg(
+                    trip_db=db,
+                    transport_mode=candidate_mode,
+                    origin=(o_lat, o_lng, o_el),
+                    destination=(d_lat, d_lng, d_el),
+                    trip_date_str=trip_day.trip_date,
+                    departure_hhmm=minutes_to_hhmm(max(0, eta_min - cur_leg_dur)),
+                )
+                alt_dur = int(alt_leg["duration_min"])
+                saved = cur_leg_dur - alt_dur
+                if saved >= 3:
+                    proj_eta = eta_min - saved
+                    if target_deadline_min is None or proj_eta <= target_deadline_min:
+                        fixes.append(
+                            {
+                                "fix_type": "switch_leg_mode",
+                                "leg_id": prev_leg.id,
+                                "from_mode": prev_leg.transport_mode,
+                                "to_mode": candidate_mode,
+                                "saved_min": saved,
+                                "projected_eta": minutes_to_hhmm(proj_eta),
+                                "label": f"Сменить переход на {mode_ru} (-{saved} мин, успеете к {minutes_to_hhmm(proj_eta)})",
+                            }
+                        )
+                        break
+
+    # Решение 2: Рокировка местами с предыдущей точкой дня, если она открыта дольше
+    if (warn_codes & time_conflict_codes) and stop_idx > 0 and prev_eta_min is not None:
+        prev_stop = stops[stop_idx - 1]
+        if (
+            prev_stop.place_id
+            and prev_stop.place_id in places_by_id
+            and prev_stop.stop_role in ("visit", "meal")
+            and not prev_stop.fixed_time_slot
+            and not cur_stop.fixed_time_slot
+        ):
+            prev_place = places_by_id[prev_stop.place_id]
+            cur_dur = max(0, int(cur_stop.planned_duration_min or 60))
+            prev_dur = max(0, int(prev_stop.planned_duration_min or 60))
+            between_dur = int(ordered_legs[stop_idx - 1].duration_min or 10)
+
+            cur_if_first_eta = prev_eta_min
+            cur_if_first_etd = cur_if_first_eta + cur_dur
+            prev_if_second_eta = cur_if_first_etd + between_dur
+            prev_if_second_etd = prev_if_second_eta + prev_dur
+
+            cur_warns = evaluate_visit_against_schedule(
+                parse_place_logistics(cur_place), wd_code, cur_if_first_eta, cur_if_first_etd
+            )
+            prev_warns = evaluate_visit_against_schedule(
+                parse_place_logistics(prev_place), wd_code, prev_if_second_eta, prev_if_second_etd
+            )
+            if not cur_warns and not prev_warns:
+                fixes.append(
+                    {
+                        "fix_type": "swap_stops",
+                        "stop_id": cur_stop.id,
+                        "swap_with_stop_id": prev_stop.id,
+                        "swap_with_place_id": prev_place.id,
+                        "swap_with_name": prev_place.name,
+                        "label": f"Поменять местами с точкой «{prev_place.name}»",
+                    }
+                )
+
+    # Решение 3: Подбор до 3 ближайших открытых замен из пула «Актуальные опции»
+    need_indoor = ("rain_on_outdoor" in warn_codes) or is_rainy_at_eta
+    target_dur = int(cur_stop.planned_duration_min or 60)
+    option_candidates: list[tuple[float, Place]] = []
+
+    for cand_pl in places_by_id.values():
+        if cand_pl.id in planned_place_ids or cand_pl.id == cur_place.id:
+            continue
+        if cand_pl.visit_status != "unvisited" or cand_pl.status in ("visited", "skipped"):
+            continue
+        cats = set(cat_map.get(cand_pl.id, []))
+        if not (cats & OPTION_PRIMARY_CATEGORIES):
+            continue
+        env = getattr(cand_pl, "environment", "mixed") or "mixed"
+        if need_indoor and env != "indoor":
+            continue
+        cand_dur = int(cand_pl.planned_duration_min or 60)
+        if abs(cand_dur - target_dur) > 60:
+            continue
+        cand_warns = evaluate_visit_against_schedule(
+            parse_place_logistics(cand_pl), wd_code, eta_min, eta_min + cand_dur
+        )
+        if cand_warns:
+            continue
+        dist_m = haversine_meters(cur_place.lat, cur_place.lng, cand_pl.lat, cand_pl.lng)
+        option_candidates.append((dist_m, cand_pl))
+
+    option_candidates.sort(key=lambda pair: pair[0])
+    for dist_m, opt_pl in option_candidates[:3]:
+        fixes.append(
+            {
+                "fix_type": "replace_with_option",
+                "stop_id": cur_stop.id,
+                "replacement_place_id": opt_pl.id,
+                "replacement_name": opt_pl.name,
+                "distance_m": int(round(dist_m)),
+                "environment": getattr(opt_pl, "environment", "mixed") or "mixed",
+                "planned_duration_min": int(opt_pl.planned_duration_min or 60),
+                "label": f"Заменить на «{opt_pl.name}» ({int(round(dist_m))} м)",
+            }
+        )
+
+    return fixes
+
+
+async def recalculate_city_day_timeline(
+    db: Session,
+    trip_day: TripDay,
+) -> dict[str, Any]:
+    """Пересчитывает все сегменты `route_legs`, каскадные `ETA/ETD`, локальную погоду, 5 типов конфликтов и `suggested_fixes`."""
+    settings = db.query(TripSettings).first()
+    places_by_id = {p.id: p for p in db.query(Place).all()}
+    bookings_by_id = {b.id: b for b in db.query(Booking).all()}
+    days_by_id = {d.id: d.day_number for d in db.query(TripDay).all()}
+    cat_map = load_trip_categories_map(db)
+
+    stops = (
+        db.query(DayStop)
+        .filter(DayStop.day_id == trip_day.id)
+        .order_by(DayStop.order_index.asc(), DayStop.id.asc())
+        .all()
+    )
+    for idx, st in enumerate(stops):
+        st.order_index = idx
+    db.flush()
+
+    first_coords = (40.8518, 14.2681)
+    if stops:
+        f_lat, f_lng, _, _ = _resolve_stop_coordinates(stops[0], places_by_id, bookings_by_id, first_coords)
+        first_coords = (f_lat, f_lng)
+
+    city_weather, base_hourly, base_coords, base_elev = await get_base_city_weather_and_daylight(
+        db=db,
+        settings=settings,
+        trip_day=trip_day,
+        fallback_coords=first_coords,
+    )
+    ordered_legs = _sync_adjacent_route_legs(db, trip_day, stops)
+    wd_code = weekday_code_for_date(trip_day.trip_date)
+    planned_place_ids = {st.place_id for st in stops if st.place_id is not None}
+
+    cursor_min = parse_hhmm_to_minutes(trip_day.day_start_time or "09:30")
+    stop_etas_min: list[int] = []
+    stop_etds_min: list[int] = []
+    stop_rain_flags: list[bool] = []
+    stop_warnings_list: list[list[dict[str, Any]]] = []
+    serialized_legs: list[dict[str, Any]] = []
+
+    for idx, st in enumerate(stops):
+        if idx > 0:
+            leg = ordered_legs[idx - 1]
+            prev_st = stops[idx - 1]
+            prev_etd = stop_etds_min[idx - 1]
+            o_lat, o_lng, o_el, _ = _resolve_stop_coordinates(prev_st, places_by_id, bookings_by_id, base_coords)
+            d_lat, d_lng, d_el, _ = _resolve_stop_coordinates(st, places_by_id, bookings_by_id, base_coords)
+
+            via_rows = (
+                db.query(LegViaPoint)
+                .filter(LegViaPoint.leg_id == leg.id)
+                .order_by(LegViaPoint.order_index.asc(), LegViaPoint.id.asc())
+                .all()
+            )
+            via_payloads: list[dict[str, Any]] = []
+            for vr in via_rows:
+                vp = places_by_id.get(vr.place_id)
+                if vp is not None:
+                    via_payloads.append(
+                        {
+                            "id": vr.id,
+                            "place_id": vp.id,
+                            "name": vp.name,
+                            "lat": vp.lat,
+                            "lng": vp.lng,
+                            "elevation_m": getattr(vp, "elevation_m", None),
+                            "pause_duration_min": vr.pause_duration_min,
+                            "order_index": vr.order_index,
+                        }
+                    )
+
+            leg_calc = await compute_city_route_leg(
+                trip_db=db,
+                transport_mode=leg.transport_mode,
+                origin=(o_lat, o_lng, o_el),
+                destination=(d_lat, d_lng, d_el),
+                via_points=via_payloads,
+                trip_date_str=trip_day.trip_date,
+                departure_hhmm=minutes_to_hhmm(prev_etd),
+            )
+            # Сохраняем пользовательские метаданные расписания линии (например last_departure_time), если они были заданы
+            existing_td: dict[str, Any] = {}
+            if leg.transit_details_json:
+                try:
+                    existing_td = json.loads(leg.transit_details_json) or {}
+                except Exception:
+                    existing_td = {}
+            merged_td = {**existing_td, **(leg_calc["transit_details"] or {})}
+            if "last_departure_time" in existing_td and "last_departure_time" not in (leg_calc["transit_details"] or {}):
+                merged_td["last_departure_time"] = existing_td["last_departure_time"]
+
+            leg_warns = list(leg_calc["leg_warnings"])
+            from_pl = places_by_id.get(prev_st.place_id) if prev_st.place_id else None
+            to_pl = places_by_id.get(st.place_id) if st.place_id else None
+
+            # Проверка 3а: выход позже последнего рейса общественного транспорта
+            if leg.transport_mode == "transit":
+                last_dep_m, last_dep_str = _extract_last_transit_minutes(merged_td, from_pl, to_pl)
+                if last_dep_m is not None and prev_etd > last_dep_m:
+                    leg_warns.append(
+                        {
+                            "code": "after_last_transit",
+                            "departure_time": minutes_to_hhmm(prev_etd),
+                            "last_departure_time": last_dep_str,
+                            "message": (
+                                f"Выход в {minutes_to_hhmm(prev_etd)} позже последнего рейса транспорта ({last_dep_str})"
+                            ),
+                        }
+                    )
+
+            # Проверка 3б: закрытие транзитных via-точек / перевалов ночью или в шторм
+            mid_min = prev_etd + max(1, int(leg_calc["travel_duration_min"]) // 2)
+            mid_weather, _ = await resolve_stop_weather_for_eta(
+                db, base_coords, base_elev, base_hourly, d_lat, d_lng, d_el,
+                trip_day.trip_date, minutes_to_hhmm(mid_min), is_outdoor=True,
+            )
+            storm_on_leg = mid_weather["precip_prob_pct"] >= 50 or mid_weather["precip_mm"] >= 1.5
+            for vp_info in via_payloads:
+                vp_obj = places_by_id.get(vp_info["place_id"])
+                if not vp_obj:
+                    continue
+                vp_log = parse_place_logistics(vp_obj)
+                is_closed_now = not is_place_open_at_instant(vp_log, wd_code, mid_min)
+                if is_closed_now or (vp_log.seasonal_or_gated and storm_on_leg):
+                    leg_warns.append(
+                        {
+                            "code": "gated_or_weather_closed",
+                            "via_place_id": vp_obj.id,
+                            "via_name": vp_obj.name,
+                            "message": f"Транзитный проход «{vp_obj.name}» закрыт в это время или перекрыт из-за непогоды",
+                        }
+                    )
+
+            leg.duration_min = int(leg_calc["duration_min"])
+            leg.distance_m = int(leg_calc["distance_m"])
+            leg.elevation_gain_m = int(leg_calc["elevation_gain_m"])
+            leg.encoded_polyline = leg_calc["encoded_polyline"]
+            leg.transit_details_json = json.dumps(merged_td, ensure_ascii=False)
+            leg.leg_warnings_json = json.dumps(leg_warns, ensure_ascii=False)
+            leg.updated_at = utc_now()
+
+            cursor_min = prev_etd + int(leg.duration_min)
+            serialized_legs.append(
+                {
+                    "id": leg.id,
+                    "day_id": leg.day_id,
+                    "from_stop_id": leg.from_stop_id,
+                    "to_stop_id": leg.to_stop_id,
+                    "transport_mode": leg.transport_mode,
+                    "duration_min": leg.duration_min,
+                    "travel_duration_min": leg_calc["travel_duration_min"],
+                    "via_pause_min": leg_calc["via_pause_min"],
+                    "distance_m": leg.distance_m,
+                    "elevation_gain_m": leg.elevation_gain_m,
+                    "encoded_polyline": leg.encoded_polyline,
+                    "transit_details": merged_td,
+                    "leg_warnings": leg_warns,
+                    "via_points": via_payloads,
+                    "estimation_source": leg_calc["estimation_source"],
+                }
+            )
+
+        eta_min = cursor_min
+        stop_warns: list[dict[str, Any]] = []
+        effective_start_min = eta_min
+
+        if st.fixed_time_slot and ":" in st.fixed_time_slot:
+            slot_m = parse_hhmm_to_minutes(st.fixed_time_slot)
+            if eta_min < slot_m:
+                effective_start_min = slot_m
+            elif eta_min > slot_m:
+                stop_warns.append(
+                    {
+                        "code": "missed_last_entry",
+                        "deadline_min": slot_m,
+                        "fixed_time_slot": st.fixed_time_slot,
+                        "message": f"Опоздание к фиксированному слоту билета ({st.fixed_time_slot}): прибытие в {minutes_to_hhmm(eta_min)}",
+                    }
+                )
+
+        dur_min = max(0, int(st.planned_duration_min or 0))
+        etd_min = effective_start_min + dur_min
+        st.calculated_eta = minutes_to_hhmm(eta_min)
+        st.calculated_etd = minutes_to_hhmm(etd_min)
+
+        s_lat, s_lng, s_el, _ = _resolve_stop_coordinates(st, places_by_id, bookings_by_id, base_coords)
+        pl_obj = places_by_id.get(st.place_id) if st.place_id else None
+        is_outdoor = (getattr(pl_obj, "environment", "mixed") == "outdoor") if pl_obj else False
+
+        eta_weather, remote_weather = await resolve_stop_weather_for_eta(
+            db=db,
+            base_coords=base_coords,
+            base_elev_m=base_elev,
+            base_hourly=base_hourly,
+            stop_lat=s_lat,
+            stop_lng=s_lng,
+            stop_elev_m=s_el,
+            date_str=trip_day.trip_date,
+            eta_hhmm=st.calculated_eta,
+            is_outdoor=is_outdoor,
+        )
+        st.local_weather_json = (
+            json.dumps(remote_weather, ensure_ascii=False) if remote_weather else None
+        )
+        is_rainy_now = eta_weather["precip_prob_pct"] >= 45 or eta_weather["precip_mm"] >= 1.0
+
+        if pl_obj is not None:
+            # Проверки 1 и 2: выходной, сиеста, last_entry, нехватка времени до закрытия
+            pl_log = parse_place_logistics(pl_obj)
+            sched_warns = evaluate_visit_against_schedule(
+                pl_log, wd_code, effective_start_min, etd_min
+            )
+            stop_warns.extend(sched_warns)
+
+            # Проверка 4: сильный дождь на открытой локации (environment == 'outdoor')
+            if is_outdoor and is_rainy_now:
+                stop_warns.append(
+                    {
+                        "code": "rain_on_outdoor",
+                        "precip_prob_pct": eta_weather["precip_prob_pct"],
+                        "precip_mm": eta_weather["precip_mm"],
+                        "message": (
+                            f"Осадки ({eta_weather['condition_label']}, {eta_weather['precip_prob_pct']}%) "
+                            f"на открытой локации в {st.calculated_eta} — рассмотрите крытую альтернативу"
+                        ),
+                    }
+                )
+
+            # Проверка 5: кросс-дневной статус посещения (уже посещено в другой день)
+            if (
+                pl_obj.visit_status == "visited"
+                and pl_obj.visited_on_day_id is not None
+                and pl_obj.visited_on_day_id != trip_day.id
+            ):
+                other_day_num = days_by_id.get(pl_obj.visited_on_day_id, 1)
+                stop_warns.append(
+                    {
+                        "code": "already_visited_other_day",
+                        "visited_day_id": pl_obj.visited_on_day_id,
+                        "visited_day_number": other_day_num,
+                        "message": f"Уже посещено в День {other_day_num} — требуется перестройка участка",
+                    }
+                )
+
+        stop_etas_min.append(eta_min)
+        stop_etds_min.append(etd_min)
+        stop_rain_flags.append(is_rainy_now)
+        stop_warnings_list.append(stop_warns)
+
+    # Второй проход: генерация точечных suggested_fixes для всех проблемных остановок
+    serialized_stops: list[dict[str, Any]] = []
+    for idx, st in enumerate(stops):
+        warns = stop_warnings_list[idx]
+        prev_eta = stop_etas_min[idx - 1] if idx > 0 else None
+        fixes = await _build_suggested_fixes_for_stop(
+            db=db,
+            trip_day=trip_day,
+            stop_idx=idx,
+            stops=stops,
+            ordered_legs=ordered_legs,
+            places_by_id=places_by_id,
+            bookings_by_id=bookings_by_id,
+            warnings=warns,
+            eta_min=stop_etas_min[idx],
+            etd_min=stop_etds_min[idx],
+            prev_eta_min=prev_eta,
+            is_rainy_at_eta=stop_rain_flags[idx],
+            planned_place_ids=planned_place_ids,
+            cat_map=cat_map,
+            wd_code=wd_code,
+            base_coords=base_coords,
+        )
+        st.validation_warnings_json = json.dumps(warns, ensure_ascii=False)
+        s_lat, s_lng, _, s_title = _resolve_stop_coordinates(st, places_by_id, bookings_by_id, base_coords)
+        local_w = json.loads(st.local_weather_json) if st.local_weather_json else None
+
+        serialized_stops.append(
+            {
+                "id": st.id,
+                "day_id": st.day_id,
+                "place_id": st.place_id,
+                "booking_id": st.booking_id,
+                "title": s_title,
+                "lat": s_lat,
+                "lng": s_lng,
+                "order_index": st.order_index,
+                "stop_role": st.stop_role,
+                "planned_duration_min": st.planned_duration_min,
+                "fixed_time_slot": st.fixed_time_slot,
+                "calculated_eta": st.calculated_eta,
+                "calculated_etd": st.calculated_etd,
+                "local_weather": local_w,
+                "validation_warnings": warns,
+                "suggested_fixes": fixes,
+            }
+        )
+
+    db.commit()
+    is_change_day = bool(
+        trip_day.start_booking_id
+        and trip_day.end_booking_id
+        and trip_day.start_booking_id != trip_day.end_booking_id
+    )
+    return {
+        "day": {
+            "id": trip_day.id,
+            "day_number": trip_day.day_number,
+            "trip_date": trip_day.trip_date,
+            "title": trip_day.title,
+            "day_start_time": trip_day.day_start_time,
+            "start_booking_id": trip_day.start_booking_id,
+            "end_booking_id": trip_day.end_booking_id,
+            "is_accommodation_change_day": is_change_day,
+            "suggest_luggage_layer": is_change_day,
+        },
+        "weather_and_daylight": city_weather,
+        "stops": serialized_stops,
+        "legs": serialized_legs,
+    }

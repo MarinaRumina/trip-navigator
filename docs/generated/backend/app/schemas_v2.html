@@ -208,6 +208,24 @@
 
             </li>
             <li>
+                    <a class="class" href="#DayStopUpdateRequest">DayStopUpdateRequest</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#DayStopUpdateRequest.stop_role">stop_role</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DayStopUpdateRequest.planned_duration_min">planned_duration_min</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DayStopUpdateRequest.fixed_time_slot">fixed_time_slot</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DayStopUpdateRequest.visit_status">visit_status</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#ForceEnrichRequest">ForceEnrichRequest</a>
                             <ul class="memberlist">
                         <li>
@@ -310,6 +328,15 @@
 
             </li>
             <li>
+                    <a class="class" href="#ReorderDayStopsRequest">ReorderDayStopsRequest</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#ReorderDayStopsRequest.stop_ids">stop_ids</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#RouteLegSchema">RouteLegSchema</a>
                             <ul class="memberlist">
                         <li>
@@ -362,6 +389,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#RouteLegUpdateRequest.via_points">via_points</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteLegUpdateRequest.last_departure_time">last_departure_time</a>
                         </li>
                 </ul>
 
@@ -902,159 +932,181 @@
 </span><span id="L-173"><a href="#L-173"><span class="linenos">173</span></a>
 </span><span id="L-174"><a href="#L-174"><span class="linenos">174</span></a>
 </span><span id="L-175"><a href="#L-175"><span class="linenos">175</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-176"><a href="#L-176"><span class="linenos">176</span></a><span class="w">    </span><span class="sd">"""Запрос на переключение вида транспорта (`walk` | `transit` | `taxi`) или изменение `via`-точек перехода."""</span>
+</span><span id="L-176"><a href="#L-176"><span class="linenos">176</span></a><span class="w">    </span><span class="sd">"""Запрос на переключение вида транспорта (`walk` | `transit` | `taxi`), расписания или `via`-точек перехода."""</span>
 </span><span id="L-177"><a href="#L-177"><span class="linenos">177</span></a>
-</span><span id="L-178"><a href="#L-178"><span class="linenos">178</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">CityTransportModeType</span> <span class="o">=</span> <span class="s2">"walk"</span>
+</span><span id="L-178"><a href="#L-178"><span class="linenos">178</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">CityTransportModeType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="L-179"><a href="#L-179"><span class="linenos">179</span></a>    <span class="n">via_points</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">LegViaPointSchema</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-180"><a href="#L-180"><span class="linenos">180</span></a>
-</span><span id="L-181"><a href="#L-181"><span class="linenos">181</span></a>
-</span><span id="L-182"><a href="#L-182"><span class="linenos">182</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegSchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-183"><a href="#L-183"><span class="linenos">183</span></a><span class="w">    </span><span class="sd">"""Сериализованный попарный переход (`route_legs`) между соседними остановками дня."""</span>
-</span><span id="L-184"><a href="#L-184"><span class="linenos">184</span></a>
-</span><span id="L-185"><a href="#L-185"><span class="linenos">185</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-180"><a href="#L-180"><span class="linenos">180</span></a>    <span class="n">last_departure_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-181"><a href="#L-181"><span class="linenos">181</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-182"><a href="#L-182"><span class="linenos">182</span></a>        <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">,</span>
+</span><span id="L-183"><a href="#L-183"><span class="linenos">183</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное время последнего рейса линии транспорта на данном сегменте (HH:MM)"</span><span class="p">,</span>
+</span><span id="L-184"><a href="#L-184"><span class="linenos">184</span></a>    <span class="p">)</span>
+</span><span id="L-185"><a href="#L-185"><span class="linenos">185</span></a>
 </span><span id="L-186"><a href="#L-186"><span class="linenos">186</span></a>
-</span><span id="L-187"><a href="#L-187"><span class="linenos">187</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-188"><a href="#L-188"><span class="linenos">188</span></a>    <span class="n">day_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-189"><a href="#L-189"><span class="linenos">189</span></a>    <span class="n">from_stop_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-190"><a href="#L-190"><span class="linenos">190</span></a>    <span class="n">to_stop_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-191"><a href="#L-191"><span class="linenos">191</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">CityTransportModeType</span> <span class="o">=</span> <span class="s2">"walk"</span>
-</span><span id="L-192"><a href="#L-192"><span class="linenos">192</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-193"><a href="#L-193"><span class="linenos">193</span></a>    <span class="n">distance_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-194"><a href="#L-194"><span class="linenos">194</span></a>    <span class="n">elevation_gain_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-195"><a href="#L-195"><span class="linenos">195</span></a>    <span class="n">encoded_polyline</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-196"><a href="#L-196"><span class="linenos">196</span></a>    <span class="n">transit_details</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-197"><a href="#L-197"><span class="linenos">197</span></a>    <span class="n">leg_warnings</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="L-198"><a href="#L-198"><span class="linenos">198</span></a>    <span class="n">via_points</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">LegViaPointSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="L-199"><a href="#L-199"><span class="linenos">199</span></a>    <span class="n">updated_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="L-187"><a href="#L-187"><span class="linenos">187</span></a><span class="k">class</span><span class="w"> </span><span class="nc">DayStopUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-188"><a href="#L-188"><span class="linenos">188</span></a><span class="w">    </span><span class="sd">"""Запрос на частичное обновление остановки дня (`planned_duration_min`, `fixed_time_slot`, `visit_status`)."""</span>
+</span><span id="L-189"><a href="#L-189"><span class="linenos">189</span></a>
+</span><span id="L-190"><a href="#L-190"><span class="linenos">190</span></a>    <span class="n">stop_role</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">StopRoleType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-191"><a href="#L-191"><span class="linenos">191</span></a>    <span class="n">planned_duration_min</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="L-192"><a href="#L-192"><span class="linenos">192</span></a>    <span class="n">fixed_time_slot</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-193"><a href="#L-193"><span class="linenos">193</span></a>    <span class="n">visit_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Literal</span><span class="p">[</span><span class="s2">"unvisited"</span><span class="p">,</span> <span class="s2">"visited"</span><span class="p">,</span> <span class="s2">"skipped"</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-194"><a href="#L-194"><span class="linenos">194</span></a>
+</span><span id="L-195"><a href="#L-195"><span class="linenos">195</span></a>
+</span><span id="L-196"><a href="#L-196"><span class="linenos">196</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ReorderDayStopsRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-197"><a href="#L-197"><span class="linenos">197</span></a><span class="w">    </span><span class="sd">"""Запрос на Drag-and-Drop перестановку остановок `day_stops` внутри дня."""</span>
+</span><span id="L-198"><a href="#L-198"><span class="linenos">198</span></a>
+</span><span id="L-199"><a href="#L-199"><span class="linenos">199</span></a>    <span class="n">stop_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Новый упорядоченный массив ID записей day_stops"</span><span class="p">)</span>
 </span><span id="L-200"><a href="#L-200"><span class="linenos">200</span></a>
 </span><span id="L-201"><a href="#L-201"><span class="linenos">201</span></a>
-</span><span id="L-202"><a href="#L-202"><span class="linenos">202</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TripDaySchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-203"><a href="#L-203"><span class="linenos">203</span></a><span class="w">    </span><span class="sd">"""Полное представление дня поездки (`trip_days`) с остановками и попарными переходами."""</span>
+</span><span id="L-202"><a href="#L-202"><span class="linenos">202</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegSchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-203"><a href="#L-203"><span class="linenos">203</span></a><span class="w">    </span><span class="sd">"""Сериализованный попарный переход (`route_legs`) между соседними остановками дня."""</span>
 </span><span id="L-204"><a href="#L-204"><span class="linenos">204</span></a>
 </span><span id="L-205"><a href="#L-205"><span class="linenos">205</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span id="L-206"><a href="#L-206"><span class="linenos">206</span></a>
 </span><span id="L-207"><a href="#L-207"><span class="linenos">207</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-208"><a href="#L-208"><span class="linenos">208</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-209"><a href="#L-209"><span class="linenos">209</span></a>    <span class="n">trip_date</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="L-210"><a href="#L-210"><span class="linenos">210</span></a>    <span class="n">title</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-211"><a href="#L-211"><span class="linenos">211</span></a>    <span class="n">day_start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"09:30"</span>
-</span><span id="L-212"><a href="#L-212"><span class="linenos">212</span></a>    <span class="n">start_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-213"><a href="#L-213"><span class="linenos">213</span></a>    <span class="n">end_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-214"><a href="#L-214"><span class="linenos">214</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">DayStopSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="L-215"><a href="#L-215"><span class="linenos">215</span></a>    <span class="n">legs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteLegSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="L-216"><a href="#L-216"><span class="linenos">216</span></a>
-</span><span id="L-217"><a href="#L-217"><span class="linenos">217</span></a>
-</span><span id="L-218"><a href="#L-218"><span class="linenos">218</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GoogleListSyncRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-219"><a href="#L-219"><span class="linenos">219</span></a><span class="w">    </span><span class="sd">"""Запрос на синхронизацию со списком сохраненных мест Google Maps по публичной ссылке."""</span>
+</span><span id="L-208"><a href="#L-208"><span class="linenos">208</span></a>    <span class="n">day_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-209"><a href="#L-209"><span class="linenos">209</span></a>    <span class="n">from_stop_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-210"><a href="#L-210"><span class="linenos">210</span></a>    <span class="n">to_stop_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-211"><a href="#L-211"><span class="linenos">211</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">CityTransportModeType</span> <span class="o">=</span> <span class="s2">"walk"</span>
+</span><span id="L-212"><a href="#L-212"><span class="linenos">212</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-213"><a href="#L-213"><span class="linenos">213</span></a>    <span class="n">distance_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-214"><a href="#L-214"><span class="linenos">214</span></a>    <span class="n">elevation_gain_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-215"><a href="#L-215"><span class="linenos">215</span></a>    <span class="n">encoded_polyline</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-216"><a href="#L-216"><span class="linenos">216</span></a>    <span class="n">transit_details</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-217"><a href="#L-217"><span class="linenos">217</span></a>    <span class="n">leg_warnings</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="L-218"><a href="#L-218"><span class="linenos">218</span></a>    <span class="n">via_points</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">LegViaPointSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="L-219"><a href="#L-219"><span class="linenos">219</span></a>    <span class="n">updated_at</span><span class="p">:</span> <span class="n">datetime</span>
 </span><span id="L-220"><a href="#L-220"><span class="linenos">220</span></a>
-</span><span id="L-221"><a href="#L-221"><span class="linenos">221</span></a>    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Публичный URL папки сохраненных мест Google Maps"</span><span class="p">)</span>
-</span><span id="L-222"><a href="#L-222"><span class="linenos">222</span></a>    <span class="n">raw_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="L-223"><a href="#L-223"><span class="linenos">223</span></a>        <span class="kc">None</span><span class="p">,</span>
-</span><span id="L-224"><a href="#L-224"><span class="linenos">224</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное тело списка (для офлайн-импорта или тестирования без сети)"</span><span class="p">,</span>
-</span><span id="L-225"><a href="#L-225"><span class="linenos">225</span></a>    <span class="p">)</span>
+</span><span id="L-221"><a href="#L-221"><span class="linenos">221</span></a>
+</span><span id="L-222"><a href="#L-222"><span class="linenos">222</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TripDaySchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-223"><a href="#L-223"><span class="linenos">223</span></a><span class="w">    </span><span class="sd">"""Полное представление дня поездки (`trip_days`) с остановками и попарными переходами."""</span>
+</span><span id="L-224"><a href="#L-224"><span class="linenos">224</span></a>
+</span><span id="L-225"><a href="#L-225"><span class="linenos">225</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span id="L-226"><a href="#L-226"><span class="linenos">226</span></a>
-</span><span id="L-227"><a href="#L-227"><span class="linenos">227</span></a>
-</span><span id="L-228"><a href="#L-228"><span class="linenos">228</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-229"><a href="#L-229"><span class="linenos">229</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение билета или ваучера в `Ticket Vault`."""</span>
-</span><span id="L-230"><a href="#L-230"><span class="linenos">230</span></a>
-</span><span id="L-231"><a href="#L-231"><span class="linenos">231</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-232"><a href="#L-232"><span class="linenos">232</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
-</span><span id="L-233"><a href="#L-233"><span class="linenos">233</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="L-234"><a href="#L-234"><span class="linenos">234</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="L-235"><a href="#L-235"><span class="linenos">235</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
-</span><span id="L-237"><a href="#L-237"><span class="linenos">237</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a>        <span class="kc">False</span><span class="p">,</span>
-</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Автоматически создать/обновить связанную запись в таблице expenses при cost_amount &gt; 0"</span><span class="p">,</span>
-</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a>    <span class="p">)</span>
-</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a>        <span class="kc">None</span><span class="p">,</span>
-</span><span id="L-243"><a href="#L-243"><span class="linenos">243</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Дата покупки билета для записи расхода (YYYY-MM-DD, по умолчанию сегодня)"</span><span class="p">,</span>
-</span><span id="L-244"><a href="#L-244"><span class="linenos">244</span></a>    <span class="p">)</span>
-</span><span id="L-245"><a href="#L-245"><span class="linenos">245</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-246"><a href="#L-246"><span class="linenos">246</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-247"><a href="#L-247"><span class="linenos">247</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>
-</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a>
-</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a><span class="w">    </span><span class="sd">"""Запрос на частичное обновление статуса, времени слота или QR-кода билета."""</span>
-</span><span id="L-255"><a href="#L-255"><span class="linenos">255</span></a>
-</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">TicketStatusType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-257"><a href="#L-257"><span class="linenos">257</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="L-258"><a href="#L-258"><span class="linenos">258</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="L-259"><a href="#L-259"><span class="linenos">259</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="L-260"><a href="#L-260"><span class="linenos">260</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-261"><a href="#L-261"><span class="linenos">261</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-262"><a href="#L-262"><span class="linenos">262</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-263"><a href="#L-263"><span class="linenos">263</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-264"><a href="#L-264"><span class="linenos">264</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-265"><a href="#L-265"><span class="linenos">265</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-266"><a href="#L-266"><span class="linenos">266</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-267"><a href="#L-267"><span class="linenos">267</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-268"><a href="#L-268"><span class="linenos">268</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-269"><a href="#L-269"><span class="linenos">269</span></a>
-</span><span id="L-270"><a href="#L-270"><span class="linenos">270</span></a>
-</span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a><span class="w">    </span><span class="sd">"""Сериализованный билет из `Ticket Vault` (`tickets`)."""</span>
-</span><span id="L-273"><a href="#L-273"><span class="linenos">273</span></a>
-</span><span id="L-274"><a href="#L-274"><span class="linenos">274</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-227"><a href="#L-227"><span class="linenos">227</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-228"><a href="#L-228"><span class="linenos">228</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-229"><a href="#L-229"><span class="linenos">229</span></a>    <span class="n">trip_date</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="L-230"><a href="#L-230"><span class="linenos">230</span></a>    <span class="n">title</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-231"><a href="#L-231"><span class="linenos">231</span></a>    <span class="n">day_start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"09:30"</span>
+</span><span id="L-232"><a href="#L-232"><span class="linenos">232</span></a>    <span class="n">start_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-233"><a href="#L-233"><span class="linenos">233</span></a>    <span class="n">end_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-234"><a href="#L-234"><span class="linenos">234</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">DayStopSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="L-235"><a href="#L-235"><span class="linenos">235</span></a>    <span class="n">legs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteLegSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a>
+</span><span id="L-237"><a href="#L-237"><span class="linenos">237</span></a>
+</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GoogleListSyncRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a><span class="w">    </span><span class="sd">"""Запрос на синхронизацию со списком сохраненных мест Google Maps по публичной ссылке."""</span>
+</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a>
+</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Публичный URL папки сохраненных мест Google Maps"</span><span class="p">)</span>
+</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a>    <span class="n">raw_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-243"><a href="#L-243"><span class="linenos">243</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-244"><a href="#L-244"><span class="linenos">244</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное тело списка (для офлайн-импорта или тестирования без сети)"</span><span class="p">,</span>
+</span><span id="L-245"><a href="#L-245"><span class="linenos">245</span></a>    <span class="p">)</span>
+</span><span id="L-246"><a href="#L-246"><span class="linenos">246</span></a>
+</span><span id="L-247"><a href="#L-247"><span class="linenos">247</span></a>
+</span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение билета или ваучера в `Ticket Vault`."""</span>
+</span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a>
+</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
+</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="L-255"><a href="#L-255"><span class="linenos">255</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
+</span><span id="L-257"><a href="#L-257"><span class="linenos">257</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-258"><a href="#L-258"><span class="linenos">258</span></a>        <span class="kc">False</span><span class="p">,</span>
+</span><span id="L-259"><a href="#L-259"><span class="linenos">259</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Автоматически создать/обновить связанную запись в таблице expenses при cost_amount &gt; 0"</span><span class="p">,</span>
+</span><span id="L-260"><a href="#L-260"><span class="linenos">260</span></a>    <span class="p">)</span>
+</span><span id="L-261"><a href="#L-261"><span class="linenos">261</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="L-262"><a href="#L-262"><span class="linenos">262</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-263"><a href="#L-263"><span class="linenos">263</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Дата покупки билета для записи расхода (YYYY-MM-DD, по умолчанию сегодня)"</span><span class="p">,</span>
+</span><span id="L-264"><a href="#L-264"><span class="linenos">264</span></a>    <span class="p">)</span>
+</span><span id="L-265"><a href="#L-265"><span class="linenos">265</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-266"><a href="#L-266"><span class="linenos">266</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-267"><a href="#L-267"><span class="linenos">267</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-268"><a href="#L-268"><span class="linenos">268</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-269"><a href="#L-269"><span class="linenos">269</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-270"><a href="#L-270"><span class="linenos">270</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a>
+</span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a>
+</span><span id="L-273"><a href="#L-273"><span class="linenos">273</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-274"><a href="#L-274"><span class="linenos">274</span></a><span class="w">    </span><span class="sd">"""Запрос на частичное обновление статуса, времени слота или QR-кода билета."""</span>
 </span><span id="L-275"><a href="#L-275"><span class="linenos">275</span></a>
-</span><span id="L-276"><a href="#L-276"><span class="linenos">276</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-277"><a href="#L-277"><span class="linenos">277</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="L-278"><a href="#L-278"><span class="linenos">278</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
-</span><span id="L-279"><a href="#L-279"><span class="linenos">279</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-280"><a href="#L-280"><span class="linenos">280</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-281"><a href="#L-281"><span class="linenos">281</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-282"><a href="#L-282"><span class="linenos">282</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
-</span><span id="L-283"><a href="#L-283"><span class="linenos">283</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-284"><a href="#L-284"><span class="linenos">284</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-285"><a href="#L-285"><span class="linenos">285</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-286"><a href="#L-286"><span class="linenos">286</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-287"><a href="#L-287"><span class="linenos">287</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="L-288"><a href="#L-288"><span class="linenos">288</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="L-276"><a href="#L-276"><span class="linenos">276</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">TicketStatusType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-277"><a href="#L-277"><span class="linenos">277</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="L-278"><a href="#L-278"><span class="linenos">278</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="L-279"><a href="#L-279"><span class="linenos">279</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="L-280"><a href="#L-280"><span class="linenos">280</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-281"><a href="#L-281"><span class="linenos">281</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-282"><a href="#L-282"><span class="linenos">282</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-283"><a href="#L-283"><span class="linenos">283</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-284"><a href="#L-284"><span class="linenos">284</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-285"><a href="#L-285"><span class="linenos">285</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-286"><a href="#L-286"><span class="linenos">286</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-287"><a href="#L-287"><span class="linenos">287</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-288"><a href="#L-288"><span class="linenos">288</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="L-289"><a href="#L-289"><span class="linenos">289</span></a>
 </span><span id="L-290"><a href="#L-290"><span class="linenos">290</span></a>
-</span><span id="L-291"><a href="#L-291"><span class="linenos">291</span></a><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
-</span><span id="L-292"><a href="#L-292"><span class="linenos">292</span></a>    <span class="s2">"BookingCategoryType"</span><span class="p">,</span>
-</span><span id="L-293"><a href="#L-293"><span class="linenos">293</span></a>    <span class="s2">"BookingCreateRequest"</span><span class="p">,</span>
-</span><span id="L-294"><a href="#L-294"><span class="linenos">294</span></a>    <span class="s2">"BookingResponse"</span><span class="p">,</span>
-</span><span id="L-295"><a href="#L-295"><span class="linenos">295</span></a>    <span class="s2">"BookingStatusType"</span><span class="p">,</span>
-</span><span id="L-296"><a href="#L-296"><span class="linenos">296</span></a>    <span class="s2">"CATEGORY_ENRICHMENT_MATRIX"</span><span class="p">,</span>
-</span><span id="L-297"><a href="#L-297"><span class="linenos">297</span></a>    <span class="s2">"CategoryEnrichmentRule"</span><span class="p">,</span>
-</span><span id="L-298"><a href="#L-298"><span class="linenos">298</span></a>    <span class="s2">"CityTransportModeType"</span><span class="p">,</span>
-</span><span id="L-299"><a href="#L-299"><span class="linenos">299</span></a>    <span class="s2">"DayStopCreateRequest"</span><span class="p">,</span>
-</span><span id="L-300"><a href="#L-300"><span class="linenos">300</span></a>    <span class="s2">"DayStopSchema"</span><span class="p">,</span>
-</span><span id="L-301"><a href="#L-301"><span class="linenos">301</span></a>    <span class="s2">"ForceEnrichRequest"</span><span class="p">,</span>
-</span><span id="L-302"><a href="#L-302"><span class="linenos">302</span></a>    <span class="s2">"GoogleListSyncRequest"</span><span class="p">,</span>
-</span><span id="L-303"><a href="#L-303"><span class="linenos">303</span></a>    <span class="s2">"LegViaPointSchema"</span><span class="p">,</span>
-</span><span id="L-304"><a href="#L-304"><span class="linenos">304</span></a>    <span class="s2">"MapProviderType"</span><span class="p">,</span>
-</span><span id="L-305"><a href="#L-305"><span class="linenos">305</span></a>    <span class="s2">"MemberRoleType"</span><span class="p">,</span>
-</span><span id="L-306"><a href="#L-306"><span class="linenos">306</span></a>    <span class="s2">"PlaceCategoryBadgeSchema"</span><span class="p">,</span>
-</span><span id="L-307"><a href="#L-307"><span class="linenos">307</span></a>    <span class="s2">"PlaceCategoryCode"</span><span class="p">,</span>
-</span><span id="L-308"><a href="#L-308"><span class="linenos">308</span></a>    <span class="s2">"PlaceLogistics"</span><span class="p">,</span>
-</span><span id="L-309"><a href="#L-309"><span class="linenos">309</span></a>    <span class="s2">"RouteLegSchema"</span><span class="p">,</span>
-</span><span id="L-310"><a href="#L-310"><span class="linenos">310</span></a>    <span class="s2">"RouteLegUpdateRequest"</span><span class="p">,</span>
-</span><span id="L-311"><a href="#L-311"><span class="linenos">311</span></a>    <span class="s2">"StopRoleType"</span><span class="p">,</span>
-</span><span id="L-312"><a href="#L-312"><span class="linenos">312</span></a>    <span class="s2">"TicketCreateRequest"</span><span class="p">,</span>
-</span><span id="L-313"><a href="#L-313"><span class="linenos">313</span></a>    <span class="s2">"TicketResponse"</span><span class="p">,</span>
-</span><span id="L-314"><a href="#L-314"><span class="linenos">314</span></a>    <span class="s2">"TicketStatusType"</span><span class="p">,</span>
-</span><span id="L-315"><a href="#L-315"><span class="linenos">315</span></a>    <span class="s2">"TicketUpdateRequest"</span><span class="p">,</span>
-</span><span id="L-316"><a href="#L-316"><span class="linenos">316</span></a>    <span class="s2">"TimeIntervalWindow"</span><span class="p">,</span>
-</span><span id="L-317"><a href="#L-317"><span class="linenos">317</span></a>    <span class="s2">"TripDaySchema"</span><span class="p">,</span>
-</span><span id="L-318"><a href="#L-318"><span class="linenos">318</span></a>    <span class="s2">"TripInviteAcceptRequest"</span><span class="p">,</span>
-</span><span id="L-319"><a href="#L-319"><span class="linenos">319</span></a>    <span class="s2">"TripInviteTokenCreateRequest"</span><span class="p">,</span>
-</span><span id="L-320"><a href="#L-320"><span class="linenos">320</span></a>    <span class="s2">"TripInviteTokenResponse"</span><span class="p">,</span>
-</span><span id="L-321"><a href="#L-321"><span class="linenos">321</span></a>    <span class="s2">"TripMemberDetailSchema"</span><span class="p">,</span>
-</span><span id="L-322"><a href="#L-322"><span class="linenos">322</span></a>    <span class="s2">"TripMemberInviteRequest"</span><span class="p">,</span>
-</span><span id="L-323"><a href="#L-323"><span class="linenos">323</span></a>    <span class="s2">"TripModeType"</span><span class="p">,</span>
-</span><span id="L-324"><a href="#L-324"><span class="linenos">324</span></a>    <span class="s2">"TripV2CreateRequest"</span><span class="p">,</span>
-</span><span id="L-325"><a href="#L-325"><span class="linenos">325</span></a>    <span class="s2">"VALID_V2_CATEGORIES"</span><span class="p">,</span>
-</span><span id="L-326"><a href="#L-326"><span class="linenos">326</span></a>    <span class="s2">"merge_logistics_respecting_locks"</span><span class="p">,</span>
-</span><span id="L-327"><a href="#L-327"><span class="linenos">327</span></a>    <span class="s2">"resolve_combined_enrichment_policy"</span><span class="p">,</span>
-</span><span id="L-328"><a href="#L-328"><span class="linenos">328</span></a><span class="p">]</span>
+</span><span id="L-291"><a href="#L-291"><span class="linenos">291</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="L-292"><a href="#L-292"><span class="linenos">292</span></a><span class="w">    </span><span class="sd">"""Сериализованный билет из `Ticket Vault` (`tickets`)."""</span>
+</span><span id="L-293"><a href="#L-293"><span class="linenos">293</span></a>
+</span><span id="L-294"><a href="#L-294"><span class="linenos">294</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-295"><a href="#L-295"><span class="linenos">295</span></a>
+</span><span id="L-296"><a href="#L-296"><span class="linenos">296</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-297"><a href="#L-297"><span class="linenos">297</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="L-298"><a href="#L-298"><span class="linenos">298</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
+</span><span id="L-299"><a href="#L-299"><span class="linenos">299</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-300"><a href="#L-300"><span class="linenos">300</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-301"><a href="#L-301"><span class="linenos">301</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-302"><a href="#L-302"><span class="linenos">302</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
+</span><span id="L-303"><a href="#L-303"><span class="linenos">303</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-304"><a href="#L-304"><span class="linenos">304</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-305"><a href="#L-305"><span class="linenos">305</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-306"><a href="#L-306"><span class="linenos">306</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-307"><a href="#L-307"><span class="linenos">307</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-308"><a href="#L-308"><span class="linenos">308</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+</span><span id="L-309"><a href="#L-309"><span class="linenos">309</span></a>
+</span><span id="L-310"><a href="#L-310"><span class="linenos">310</span></a>
+</span><span id="L-311"><a href="#L-311"><span class="linenos">311</span></a><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="L-312"><a href="#L-312"><span class="linenos">312</span></a>    <span class="s2">"BookingCategoryType"</span><span class="p">,</span>
+</span><span id="L-313"><a href="#L-313"><span class="linenos">313</span></a>    <span class="s2">"BookingCreateRequest"</span><span class="p">,</span>
+</span><span id="L-314"><a href="#L-314"><span class="linenos">314</span></a>    <span class="s2">"BookingResponse"</span><span class="p">,</span>
+</span><span id="L-315"><a href="#L-315"><span class="linenos">315</span></a>    <span class="s2">"BookingStatusType"</span><span class="p">,</span>
+</span><span id="L-316"><a href="#L-316"><span class="linenos">316</span></a>    <span class="s2">"CATEGORY_ENRICHMENT_MATRIX"</span><span class="p">,</span>
+</span><span id="L-317"><a href="#L-317"><span class="linenos">317</span></a>    <span class="s2">"CategoryEnrichmentRule"</span><span class="p">,</span>
+</span><span id="L-318"><a href="#L-318"><span class="linenos">318</span></a>    <span class="s2">"CityTransportModeType"</span><span class="p">,</span>
+</span><span id="L-319"><a href="#L-319"><span class="linenos">319</span></a>    <span class="s2">"DayStopCreateRequest"</span><span class="p">,</span>
+</span><span id="L-320"><a href="#L-320"><span class="linenos">320</span></a>    <span class="s2">"DayStopSchema"</span><span class="p">,</span>
+</span><span id="L-321"><a href="#L-321"><span class="linenos">321</span></a>    <span class="s2">"DayStopUpdateRequest"</span><span class="p">,</span>
+</span><span id="L-322"><a href="#L-322"><span class="linenos">322</span></a>    <span class="s2">"ForceEnrichRequest"</span><span class="p">,</span>
+</span><span id="L-323"><a href="#L-323"><span class="linenos">323</span></a>    <span class="s2">"GoogleListSyncRequest"</span><span class="p">,</span>
+</span><span id="L-324"><a href="#L-324"><span class="linenos">324</span></a>    <span class="s2">"LegViaPointSchema"</span><span class="p">,</span>
+</span><span id="L-325"><a href="#L-325"><span class="linenos">325</span></a>    <span class="s2">"MapProviderType"</span><span class="p">,</span>
+</span><span id="L-326"><a href="#L-326"><span class="linenos">326</span></a>    <span class="s2">"MemberRoleType"</span><span class="p">,</span>
+</span><span id="L-327"><a href="#L-327"><span class="linenos">327</span></a>    <span class="s2">"PlaceCategoryBadgeSchema"</span><span class="p">,</span>
+</span><span id="L-328"><a href="#L-328"><span class="linenos">328</span></a>    <span class="s2">"PlaceCategoryCode"</span><span class="p">,</span>
+</span><span id="L-329"><a href="#L-329"><span class="linenos">329</span></a>    <span class="s2">"PlaceLogistics"</span><span class="p">,</span>
+</span><span id="L-330"><a href="#L-330"><span class="linenos">330</span></a>    <span class="s2">"ReorderDayStopsRequest"</span><span class="p">,</span>
+</span><span id="L-331"><a href="#L-331"><span class="linenos">331</span></a>    <span class="s2">"RouteLegSchema"</span><span class="p">,</span>
+</span><span id="L-332"><a href="#L-332"><span class="linenos">332</span></a>    <span class="s2">"RouteLegUpdateRequest"</span><span class="p">,</span>
+</span><span id="L-333"><a href="#L-333"><span class="linenos">333</span></a>    <span class="s2">"StopRoleType"</span><span class="p">,</span>
+</span><span id="L-334"><a href="#L-334"><span class="linenos">334</span></a>    <span class="s2">"TicketCreateRequest"</span><span class="p">,</span>
+</span><span id="L-335"><a href="#L-335"><span class="linenos">335</span></a>    <span class="s2">"TicketResponse"</span><span class="p">,</span>
+</span><span id="L-336"><a href="#L-336"><span class="linenos">336</span></a>    <span class="s2">"TicketStatusType"</span><span class="p">,</span>
+</span><span id="L-337"><a href="#L-337"><span class="linenos">337</span></a>    <span class="s2">"TicketUpdateRequest"</span><span class="p">,</span>
+</span><span id="L-338"><a href="#L-338"><span class="linenos">338</span></a>    <span class="s2">"TimeIntervalWindow"</span><span class="p">,</span>
+</span><span id="L-339"><a href="#L-339"><span class="linenos">339</span></a>    <span class="s2">"TripDaySchema"</span><span class="p">,</span>
+</span><span id="L-340"><a href="#L-340"><span class="linenos">340</span></a>    <span class="s2">"TripInviteAcceptRequest"</span><span class="p">,</span>
+</span><span id="L-341"><a href="#L-341"><span class="linenos">341</span></a>    <span class="s2">"TripInviteTokenCreateRequest"</span><span class="p">,</span>
+</span><span id="L-342"><a href="#L-342"><span class="linenos">342</span></a>    <span class="s2">"TripInviteTokenResponse"</span><span class="p">,</span>
+</span><span id="L-343"><a href="#L-343"><span class="linenos">343</span></a>    <span class="s2">"TripMemberDetailSchema"</span><span class="p">,</span>
+</span><span id="L-344"><a href="#L-344"><span class="linenos">344</span></a>    <span class="s2">"TripMemberInviteRequest"</span><span class="p">,</span>
+</span><span id="L-345"><a href="#L-345"><span class="linenos">345</span></a>    <span class="s2">"TripModeType"</span><span class="p">,</span>
+</span><span id="L-346"><a href="#L-346"><span class="linenos">346</span></a>    <span class="s2">"TripV2CreateRequest"</span><span class="p">,</span>
+</span><span id="L-347"><a href="#L-347"><span class="linenos">347</span></a>    <span class="s2">"VALID_V2_CATEGORIES"</span><span class="p">,</span>
+</span><span id="L-348"><a href="#L-348"><span class="linenos">348</span></a>    <span class="s2">"merge_logistics_respecting_locks"</span><span class="p">,</span>
+</span><span id="L-349"><a href="#L-349"><span class="linenos">349</span></a>    <span class="s2">"resolve_combined_enrichment_policy"</span><span class="p">,</span>
+</span><span id="L-350"><a href="#L-350"><span class="linenos">350</span></a><span class="p">]</span>
 </span></pre></div>
 
 
@@ -1828,6 +1880,80 @@
 
                             </div>
                 </section>
+                <section id="DayStopUpdateRequest">
+                            <input id="DayStopUpdateRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">DayStopUpdateRequest</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="DayStopUpdateRequest-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#DayStopUpdateRequest"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="DayStopUpdateRequest-188"><a href="#DayStopUpdateRequest-188"><span class="linenos">188</span></a><span class="k">class</span><span class="w"> </span><span class="nc">DayStopUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="DayStopUpdateRequest-189"><a href="#DayStopUpdateRequest-189"><span class="linenos">189</span></a><span class="w">    </span><span class="sd">"""Запрос на частичное обновление остановки дня (`planned_duration_min`, `fixed_time_slot`, `visit_status`)."""</span>
+</span><span id="DayStopUpdateRequest-190"><a href="#DayStopUpdateRequest-190"><span class="linenos">190</span></a>
+</span><span id="DayStopUpdateRequest-191"><a href="#DayStopUpdateRequest-191"><span class="linenos">191</span></a>    <span class="n">stop_role</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">StopRoleType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="DayStopUpdateRequest-192"><a href="#DayStopUpdateRequest-192"><span class="linenos">192</span></a>    <span class="n">planned_duration_min</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="DayStopUpdateRequest-193"><a href="#DayStopUpdateRequest-193"><span class="linenos">193</span></a>    <span class="n">fixed_time_slot</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="DayStopUpdateRequest-194"><a href="#DayStopUpdateRequest-194"><span class="linenos">194</span></a>    <span class="n">visit_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Literal</span><span class="p">[</span><span class="s2">"unvisited"</span><span class="p">,</span> <span class="s2">"visited"</span><span class="p">,</span> <span class="s2">"skipped"</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Запрос на частичное обновление остановки дня (<code><a href="#DayStopUpdateRequest.planned_duration_min">planned_duration_min</a></code>, <code><a href="#DayStopUpdateRequest.fixed_time_slot">fixed_time_slot</a></code>, <code><a href="#DayStopUpdateRequest.visit_status">visit_status</a></code>).</p>
+</div>
+
+
+                            <div id="DayStopUpdateRequest.stop_role" class="classattr">
+                                <div class="attr variable">
+            <span class="name">stop_role</span><span class="annotation">: Optional[Literal[&#39;anchor_start&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DayStopUpdateRequest.stop_role"></a>
+    
+    
+
+                            </div>
+                            <div id="DayStopUpdateRequest.planned_duration_min" class="classattr">
+                                <div class="attr variable">
+            <span class="name">planned_duration_min</span><span class="annotation">: Optional[int]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DayStopUpdateRequest.planned_duration_min"></a>
+    
+    
+
+                            </div>
+                            <div id="DayStopUpdateRequest.fixed_time_slot" class="classattr">
+                                <div class="attr variable">
+            <span class="name">fixed_time_slot</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DayStopUpdateRequest.fixed_time_slot"></a>
+    
+    
+
+                            </div>
+                            <div id="DayStopUpdateRequest.visit_status" class="classattr">
+                                <div class="attr variable">
+            <span class="name">visit_status</span><span class="annotation">: Optional[Literal[&#39;unvisited&#39;, &#39;visited&#39;, &#39;skipped&#39;]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DayStopUpdateRequest.visit_status"></a>
+    
+    
+
+                            </div>
+                </section>
                 <section id="ForceEnrichRequest">
                             <input id="ForceEnrichRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
 <div class="attr class">
@@ -1946,14 +2072,14 @@
 
     </div>
     <a class="headerlink" href="#GoogleListSyncRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="GoogleListSyncRequest-219"><a href="#GoogleListSyncRequest-219"><span class="linenos">219</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GoogleListSyncRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="GoogleListSyncRequest-220"><a href="#GoogleListSyncRequest-220"><span class="linenos">220</span></a><span class="w">    </span><span class="sd">"""Запрос на синхронизацию со списком сохраненных мест Google Maps по публичной ссылке."""</span>
-</span><span id="GoogleListSyncRequest-221"><a href="#GoogleListSyncRequest-221"><span class="linenos">221</span></a>
-</span><span id="GoogleListSyncRequest-222"><a href="#GoogleListSyncRequest-222"><span class="linenos">222</span></a>    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Публичный URL папки сохраненных мест Google Maps"</span><span class="p">)</span>
-</span><span id="GoogleListSyncRequest-223"><a href="#GoogleListSyncRequest-223"><span class="linenos">223</span></a>    <span class="n">raw_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="GoogleListSyncRequest-224"><a href="#GoogleListSyncRequest-224"><span class="linenos">224</span></a>        <span class="kc">None</span><span class="p">,</span>
-</span><span id="GoogleListSyncRequest-225"><a href="#GoogleListSyncRequest-225"><span class="linenos">225</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное тело списка (для офлайн-импорта или тестирования без сети)"</span><span class="p">,</span>
-</span><span id="GoogleListSyncRequest-226"><a href="#GoogleListSyncRequest-226"><span class="linenos">226</span></a>    <span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="GoogleListSyncRequest-239"><a href="#GoogleListSyncRequest-239"><span class="linenos">239</span></a><span class="k">class</span><span class="w"> </span><span class="nc">GoogleListSyncRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="GoogleListSyncRequest-240"><a href="#GoogleListSyncRequest-240"><span class="linenos">240</span></a><span class="w">    </span><span class="sd">"""Запрос на синхронизацию со списком сохраненных мест Google Maps по публичной ссылке."""</span>
+</span><span id="GoogleListSyncRequest-241"><a href="#GoogleListSyncRequest-241"><span class="linenos">241</span></a>
+</span><span id="GoogleListSyncRequest-242"><a href="#GoogleListSyncRequest-242"><span class="linenos">242</span></a>    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Публичный URL папки сохраненных мест Google Maps"</span><span class="p">)</span>
+</span><span id="GoogleListSyncRequest-243"><a href="#GoogleListSyncRequest-243"><span class="linenos">243</span></a>    <span class="n">raw_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="GoogleListSyncRequest-244"><a href="#GoogleListSyncRequest-244"><span class="linenos">244</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="GoogleListSyncRequest-245"><a href="#GoogleListSyncRequest-245"><span class="linenos">245</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное тело списка (для офлайн-импорта или тестирования без сети)"</span><span class="p">,</span>
+</span><span id="GoogleListSyncRequest-246"><a href="#GoogleListSyncRequest-246"><span class="linenos">246</span></a>    <span class="p">)</span>
 </span></pre></div>
 
 
@@ -2326,6 +2452,43 @@
 
                             </div>
                 </section>
+                <section id="ReorderDayStopsRequest">
+                            <input id="ReorderDayStopsRequest-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ReorderDayStopsRequest</span><wbr>(<span class="base">pydantic.main.BaseModel</span>):
+
+                <label class="view-source-button" for="ReorderDayStopsRequest-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#ReorderDayStopsRequest"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ReorderDayStopsRequest-197"><a href="#ReorderDayStopsRequest-197"><span class="linenos">197</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ReorderDayStopsRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="ReorderDayStopsRequest-198"><a href="#ReorderDayStopsRequest-198"><span class="linenos">198</span></a><span class="w">    </span><span class="sd">"""Запрос на Drag-and-Drop перестановку остановок `day_stops` внутри дня."""</span>
+</span><span id="ReorderDayStopsRequest-199"><a href="#ReorderDayStopsRequest-199"><span class="linenos">199</span></a>
+</span><span id="ReorderDayStopsRequest-200"><a href="#ReorderDayStopsRequest-200"><span class="linenos">200</span></a>    <span class="n">stop_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Новый упорядоченный массив ID записей day_stops"</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Запрос на Drag-and-Drop перестановку остановок <code>day_stops</code> внутри дня.</p>
+</div>
+
+
+                            <div id="ReorderDayStopsRequest.stop_ids" class="classattr">
+                                <div class="attr variable">
+            <span class="name">stop_ids</span><span class="annotation">: list[int]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReorderDayStopsRequest.stop_ids"></a>
+    
+            <div class="docstring"><p>Новый упорядоченный массив ID записей day_stops</p>
+</div>
+
+
+                            </div>
+                </section>
                 <section id="RouteLegSchema">
                             <input id="RouteLegSchema-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
 <div class="attr class">
@@ -2337,24 +2500,24 @@
 
     </div>
     <a class="headerlink" href="#RouteLegSchema"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteLegSchema-183"><a href="#RouteLegSchema-183"><span class="linenos">183</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegSchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="RouteLegSchema-184"><a href="#RouteLegSchema-184"><span class="linenos">184</span></a><span class="w">    </span><span class="sd">"""Сериализованный попарный переход (`route_legs`) между соседними остановками дня."""</span>
-</span><span id="RouteLegSchema-185"><a href="#RouteLegSchema-185"><span class="linenos">185</span></a>
-</span><span id="RouteLegSchema-186"><a href="#RouteLegSchema-186"><span class="linenos">186</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="RouteLegSchema-187"><a href="#RouteLegSchema-187"><span class="linenos">187</span></a>
-</span><span id="RouteLegSchema-188"><a href="#RouteLegSchema-188"><span class="linenos">188</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="RouteLegSchema-189"><a href="#RouteLegSchema-189"><span class="linenos">189</span></a>    <span class="n">day_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="RouteLegSchema-190"><a href="#RouteLegSchema-190"><span class="linenos">190</span></a>    <span class="n">from_stop_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="RouteLegSchema-191"><a href="#RouteLegSchema-191"><span class="linenos">191</span></a>    <span class="n">to_stop_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="RouteLegSchema-192"><a href="#RouteLegSchema-192"><span class="linenos">192</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">CityTransportModeType</span> <span class="o">=</span> <span class="s2">"walk"</span>
-</span><span id="RouteLegSchema-193"><a href="#RouteLegSchema-193"><span class="linenos">193</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteLegSchema-194"><a href="#RouteLegSchema-194"><span class="linenos">194</span></a>    <span class="n">distance_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteLegSchema-195"><a href="#RouteLegSchema-195"><span class="linenos">195</span></a>    <span class="n">elevation_gain_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteLegSchema-196"><a href="#RouteLegSchema-196"><span class="linenos">196</span></a>    <span class="n">encoded_polyline</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteLegSchema-197"><a href="#RouteLegSchema-197"><span class="linenos">197</span></a>    <span class="n">transit_details</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="RouteLegSchema-198"><a href="#RouteLegSchema-198"><span class="linenos">198</span></a>    <span class="n">leg_warnings</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="RouteLegSchema-199"><a href="#RouteLegSchema-199"><span class="linenos">199</span></a>    <span class="n">via_points</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">LegViaPointSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="RouteLegSchema-200"><a href="#RouteLegSchema-200"><span class="linenos">200</span></a>    <span class="n">updated_at</span><span class="p">:</span> <span class="n">datetime</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="RouteLegSchema-203"><a href="#RouteLegSchema-203"><span class="linenos">203</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegSchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="RouteLegSchema-204"><a href="#RouteLegSchema-204"><span class="linenos">204</span></a><span class="w">    </span><span class="sd">"""Сериализованный попарный переход (`route_legs`) между соседними остановками дня."""</span>
+</span><span id="RouteLegSchema-205"><a href="#RouteLegSchema-205"><span class="linenos">205</span></a>
+</span><span id="RouteLegSchema-206"><a href="#RouteLegSchema-206"><span class="linenos">206</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="RouteLegSchema-207"><a href="#RouteLegSchema-207"><span class="linenos">207</span></a>
+</span><span id="RouteLegSchema-208"><a href="#RouteLegSchema-208"><span class="linenos">208</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="RouteLegSchema-209"><a href="#RouteLegSchema-209"><span class="linenos">209</span></a>    <span class="n">day_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="RouteLegSchema-210"><a href="#RouteLegSchema-210"><span class="linenos">210</span></a>    <span class="n">from_stop_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="RouteLegSchema-211"><a href="#RouteLegSchema-211"><span class="linenos">211</span></a>    <span class="n">to_stop_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="RouteLegSchema-212"><a href="#RouteLegSchema-212"><span class="linenos">212</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">CityTransportModeType</span> <span class="o">=</span> <span class="s2">"walk"</span>
+</span><span id="RouteLegSchema-213"><a href="#RouteLegSchema-213"><span class="linenos">213</span></a>    <span class="n">duration_min</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteLegSchema-214"><a href="#RouteLegSchema-214"><span class="linenos">214</span></a>    <span class="n">distance_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteLegSchema-215"><a href="#RouteLegSchema-215"><span class="linenos">215</span></a>    <span class="n">elevation_gain_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteLegSchema-216"><a href="#RouteLegSchema-216"><span class="linenos">216</span></a>    <span class="n">encoded_polyline</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteLegSchema-217"><a href="#RouteLegSchema-217"><span class="linenos">217</span></a>    <span class="n">transit_details</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteLegSchema-218"><a href="#RouteLegSchema-218"><span class="linenos">218</span></a>    <span class="n">leg_warnings</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="RouteLegSchema-219"><a href="#RouteLegSchema-219"><span class="linenos">219</span></a>    <span class="n">via_points</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">LegViaPointSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="RouteLegSchema-220"><a href="#RouteLegSchema-220"><span class="linenos">220</span></a>    <span class="n">updated_at</span><span class="p">:</span> <span class="n">datetime</span>
 </span></pre></div>
 
 
@@ -2531,21 +2694,26 @@
     </div>
     <a class="headerlink" href="#RouteLegUpdateRequest"></a>
             <div class="pdoc-code codehilite"><pre><span></span><span id="RouteLegUpdateRequest-176"><a href="#RouteLegUpdateRequest-176"><span class="linenos">176</span></a><span class="k">class</span><span class="w"> </span><span class="nc">RouteLegUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="RouteLegUpdateRequest-177"><a href="#RouteLegUpdateRequest-177"><span class="linenos">177</span></a><span class="w">    </span><span class="sd">"""Запрос на переключение вида транспорта (`walk` | `transit` | `taxi`) или изменение `via`-точек перехода."""</span>
+</span><span id="RouteLegUpdateRequest-177"><a href="#RouteLegUpdateRequest-177"><span class="linenos">177</span></a><span class="w">    </span><span class="sd">"""Запрос на переключение вида транспорта (`walk` | `transit` | `taxi`), расписания или `via`-точек перехода."""</span>
 </span><span id="RouteLegUpdateRequest-178"><a href="#RouteLegUpdateRequest-178"><span class="linenos">178</span></a>
-</span><span id="RouteLegUpdateRequest-179"><a href="#RouteLegUpdateRequest-179"><span class="linenos">179</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">CityTransportModeType</span> <span class="o">=</span> <span class="s2">"walk"</span>
+</span><span id="RouteLegUpdateRequest-179"><a href="#RouteLegUpdateRequest-179"><span class="linenos">179</span></a>    <span class="n">transport_mode</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">CityTransportModeType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="RouteLegUpdateRequest-180"><a href="#RouteLegUpdateRequest-180"><span class="linenos">180</span></a>    <span class="n">via_points</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">LegViaPointSchema</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="RouteLegUpdateRequest-181"><a href="#RouteLegUpdateRequest-181"><span class="linenos">181</span></a>    <span class="n">last_departure_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="RouteLegUpdateRequest-182"><a href="#RouteLegUpdateRequest-182"><span class="linenos">182</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="RouteLegUpdateRequest-183"><a href="#RouteLegUpdateRequest-183"><span class="linenos">183</span></a>        <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">,</span>
+</span><span id="RouteLegUpdateRequest-184"><a href="#RouteLegUpdateRequest-184"><span class="linenos">184</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Опциональное время последнего рейса линии транспорта на данном сегменте (HH:MM)"</span><span class="p">,</span>
+</span><span id="RouteLegUpdateRequest-185"><a href="#RouteLegUpdateRequest-185"><span class="linenos">185</span></a>    <span class="p">)</span>
 </span></pre></div>
 
 
-            <div class="docstring"><p>Запрос на переключение вида транспорта (<code>walk</code> | <code>transit</code> | <code>taxi</code>) или изменение <code>via</code>-точек перехода.</p>
+            <div class="docstring"><p>Запрос на переключение вида транспорта (<code>walk</code> | <code>transit</code> | <code>taxi</code>), расписания или <code>via</code>-точек перехода.</p>
 </div>
 
 
                             <div id="RouteLegUpdateRequest.transport_mode" class="classattr">
                                 <div class="attr variable">
-            <span class="name">transport_mode</span><span class="annotation">: Literal[&#39;walk&#39;, &#39;transit&#39;, &#39;taxi&#39;]</span>        =
-<span class="default_value">&#39;walk&#39;</span>
+            <span class="name">transport_mode</span><span class="annotation">: Optional[Literal[&#39;walk&#39;, &#39;transit&#39;, &#39;taxi&#39;]]</span>        =
+<span class="default_value">None</span>
 
         
     </div>
@@ -2564,6 +2732,20 @@
     <a class="headerlink" href="#RouteLegUpdateRequest.via_points"></a>
     
     
+
+                            </div>
+                            <div id="RouteLegUpdateRequest.last_departure_time" class="classattr">
+                                <div class="attr variable">
+            <span class="name">last_departure_time</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteLegUpdateRequest.last_departure_time"></a>
+    
+            <div class="docstring"><p>Опциональное время последнего рейса линии транспорта на данном сегменте (HH:MM)</p>
+</div>
+
 
                             </div>
                 </section>
@@ -2590,29 +2772,29 @@
 
     </div>
     <a class="headerlink" href="#TicketCreateRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TicketCreateRequest-229"><a href="#TicketCreateRequest-229"><span class="linenos">229</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TicketCreateRequest-230"><a href="#TicketCreateRequest-230"><span class="linenos">230</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение билета или ваучера в `Ticket Vault`."""</span>
-</span><span id="TicketCreateRequest-231"><a href="#TicketCreateRequest-231"><span class="linenos">231</span></a>
-</span><span id="TicketCreateRequest-232"><a href="#TicketCreateRequest-232"><span class="linenos">232</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TicketCreateRequest-233"><a href="#TicketCreateRequest-233"><span class="linenos">233</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
-</span><span id="TicketCreateRequest-234"><a href="#TicketCreateRequest-234"><span class="linenos">234</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="TicketCreateRequest-235"><a href="#TicketCreateRequest-235"><span class="linenos">235</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="TicketCreateRequest-236"><a href="#TicketCreateRequest-236"><span class="linenos">236</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="TicketCreateRequest-237"><a href="#TicketCreateRequest-237"><span class="linenos">237</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
-</span><span id="TicketCreateRequest-238"><a href="#TicketCreateRequest-238"><span class="linenos">238</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="TicketCreateRequest-239"><a href="#TicketCreateRequest-239"><span class="linenos">239</span></a>        <span class="kc">False</span><span class="p">,</span>
-</span><span id="TicketCreateRequest-240"><a href="#TicketCreateRequest-240"><span class="linenos">240</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Автоматически создать/обновить связанную запись в таблице expenses при cost_amount &gt; 0"</span><span class="p">,</span>
-</span><span id="TicketCreateRequest-241"><a href="#TicketCreateRequest-241"><span class="linenos">241</span></a>    <span class="p">)</span>
-</span><span id="TicketCreateRequest-242"><a href="#TicketCreateRequest-242"><span class="linenos">242</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-</span><span id="TicketCreateRequest-243"><a href="#TicketCreateRequest-243"><span class="linenos">243</span></a>        <span class="kc">None</span><span class="p">,</span>
-</span><span id="TicketCreateRequest-244"><a href="#TicketCreateRequest-244"><span class="linenos">244</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Дата покупки билета для записи расхода (YYYY-MM-DD, по умолчанию сегодня)"</span><span class="p">,</span>
-</span><span id="TicketCreateRequest-245"><a href="#TicketCreateRequest-245"><span class="linenos">245</span></a>    <span class="p">)</span>
-</span><span id="TicketCreateRequest-246"><a href="#TicketCreateRequest-246"><span class="linenos">246</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketCreateRequest-247"><a href="#TicketCreateRequest-247"><span class="linenos">247</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketCreateRequest-248"><a href="#TicketCreateRequest-248"><span class="linenos">248</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketCreateRequest-249"><a href="#TicketCreateRequest-249"><span class="linenos">249</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketCreateRequest-250"><a href="#TicketCreateRequest-250"><span class="linenos">250</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketCreateRequest-251"><a href="#TicketCreateRequest-251"><span class="linenos">251</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TicketCreateRequest-249"><a href="#TicketCreateRequest-249"><span class="linenos">249</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketCreateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TicketCreateRequest-250"><a href="#TicketCreateRequest-250"><span class="linenos">250</span></a><span class="w">    </span><span class="sd">"""Запрос на сохранение билета или ваучера в `Ticket Vault`."""</span>
+</span><span id="TicketCreateRequest-251"><a href="#TicketCreateRequest-251"><span class="linenos">251</span></a>
+</span><span id="TicketCreateRequest-252"><a href="#TicketCreateRequest-252"><span class="linenos">252</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TicketCreateRequest-253"><a href="#TicketCreateRequest-253"><span class="linenos">253</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
+</span><span id="TicketCreateRequest-254"><a href="#TicketCreateRequest-254"><span class="linenos">254</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="TicketCreateRequest-255"><a href="#TicketCreateRequest-255"><span class="linenos">255</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="TicketCreateRequest-256"><a href="#TicketCreateRequest-256"><span class="linenos">256</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="TicketCreateRequest-257"><a href="#TicketCreateRequest-257"><span class="linenos">257</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
+</span><span id="TicketCreateRequest-258"><a href="#TicketCreateRequest-258"><span class="linenos">258</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="TicketCreateRequest-259"><a href="#TicketCreateRequest-259"><span class="linenos">259</span></a>        <span class="kc">False</span><span class="p">,</span>
+</span><span id="TicketCreateRequest-260"><a href="#TicketCreateRequest-260"><span class="linenos">260</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Автоматически создать/обновить связанную запись в таблице expenses при cost_amount &gt; 0"</span><span class="p">,</span>
+</span><span id="TicketCreateRequest-261"><a href="#TicketCreateRequest-261"><span class="linenos">261</span></a>    <span class="p">)</span>
+</span><span id="TicketCreateRequest-262"><a href="#TicketCreateRequest-262"><span class="linenos">262</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+</span><span id="TicketCreateRequest-263"><a href="#TicketCreateRequest-263"><span class="linenos">263</span></a>        <span class="kc">None</span><span class="p">,</span>
+</span><span id="TicketCreateRequest-264"><a href="#TicketCreateRequest-264"><span class="linenos">264</span></a>        <span class="n">description</span><span class="o">=</span><span class="s2">"Дата покупки билета для записи расхода (YYYY-MM-DD, по умолчанию сегодня)"</span><span class="p">,</span>
+</span><span id="TicketCreateRequest-265"><a href="#TicketCreateRequest-265"><span class="linenos">265</span></a>    <span class="p">)</span>
+</span><span id="TicketCreateRequest-266"><a href="#TicketCreateRequest-266"><span class="linenos">266</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketCreateRequest-267"><a href="#TicketCreateRequest-267"><span class="linenos">267</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketCreateRequest-268"><a href="#TicketCreateRequest-268"><span class="linenos">268</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketCreateRequest-269"><a href="#TicketCreateRequest-269"><span class="linenos">269</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketCreateRequest-270"><a href="#TicketCreateRequest-270"><span class="linenos">270</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketCreateRequest-271"><a href="#TicketCreateRequest-271"><span class="linenos">271</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span></pre></div>
 
 
@@ -2804,24 +2986,24 @@
 
     </div>
     <a class="headerlink" href="#TicketResponse"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TicketResponse-272"><a href="#TicketResponse-272"><span class="linenos">272</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TicketResponse-273"><a href="#TicketResponse-273"><span class="linenos">273</span></a><span class="w">    </span><span class="sd">"""Сериализованный билет из `Ticket Vault` (`tickets`)."""</span>
-</span><span id="TicketResponse-274"><a href="#TicketResponse-274"><span class="linenos">274</span></a>
-</span><span id="TicketResponse-275"><a href="#TicketResponse-275"><span class="linenos">275</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="TicketResponse-276"><a href="#TicketResponse-276"><span class="linenos">276</span></a>
-</span><span id="TicketResponse-277"><a href="#TicketResponse-277"><span class="linenos">277</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TicketResponse-278"><a href="#TicketResponse-278"><span class="linenos">278</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TicketResponse-279"><a href="#TicketResponse-279"><span class="linenos">279</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
-</span><span id="TicketResponse-280"><a href="#TicketResponse-280"><span class="linenos">280</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-281"><a href="#TicketResponse-281"><span class="linenos">281</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-282"><a href="#TicketResponse-282"><span class="linenos">282</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-283"><a href="#TicketResponse-283"><span class="linenos">283</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
-</span><span id="TicketResponse-284"><a href="#TicketResponse-284"><span class="linenos">284</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-285"><a href="#TicketResponse-285"><span class="linenos">285</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-286"><a href="#TicketResponse-286"><span class="linenos">286</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-287"><a href="#TicketResponse-287"><span class="linenos">287</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-288"><a href="#TicketResponse-288"><span class="linenos">288</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketResponse-289"><a href="#TicketResponse-289"><span class="linenos">289</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TicketResponse-292"><a href="#TicketResponse-292"><span class="linenos">292</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TicketResponse-293"><a href="#TicketResponse-293"><span class="linenos">293</span></a><span class="w">    </span><span class="sd">"""Сериализованный билет из `Ticket Vault` (`tickets`)."""</span>
+</span><span id="TicketResponse-294"><a href="#TicketResponse-294"><span class="linenos">294</span></a>
+</span><span id="TicketResponse-295"><a href="#TicketResponse-295"><span class="linenos">295</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="TicketResponse-296"><a href="#TicketResponse-296"><span class="linenos">296</span></a>
+</span><span id="TicketResponse-297"><a href="#TicketResponse-297"><span class="linenos">297</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TicketResponse-298"><a href="#TicketResponse-298"><span class="linenos">298</span></a>    <span class="n">place_id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TicketResponse-299"><a href="#TicketResponse-299"><span class="linenos">299</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">TicketStatusType</span> <span class="o">=</span> <span class="s2">"not_required"</span>
+</span><span id="TicketResponse-300"><a href="#TicketResponse-300"><span class="linenos">300</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-301"><a href="#TicketResponse-301"><span class="linenos">301</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-302"><a href="#TicketResponse-302"><span class="linenos">302</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-303"><a href="#TicketResponse-303"><span class="linenos">303</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"EUR"</span>
+</span><span id="TicketResponse-304"><a href="#TicketResponse-304"><span class="linenos">304</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-305"><a href="#TicketResponse-305"><span class="linenos">305</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-306"><a href="#TicketResponse-306"><span class="linenos">306</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-307"><a href="#TicketResponse-307"><span class="linenos">307</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-308"><a href="#TicketResponse-308"><span class="linenos">308</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketResponse-309"><a href="#TicketResponse-309"><span class="linenos">309</span></a>    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
 </span></pre></div>
 
 
@@ -3009,22 +3191,22 @@
 
     </div>
     <a class="headerlink" href="#TicketUpdateRequest"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TicketUpdateRequest-254"><a href="#TicketUpdateRequest-254"><span class="linenos">254</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TicketUpdateRequest-255"><a href="#TicketUpdateRequest-255"><span class="linenos">255</span></a><span class="w">    </span><span class="sd">"""Запрос на частичное обновление статуса, времени слота или QR-кода билета."""</span>
-</span><span id="TicketUpdateRequest-256"><a href="#TicketUpdateRequest-256"><span class="linenos">256</span></a>
-</span><span id="TicketUpdateRequest-257"><a href="#TicketUpdateRequest-257"><span class="linenos">257</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">TicketStatusType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-258"><a href="#TicketUpdateRequest-258"><span class="linenos">258</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="TicketUpdateRequest-259"><a href="#TicketUpdateRequest-259"><span class="linenos">259</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
-</span><span id="TicketUpdateRequest-260"><a href="#TicketUpdateRequest-260"><span class="linenos">260</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="TicketUpdateRequest-261"><a href="#TicketUpdateRequest-261"><span class="linenos">261</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-262"><a href="#TicketUpdateRequest-262"><span class="linenos">262</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-263"><a href="#TicketUpdateRequest-263"><span class="linenos">263</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-264"><a href="#TicketUpdateRequest-264"><span class="linenos">264</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-265"><a href="#TicketUpdateRequest-265"><span class="linenos">265</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-266"><a href="#TicketUpdateRequest-266"><span class="linenos">266</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-267"><a href="#TicketUpdateRequest-267"><span class="linenos">267</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-268"><a href="#TicketUpdateRequest-268"><span class="linenos">268</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TicketUpdateRequest-269"><a href="#TicketUpdateRequest-269"><span class="linenos">269</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TicketUpdateRequest-274"><a href="#TicketUpdateRequest-274"><span class="linenos">274</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TicketUpdateRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TicketUpdateRequest-275"><a href="#TicketUpdateRequest-275"><span class="linenos">275</span></a><span class="w">    </span><span class="sd">"""Запрос на частичное обновление статуса, времени слота или QR-кода билета."""</span>
+</span><span id="TicketUpdateRequest-276"><a href="#TicketUpdateRequest-276"><span class="linenos">276</span></a>
+</span><span id="TicketUpdateRequest-277"><a href="#TicketUpdateRequest-277"><span class="linenos">277</span></a>    <span class="n">status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">TicketStatusType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-278"><a href="#TicketUpdateRequest-278"><span class="linenos">278</span></a>    <span class="n">slot_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{4}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">-\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="TicketUpdateRequest-279"><a href="#TicketUpdateRequest-279"><span class="linenos">279</span></a>    <span class="n">slot_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pattern</span><span class="o">=</span><span class="sa">r</span><span class="s2">"^\d</span><span class="si">{2}</span><span class="s2">:\d</span><span class="si">{2}</span><span class="s2">$"</span><span class="p">)</span>
+</span><span id="TicketUpdateRequest-280"><a href="#TicketUpdateRequest-280"><span class="linenos">280</span></a>    <span class="n">cost_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="TicketUpdateRequest-281"><a href="#TicketUpdateRequest-281"><span class="linenos">281</span></a>    <span class="n">cost_currency</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-282"><a href="#TicketUpdateRequest-282"><span class="linenos">282</span></a>    <span class="n">sync_to_expenses</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-283"><a href="#TicketUpdateRequest-283"><span class="linenos">283</span></a>    <span class="n">payment_date</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">date</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-284"><a href="#TicketUpdateRequest-284"><span class="linenos">284</span></a>    <span class="n">paid_by_user_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-285"><a href="#TicketUpdateRequest-285"><span class="linenos">285</span></a>    <span class="n">expense_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-286"><a href="#TicketUpdateRequest-286"><span class="linenos">286</span></a>    <span class="n">booking_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-287"><a href="#TicketUpdateRequest-287"><span class="linenos">287</span></a>    <span class="n">file_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-288"><a href="#TicketUpdateRequest-288"><span class="linenos">288</span></a>    <span class="n">qr_payload</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TicketUpdateRequest-289"><a href="#TicketUpdateRequest-289"><span class="linenos">289</span></a>    <span class="n">notes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
 </span></pre></div>
 
 
@@ -3252,20 +3434,20 @@
 
     </div>
     <a class="headerlink" href="#TripDaySchema"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="TripDaySchema-203"><a href="#TripDaySchema-203"><span class="linenos">203</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TripDaySchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
-</span><span id="TripDaySchema-204"><a href="#TripDaySchema-204"><span class="linenos">204</span></a><span class="w">    </span><span class="sd">"""Полное представление дня поездки (`trip_days`) с остановками и попарными переходами."""</span>
-</span><span id="TripDaySchema-205"><a href="#TripDaySchema-205"><span class="linenos">205</span></a>
-</span><span id="TripDaySchema-206"><a href="#TripDaySchema-206"><span class="linenos">206</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="TripDaySchema-207"><a href="#TripDaySchema-207"><span class="linenos">207</span></a>
-</span><span id="TripDaySchema-208"><a href="#TripDaySchema-208"><span class="linenos">208</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TripDaySchema-209"><a href="#TripDaySchema-209"><span class="linenos">209</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
-</span><span id="TripDaySchema-210"><a href="#TripDaySchema-210"><span class="linenos">210</span></a>    <span class="n">trip_date</span><span class="p">:</span> <span class="nb">str</span>
-</span><span id="TripDaySchema-211"><a href="#TripDaySchema-211"><span class="linenos">211</span></a>    <span class="n">title</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TripDaySchema-212"><a href="#TripDaySchema-212"><span class="linenos">212</span></a>    <span class="n">day_start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"09:30"</span>
-</span><span id="TripDaySchema-213"><a href="#TripDaySchema-213"><span class="linenos">213</span></a>    <span class="n">start_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TripDaySchema-214"><a href="#TripDaySchema-214"><span class="linenos">214</span></a>    <span class="n">end_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="TripDaySchema-215"><a href="#TripDaySchema-215"><span class="linenos">215</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">DayStopSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
-</span><span id="TripDaySchema-216"><a href="#TripDaySchema-216"><span class="linenos">216</span></a>    <span class="n">legs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteLegSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="TripDaySchema-223"><a href="#TripDaySchema-223"><span class="linenos">223</span></a><span class="k">class</span><span class="w"> </span><span class="nc">TripDaySchema</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span id="TripDaySchema-224"><a href="#TripDaySchema-224"><span class="linenos">224</span></a><span class="w">    </span><span class="sd">"""Полное представление дня поездки (`trip_days`) с остановками и попарными переходами."""</span>
+</span><span id="TripDaySchema-225"><a href="#TripDaySchema-225"><span class="linenos">225</span></a>
+</span><span id="TripDaySchema-226"><a href="#TripDaySchema-226"><span class="linenos">226</span></a>    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="TripDaySchema-227"><a href="#TripDaySchema-227"><span class="linenos">227</span></a>
+</span><span id="TripDaySchema-228"><a href="#TripDaySchema-228"><span class="linenos">228</span></a>    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TripDaySchema-229"><a href="#TripDaySchema-229"><span class="linenos">229</span></a>    <span class="n">day_number</span><span class="p">:</span> <span class="nb">int</span>
+</span><span id="TripDaySchema-230"><a href="#TripDaySchema-230"><span class="linenos">230</span></a>    <span class="n">trip_date</span><span class="p">:</span> <span class="nb">str</span>
+</span><span id="TripDaySchema-231"><a href="#TripDaySchema-231"><span class="linenos">231</span></a>    <span class="n">title</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TripDaySchema-232"><a href="#TripDaySchema-232"><span class="linenos">232</span></a>    <span class="n">day_start_time</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"09:30"</span>
+</span><span id="TripDaySchema-233"><a href="#TripDaySchema-233"><span class="linenos">233</span></a>    <span class="n">start_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TripDaySchema-234"><a href="#TripDaySchema-234"><span class="linenos">234</span></a>    <span class="n">end_booking_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="TripDaySchema-235"><a href="#TripDaySchema-235"><span class="linenos">235</span></a>    <span class="n">stops</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">DayStopSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+</span><span id="TripDaySchema-236"><a href="#TripDaySchema-236"><span class="linenos">236</span></a>    <span class="n">legs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RouteLegSchema</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
 </span></pre></div>
 
 

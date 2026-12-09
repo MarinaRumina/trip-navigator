@@ -173,10 +173,30 @@ class LegViaPointSchema(BaseModel):
 
 
 class RouteLegUpdateRequest(BaseModel):
-    """Запрос на переключение вида транспорта (`walk` | `transit` | `taxi`) или изменение `via`-точек перехода."""
+    """Запрос на переключение вида транспорта (`walk` | `transit` | `taxi`), расписания или `via`-точек перехода."""
 
-    transport_mode: CityTransportModeType = "walk"
+    transport_mode: Optional[CityTransportModeType] = None
     via_points: Optional[list[LegViaPointSchema]] = None
+    last_departure_time: Optional[str] = Field(
+        None,
+        pattern=r"^\d{2}:\d{2}$",
+        description="Опциональное время последнего рейса линии транспорта на данном сегменте (HH:MM)",
+    )
+
+
+class DayStopUpdateRequest(BaseModel):
+    """Запрос на частичное обновление остановки дня (`planned_duration_min`, `fixed_time_slot`, `visit_status`)."""
+
+    stop_role: Optional[StopRoleType] = None
+    planned_duration_min: Optional[int] = Field(None, ge=0)
+    fixed_time_slot: Optional[str] = None
+    visit_status: Optional[Literal["unvisited", "visited", "skipped"]] = None
+
+
+class ReorderDayStopsRequest(BaseModel):
+    """Запрос на Drag-and-Drop перестановку остановок `day_stops` внутри дня."""
+
+    stop_ids: list[int] = Field(..., description="Новый упорядоченный массив ID записей day_stops")
 
 
 class RouteLegSchema(BaseModel):
@@ -298,6 +318,7 @@ __all__ = [
     "CityTransportModeType",
     "DayStopCreateRequest",
     "DayStopSchema",
+    "DayStopUpdateRequest",
     "ForceEnrichRequest",
     "GoogleListSyncRequest",
     "LegViaPointSchema",
@@ -306,6 +327,7 @@ __all__ = [
     "PlaceCategoryBadgeSchema",
     "PlaceCategoryCode",
     "PlaceLogistics",
+    "ReorderDayStopsRequest",
     "RouteLegSchema",
     "RouteLegUpdateRequest",
     "StopRoleType",

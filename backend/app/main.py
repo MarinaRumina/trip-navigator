@@ -22,6 +22,7 @@ from app.routers import (
     bookings,
     expenses,
     geo,
+    itinerary_v2,
     places,
     places_v2,
     routing,
@@ -228,6 +229,7 @@ app.include_router(trips.router)
 app.include_router(trip_members.router)
 app.include_router(bookings.router)
 app.include_router(tickets.router)
+app.include_router(itinerary_v2.router)
 app.include_router(places_v2.router)
 app.include_router(places.router)
 app.include_router(places.layers_router)

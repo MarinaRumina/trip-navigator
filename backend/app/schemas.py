@@ -168,6 +168,8 @@ class PlaceUpdateRequest(BaseModel):
     linked_place_id: Optional[int] = None
     status: Optional[str] = None
     visit_status: Optional[str] = None
+    visited_on_day_id: Optional[int] = None
+    visited_on_day_number: Optional[int] = None
     is_active_in_route: Optional[bool] = None
     is_unplanned: Optional[bool] = None
     skip_reason: Optional[str] = None
