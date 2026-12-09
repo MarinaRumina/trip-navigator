@@ -49,6 +49,34 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 WHATSAPP_WEBHOOK_URL = os.getenv("WHATSAPP_WEBHOOK_URL", "")
 
+# Два раздельных ключа и идентификатор карты Google Cloud Platform (v2 City Mode):
+# - GOOGLE_MAPS_SERVER_API_KEY: серверный ключ бэкенда (IP-restricted) для Places / Routes / Elevation.
+# - GOOGLE_MAPS_FRONTEND_API_KEY и GOOGLE_MAPS_MAP_ID: публичные параметры клиента (HTTP Referrer-restricted).
+GOOGLE_MAPS_SERVER_API_KEY = os.getenv("GOOGLE_MAPS_SERVER_API_KEY", "")
+GOOGLE_MAPS_FRONTEND_API_KEY = os.getenv("GOOGLE_MAPS_FRONTEND_API_KEY", "")
+GOOGLE_MAPS_MAP_ID = os.getenv("GOOGLE_MAPS_MAP_ID", "")
+
+# Жесткие дневные лимиты бесплатных квот Google Maps Platform на уровне приложения (Quota Guard)
+GOOGLE_PLACES_DAILY_LIMIT = int(os.getenv("GOOGLE_PLACES_DAILY_LIMIT", "150"))
+GOOGLE_ROUTES_DAILY_LIMIT = int(os.getenv("GOOGLE_ROUTES_DAILY_LIMIT", "150"))
+GOOGLE_ELEVATION_DAILY_LIMIT = int(os.getenv("GOOGLE_ELEVATION_DAILY_LIMIT", "100"))
+
+
+def get_google_daily_limits() -> dict[str, int]:
+    """Возвращает актуальные дневные лимиты вызовов платных API Google Cloud с учетом переменных окружения.
+
+    Чтение через `os.getenv` при вызове позволяет гибко переопределять лимиты в модульных тестах
+    через `monkeypatch.setenv(...)`.
+
+    Returns:
+        dict[str, int]: Словарь `{api_name: max_daily_calls}` для `places`, `routes` и `elevation`.
+    """
+    return {
+        "places": int(os.getenv("GOOGLE_PLACES_DAILY_LIMIT", str(GOOGLE_PLACES_DAILY_LIMIT))),
+        "routes": int(os.getenv("GOOGLE_ROUTES_DAILY_LIMIT", str(GOOGLE_ROUTES_DAILY_LIMIT))),
+        "elevation": int(os.getenv("GOOGLE_ELEVATION_DAILY_LIMIT", str(GOOGLE_ELEVATION_DAILY_LIMIT))),
+    }
+
 
 def get_data_root() -> Path:
     """Возвращает корневую директорию хранения всех поездок.
@@ -111,4 +139,5 @@ def get_trip_dir(trip_slug: str, create_if_missing: bool = True) -> Path:
         trip_dir.mkdir(parents=True, exist_ok=True)
         (trip_dir / "places").mkdir(parents=True, exist_ok=True)
         (trip_dir / "uploads").mkdir(parents=True, exist_ok=True)
+        (trip_dir / "tickets").mkdir(parents=True, exist_ok=True)
     return trip_dir

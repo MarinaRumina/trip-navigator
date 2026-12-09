@@ -56,10 +56,17 @@ def _serialize_settings(settings: TripSettings) -> TripSettingsResponse:
         id=settings.id,
         name=settings.name,
         slug=settings.slug,
+        trip_mode=getattr(settings, "trip_mode", None) or "roadtrip",
+        map_provider=getattr(settings, "map_provider", None) or "leaflet",
+        base_city_name=getattr(settings, "base_city_name", None),
+        base_lat=getattr(settings, "base_lat", None),
+        base_lng=getattr(settings, "base_lng", None),
+        timezone=getattr(settings, "timezone", None) or "Europe/Bratislava",
         base_currency=settings.base_currency,
         start_date=settings.start_date,
         end_date=settings.end_date,
         fx_rates=rates,
+        google_saved_list_url=getattr(settings, "google_saved_list_url", None),
     )
 
 
@@ -115,13 +122,32 @@ def create_trip(payload: TripCreateRequest) -> TripSettingsResponse:
     with create_session_for_trip(safe_slug) as db:
         settings = db.query(TripSettings).first()
         if settings:
+            mode_val = payload.trip_mode if payload.trip_mode in ("city", "roadtrip") else "city"
+            provider_val = payload.map_provider if payload.map_provider in ("google", "leaflet") else "google"
             settings.name = payload.name
             settings.slug = safe_slug
+            settings.trip_mode = mode_val
+            settings.map_provider = provider_val
+            settings.base_city_name = payload.base_city_name
+            settings.base_lat = payload.base_lat
+            settings.base_lng = payload.base_lng
+            settings.timezone = payload.timezone or ("Europe/Rome" if mode_val == "city" else "Europe/Bratislava")
             settings.base_currency = payload.base_currency
             settings.start_date = payload.start_date
             settings.end_date = payload.end_date
+            settings.google_saved_list_url = payload.google_saved_list_url
             db.commit()
             db.refresh(settings)
+
+            # Синхронизируем календарь trip_days под фактические даты созданной поездки
+            from sqlalchemy import text as sql_text
+            from app.migrations_v2 import _backfill_trip_days_from_settings
+
+            db.execute(sql_text("DELETE FROM trip_days;"))
+            db.commit()
+            with db.get_bind().begin() as conn:
+                _backfill_trip_days_from_settings(conn)
+
             return _serialize_settings(settings)
     raise HTTPException(status_code=500, detail="Не удалось инициализировать поездку")
 

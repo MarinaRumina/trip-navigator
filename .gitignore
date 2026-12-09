@@ -37,4 +37,5 @@ Thumbs.db
 logs/
 *.db-shm
 *.db-wal
+*.bak
 data/trips/users.db

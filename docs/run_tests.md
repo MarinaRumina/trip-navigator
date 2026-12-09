@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 42 модульных и интеграционных теста на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 46 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 14 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -99,6 +99,12 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 30. [`test_morning_briefing_generation_and_text_formatting`](../backend/tests/test_weather_and_briefing.py#L187-L259) — проверяет генерацию сводки погоды `GET /days/{day}/briefing` (режимы `trip_date` и `today`), исключение уже посещенных точек (`status == "visited"`) из `share_text`, ограничение длины текста для `t.me/share/url` до `<= 1500` символов и разбивку длинных сообщений `split_telegram_message_chunks`.
 31. [`test_morning_briefing_telegram_auto_detect_and_dispatch`](../backend/tests/test_weather_and_briefing.py#L262-L494) — временно помечен `@pytest.mark.skip(reason="Telegram send tests temporarily disabled")` для предотвращения отправки тестовых сообщений в Telegram.
 32. [`test_parking_timer_pitstops_and_gastro_prompt`](../backend/tests/test_weather_and_briefing.py#L497-L548) — проверяет сохранение таймера парковки (`duration_min` в `POST /parking`), поиск санитарных остановок (`WC + Кофе`) в радиусе 5 км `GET /pitstops` и включение раздела «Что заказать здесь (Шпаргалка по меню)» в промпт генерации гида для кафе/колыб.
+
+### 2.8. [`backend/tests/test_migrations_v2.py`](../backend/tests/test_migrations_v2.py) (4 теста миграции БД v2, Quota Guard и блокировки полей)
+43. [`test_v1_to_v2_migration_backup_preservation_and_idempotency`](../backend/tests/test_migrations_v2.py#L173-L270) — проверяет `PRAGMA wal_checkpoint(FULL)`, создание резервных копий `users.db.v1.bak` и `trip.db.v1.bak`, разделение `GlobalBase` и `TripBase`, маппинг исторических имен `PARTICIPANTS` в `trip_members`, сохранение `trip_mode='roadtrip'` и `map_provider='leaflet'` для `slovakia-2026`, авто-бэкфилл `trip_days`, однократное копирование `.md` в `ai_story`, заполнение `place_categories` и идемпотентность повторного запуска мигратора.
+44. [`test_new_city_trip_defaults_and_relational_v2_graph`](../backend/tests/test_migrations_v2.py#L274-L370) — проверяет создание новой городской поездки v2 (`trip_mode='city'`, `map_provider='google'`, `timezone='Europe/Rome'`) и целостность графа таблиц `Booking -> TripDay -> DayStop -> RouteLeg -> Ticket`.
+45. [`test_quota_guard_cache_hit_and_hard_cap_429`](../backend/tests/test_migrations_v2.py#L374-L448) — проверяет работу `execute_with_quota_guard`: возврат ответа из `google_api_cache` без списания лимита, атомарный инкремент `google_api_usage` и жесткую блокировку `QuotaExceededError` (`HTTP 429`) без обращения к серверам Google при достижении дневного лимита.
+46. [`test_locked_fields_protection_and_multicategory_enrichment_matrix`](../backend/tests/test_migrations_v2.py#L451-L498) — проверяет защиту ручных правок расписания и `last_entry_offset_min` через `merge_logistics_respecting_locks` и расчет приоритетов матрицы автообогащения для мультикатегорийных точек (`["food_snack", "sight"]`).
 
 ---
 

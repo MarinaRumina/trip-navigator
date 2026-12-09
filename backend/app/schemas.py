@@ -17,28 +17,42 @@ class ExternalLinkSchema(BaseModel):
 
 
 class TripCreateRequest(BaseModel):
-    """Запрос на создание новой поездки."""
+    """Запрос на создание новой поездки (по умолчанию в v2 создается `trip_mode='city'`, `map_provider='google'`)."""
 
     name: str = Field(..., min_length=1, description="Название поездки")
     slug: Optional[str] = Field(None, description="Уникальный slug папки поездки")
+    trip_mode: str = Field("city", description="Режим поездки ('city' | 'roadtrip')")
+    map_provider: str = Field("google", description="Провайдер карты ('google' | 'leaflet')")
+    base_city_name: Optional[str] = Field(None, description="Базовый город проживания")
+    base_lat: Optional[float] = Field(None, description="Широта базового города")
+    base_lng: Optional[float] = Field(None, description="Долгота базового города")
+    timezone: str = Field("Europe/Rome", description="Часовой пояс IANA")
     base_currency: str = Field("EUR", description="Базовая валюта (EUR, USD, ILS)")
     start_date: str = Field("2026-10-24", description="Дата начала YYYY-MM-DD")
     end_date: str = Field("2026-10-31", description="Дата окончания YYYY-MM-DD")
+    google_saved_list_url: Optional[str] = Field(None, description="Ссылка на список сохраненных мест Google Maps")
     context_md: Optional[str] = Field(None, description="Начальный текст context.md")
 
 
 class TripSettingsResponse(BaseModel):
-    """Ответ с настройками поездки и курсами валют."""
+    """Ответ с настройками поездки, режимом маршрутизации и курсами валют."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     name: str
     slug: str
+    trip_mode: str = "roadtrip"
+    map_provider: str = "leaflet"
+    base_city_name: Optional[str] = None
+    base_lat: Optional[float] = None
+    base_lng: Optional[float] = None
+    timezone: str = "Europe/Bratislava"
     base_currency: str
     start_date: str
     end_date: str
     fx_rates: dict[str, float]
+    google_saved_list_url: Optional[str] = None
 
 
 class PlaceLayerCreateRequest(BaseModel):

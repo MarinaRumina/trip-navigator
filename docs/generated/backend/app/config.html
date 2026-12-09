@@ -82,6 +82,27 @@
                     <a class="variable" href="#WHATSAPP_WEBHOOK_URL">WHATSAPP_WEBHOOK_URL</a>
             </li>
             <li>
+                    <a class="variable" href="#GOOGLE_MAPS_SERVER_API_KEY">GOOGLE_MAPS_SERVER_API_KEY</a>
+            </li>
+            <li>
+                    <a class="variable" href="#GOOGLE_MAPS_FRONTEND_API_KEY">GOOGLE_MAPS_FRONTEND_API_KEY</a>
+            </li>
+            <li>
+                    <a class="variable" href="#GOOGLE_MAPS_MAP_ID">GOOGLE_MAPS_MAP_ID</a>
+            </li>
+            <li>
+                    <a class="variable" href="#GOOGLE_PLACES_DAILY_LIMIT">GOOGLE_PLACES_DAILY_LIMIT</a>
+            </li>
+            <li>
+                    <a class="variable" href="#GOOGLE_ROUTES_DAILY_LIMIT">GOOGLE_ROUTES_DAILY_LIMIT</a>
+            </li>
+            <li>
+                    <a class="variable" href="#GOOGLE_ELEVATION_DAILY_LIMIT">GOOGLE_ELEVATION_DAILY_LIMIT</a>
+            </li>
+            <li>
+                    <a class="function" href="#get_google_daily_limits">get_google_daily_limits</a>
+            </li>
+            <li>
                     <a class="function" href="#get_data_root">get_data_root</a>
             </li>
             <li>
@@ -167,69 +188,98 @@
 </span><span id="L-49"><a href="#L-49"><span class="linenos"> 49</span></a><span class="n">TELEGRAM_CHAT_ID</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"TELEGRAM_CHAT_ID"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
 </span><span id="L-50"><a href="#L-50"><span class="linenos"> 50</span></a><span class="n">WHATSAPP_WEBHOOK_URL</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"WHATSAPP_WEBHOOK_URL"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
 </span><span id="L-51"><a href="#L-51"><span class="linenos"> 51</span></a>
-</span><span id="L-52"><a href="#L-52"><span class="linenos"> 52</span></a>
-</span><span id="L-53"><a href="#L-53"><span class="linenos"> 53</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_data_root</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
-</span><span id="L-54"><a href="#L-54"><span class="linenos"> 54</span></a><span class="w">    </span><span class="sd">"""Возвращает корневую директорию хранения всех поездок.</span>
-</span><span id="L-55"><a href="#L-55"><span class="linenos"> 55</span></a>
-</span><span id="L-56"><a href="#L-56"><span class="linenos"> 56</span></a><span class="sd">    Читает переменную окружения `DATA_DIR` при каждом вызове, что позволяет</span>
-</span><span id="L-57"><a href="#L-57"><span class="linenos"> 57</span></a><span class="sd">    легко переопределять директорию в модульных тестах через `monkeypatch`.</span>
-</span><span id="L-58"><a href="#L-58"><span class="linenos"> 58</span></a><span class="sd">    Относительные пути (`./data/trips`) разрешаются относительно `BASE_PROJECT_DIR`.</span>
-</span><span id="L-59"><a href="#L-59"><span class="linenos"> 59</span></a>
-</span><span id="L-60"><a href="#L-60"><span class="linenos"> 60</span></a><span class="sd">    Returns:</span>
-</span><span id="L-61"><a href="#L-61"><span class="linenos"> 61</span></a><span class="sd">        Path: Абсолютный путь к папке `data/trips`.</span>
-</span><span id="L-62"><a href="#L-62"><span class="linenos"> 62</span></a><span class="sd">    """</span>
-</span><span id="L-63"><a href="#L-63"><span class="linenos"> 63</span></a>    <span class="n">env_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"DATA_DIR"</span><span class="p">)</span>
-</span><span id="L-64"><a href="#L-64"><span class="linenos"> 64</span></a>    <span class="k">if</span> <span class="n">env_dir</span><span class="p">:</span>
-</span><span id="L-65"><a href="#L-65"><span class="linenos"> 65</span></a>        <span class="n">candidate</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">env_dir</span><span class="p">)</span>
-</span><span id="L-66"><a href="#L-66"><span class="linenos"> 66</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="L-67"><a href="#L-67"><span class="linenos"> 67</span></a>            <span class="n">candidate</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
-</span><span id="L-68"><a href="#L-68"><span class="linenos"> 68</span></a>            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span>
-</span><span id="L-69"><a href="#L-69"><span class="linenos"> 69</span></a>            <span class="k">else</span> <span class="p">(</span><span class="n">BASE_PROJECT_DIR</span> <span class="o">/</span> <span class="n">candidate</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
-</span><span id="L-70"><a href="#L-70"><span class="linenos"> 70</span></a>        <span class="p">)</span>
-</span><span id="L-71"><a href="#L-71"><span class="linenos"> 71</span></a>    <span class="k">else</span><span class="p">:</span>
-</span><span id="L-72"><a href="#L-72"><span class="linenos"> 72</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="n">DEFAULT_DATA_DIR</span>
-</span><span id="L-73"><a href="#L-73"><span class="linenos"> 73</span></a>    <span class="n">root</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="L-74"><a href="#L-74"><span class="linenos"> 74</span></a>    <span class="k">return</span> <span class="n">root</span>
-</span><span id="L-75"><a href="#L-75"><span class="linenos"> 75</span></a>
-</span><span id="L-76"><a href="#L-76"><span class="linenos"> 76</span></a>
-</span><span id="L-77"><a href="#L-77"><span class="linenos"> 77</span></a><span class="k">def</span><span class="w"> </span><span class="nf">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="L-78"><a href="#L-78"><span class="linenos"> 78</span></a><span class="w">    </span><span class="sd">"""Очищает и валидирует идентификатор поездки (slug) для защиты от Path Traversal.</span>
+</span><span id="L-52"><a href="#L-52"><span class="linenos"> 52</span></a><span class="c1"># Два раздельных ключа и идентификатор карты Google Cloud Platform (v2 City Mode):</span>
+</span><span id="L-53"><a href="#L-53"><span class="linenos"> 53</span></a><span class="c1"># - GOOGLE_MAPS_SERVER_API_KEY: серверный ключ бэкенда (IP-restricted) для Places / Routes / Elevation.</span>
+</span><span id="L-54"><a href="#L-54"><span class="linenos"> 54</span></a><span class="c1"># - GOOGLE_MAPS_FRONTEND_API_KEY и GOOGLE_MAPS_MAP_ID: публичные параметры клиента (HTTP Referrer-restricted).</span>
+</span><span id="L-55"><a href="#L-55"><span class="linenos"> 55</span></a><span class="n">GOOGLE_MAPS_SERVER_API_KEY</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_SERVER_API_KEY"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
+</span><span id="L-56"><a href="#L-56"><span class="linenos"> 56</span></a><span class="n">GOOGLE_MAPS_FRONTEND_API_KEY</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_FRONTEND_API_KEY"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
+</span><span id="L-57"><a href="#L-57"><span class="linenos"> 57</span></a><span class="n">GOOGLE_MAPS_MAP_ID</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_MAPS_MAP_ID"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
+</span><span id="L-58"><a href="#L-58"><span class="linenos"> 58</span></a>
+</span><span id="L-59"><a href="#L-59"><span class="linenos"> 59</span></a><span class="c1"># Жесткие дневные лимиты бесплатных квот Google Maps Platform на уровне приложения (Quota Guard)</span>
+</span><span id="L-60"><a href="#L-60"><span class="linenos"> 60</span></a><span class="n">GOOGLE_PLACES_DAILY_LIMIT</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_PLACES_DAILY_LIMIT"</span><span class="p">,</span> <span class="s2">"150"</span><span class="p">))</span>
+</span><span id="L-61"><a href="#L-61"><span class="linenos"> 61</span></a><span class="n">GOOGLE_ROUTES_DAILY_LIMIT</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_ROUTES_DAILY_LIMIT"</span><span class="p">,</span> <span class="s2">"150"</span><span class="p">))</span>
+</span><span id="L-62"><a href="#L-62"><span class="linenos"> 62</span></a><span class="n">GOOGLE_ELEVATION_DAILY_LIMIT</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_ELEVATION_DAILY_LIMIT"</span><span class="p">,</span> <span class="s2">"100"</span><span class="p">))</span>
+</span><span id="L-63"><a href="#L-63"><span class="linenos"> 63</span></a>
+</span><span id="L-64"><a href="#L-64"><span class="linenos"> 64</span></a>
+</span><span id="L-65"><a href="#L-65"><span class="linenos"> 65</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_google_daily_limits</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+</span><span id="L-66"><a href="#L-66"><span class="linenos"> 66</span></a><span class="w">    </span><span class="sd">"""Возвращает актуальные дневные лимиты вызовов платных API Google Cloud с учетом переменных окружения.</span>
+</span><span id="L-67"><a href="#L-67"><span class="linenos"> 67</span></a>
+</span><span id="L-68"><a href="#L-68"><span class="linenos"> 68</span></a><span class="sd">    Чтение через `os.getenv` при вызове позволяет гибко переопределять лимиты в модульных тестах</span>
+</span><span id="L-69"><a href="#L-69"><span class="linenos"> 69</span></a><span class="sd">    через `monkeypatch.setenv(...)`.</span>
+</span><span id="L-70"><a href="#L-70"><span class="linenos"> 70</span></a>
+</span><span id="L-71"><a href="#L-71"><span class="linenos"> 71</span></a><span class="sd">    Returns:</span>
+</span><span id="L-72"><a href="#L-72"><span class="linenos"> 72</span></a><span class="sd">        dict[str, int]: Словарь `{api_name: max_daily_calls}` для `places`, `routes` и `elevation`.</span>
+</span><span id="L-73"><a href="#L-73"><span class="linenos"> 73</span></a><span class="sd">    """</span>
+</span><span id="L-74"><a href="#L-74"><span class="linenos"> 74</span></a>    <span class="k">return</span> <span class="p">{</span>
+</span><span id="L-75"><a href="#L-75"><span class="linenos"> 75</span></a>        <span class="s2">"places"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_PLACES_DAILY_LIMIT"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">GOOGLE_PLACES_DAILY_LIMIT</span><span class="p">))),</span>
+</span><span id="L-76"><a href="#L-76"><span class="linenos"> 76</span></a>        <span class="s2">"routes"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_ROUTES_DAILY_LIMIT"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">GOOGLE_ROUTES_DAILY_LIMIT</span><span class="p">))),</span>
+</span><span id="L-77"><a href="#L-77"><span class="linenos"> 77</span></a>        <span class="s2">"elevation"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_ELEVATION_DAILY_LIMIT"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">GOOGLE_ELEVATION_DAILY_LIMIT</span><span class="p">))),</span>
+</span><span id="L-78"><a href="#L-78"><span class="linenos"> 78</span></a>    <span class="p">}</span>
 </span><span id="L-79"><a href="#L-79"><span class="linenos"> 79</span></a>
-</span><span id="L-80"><a href="#L-80"><span class="linenos"> 80</span></a><span class="sd">    Args:</span>
-</span><span id="L-81"><a href="#L-81"><span class="linenos"> 81</span></a><span class="sd">        trip_slug (str): Исходный строковый идентификатор поездки.</span>
-</span><span id="L-82"><a href="#L-82"><span class="linenos"> 82</span></a>
-</span><span id="L-83"><a href="#L-83"><span class="linenos"> 83</span></a><span class="sd">    Returns:</span>
-</span><span id="L-84"><a href="#L-84"><span class="linenos"> 84</span></a><span class="sd">        str: Безопасный идентификатор, содержащий только буквы, цифры, дефис и подчеркивание.</span>
-</span><span id="L-85"><a href="#L-85"><span class="linenos"> 85</span></a>
-</span><span id="L-86"><a href="#L-86"><span class="linenos"> 86</span></a><span class="sd">    Raises:</span>
-</span><span id="L-87"><a href="#L-87"><span class="linenos"> 87</span></a><span class="sd">        ValueError: Если после очистки идентификатор оказался пустым.</span>
-</span><span id="L-88"><a href="#L-88"><span class="linenos"> 88</span></a><span class="sd">    """</span>
-</span><span id="L-89"><a href="#L-89"><span class="linenos"> 89</span></a>    <span class="n">cleaned</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^a-zA-Z0-9_-]"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">trip_slug</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
-</span><span id="L-90"><a href="#L-90"><span class="linenos"> 90</span></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">cleaned</span><span class="p">:</span>
-</span><span id="L-91"><a href="#L-91"><span class="linenos"> 91</span></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Некорректный идентификатор поездки: '</span><span class="si">{</span><span class="n">trip_slug</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
-</span><span id="L-92"><a href="#L-92"><span class="linenos"> 92</span></a>    <span class="k">return</span> <span class="n">cleaned</span>
-</span><span id="L-93"><a href="#L-93"><span class="linenos"> 93</span></a>
-</span><span id="L-94"><a href="#L-94"><span class="linenos"> 94</span></a>
-</span><span id="L-95"><a href="#L-95"><span class="linenos"> 95</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_trip_dir</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">create_if_missing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
-</span><span id="L-96"><a href="#L-96"><span class="linenos"> 96</span></a><span class="w">    </span><span class="sd">"""Возвращает путь к изолированной папке конкретной поездки и создает подпапки.</span>
-</span><span id="L-97"><a href="#L-97"><span class="linenos"> 97</span></a>
-</span><span id="L-98"><a href="#L-98"><span class="linenos"> 98</span></a><span class="sd">    Каждая поездка хранит внутри своей папки базу `trip.db`, контекст `context.md`,</span>
-</span><span id="L-99"><a href="#L-99"><span class="linenos"> 99</span></a><span class="sd">    папку заметок `places/` и папку фотографий `uploads/`.</span>
-</span><span id="L-100"><a href="#L-100"><span class="linenos">100</span></a>
-</span><span id="L-101"><a href="#L-101"><span class="linenos">101</span></a><span class="sd">    Args:</span>
-</span><span id="L-102"><a href="#L-102"><span class="linenos">102</span></a><span class="sd">        trip_slug (str): Уникальный идентификатор поездки (например, `'slovakia-2026'`).</span>
-</span><span id="L-103"><a href="#L-103"><span class="linenos">103</span></a><span class="sd">        create_if_missing (bool): Создавать ли структуру папок, если она еще не существует.</span>
+</span><span id="L-80"><a href="#L-80"><span class="linenos"> 80</span></a>
+</span><span id="L-81"><a href="#L-81"><span class="linenos"> 81</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_data_root</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+</span><span id="L-82"><a href="#L-82"><span class="linenos"> 82</span></a><span class="w">    </span><span class="sd">"""Возвращает корневую директорию хранения всех поездок.</span>
+</span><span id="L-83"><a href="#L-83"><span class="linenos"> 83</span></a>
+</span><span id="L-84"><a href="#L-84"><span class="linenos"> 84</span></a><span class="sd">    Читает переменную окружения `DATA_DIR` при каждом вызове, что позволяет</span>
+</span><span id="L-85"><a href="#L-85"><span class="linenos"> 85</span></a><span class="sd">    легко переопределять директорию в модульных тестах через `monkeypatch`.</span>
+</span><span id="L-86"><a href="#L-86"><span class="linenos"> 86</span></a><span class="sd">    Относительные пути (`./data/trips`) разрешаются относительно `BASE_PROJECT_DIR`.</span>
+</span><span id="L-87"><a href="#L-87"><span class="linenos"> 87</span></a>
+</span><span id="L-88"><a href="#L-88"><span class="linenos"> 88</span></a><span class="sd">    Returns:</span>
+</span><span id="L-89"><a href="#L-89"><span class="linenos"> 89</span></a><span class="sd">        Path: Абсолютный путь к папке `data/trips`.</span>
+</span><span id="L-90"><a href="#L-90"><span class="linenos"> 90</span></a><span class="sd">    """</span>
+</span><span id="L-91"><a href="#L-91"><span class="linenos"> 91</span></a>    <span class="n">env_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"DATA_DIR"</span><span class="p">)</span>
+</span><span id="L-92"><a href="#L-92"><span class="linenos"> 92</span></a>    <span class="k">if</span> <span class="n">env_dir</span><span class="p">:</span>
+</span><span id="L-93"><a href="#L-93"><span class="linenos"> 93</span></a>        <span class="n">candidate</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">env_dir</span><span class="p">)</span>
+</span><span id="L-94"><a href="#L-94"><span class="linenos"> 94</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="L-95"><a href="#L-95"><span class="linenos"> 95</span></a>            <span class="n">candidate</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+</span><span id="L-96"><a href="#L-96"><span class="linenos"> 96</span></a>            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span>
+</span><span id="L-97"><a href="#L-97"><span class="linenos"> 97</span></a>            <span class="k">else</span> <span class="p">(</span><span class="n">BASE_PROJECT_DIR</span> <span class="o">/</span> <span class="n">candidate</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+</span><span id="L-98"><a href="#L-98"><span class="linenos"> 98</span></a>        <span class="p">)</span>
+</span><span id="L-99"><a href="#L-99"><span class="linenos"> 99</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="L-100"><a href="#L-100"><span class="linenos">100</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="n">DEFAULT_DATA_DIR</span>
+</span><span id="L-101"><a href="#L-101"><span class="linenos">101</span></a>    <span class="n">root</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-102"><a href="#L-102"><span class="linenos">102</span></a>    <span class="k">return</span> <span class="n">root</span>
+</span><span id="L-103"><a href="#L-103"><span class="linenos">103</span></a>
 </span><span id="L-104"><a href="#L-104"><span class="linenos">104</span></a>
-</span><span id="L-105"><a href="#L-105"><span class="linenos">105</span></a><span class="sd">    Returns:</span>
-</span><span id="L-106"><a href="#L-106"><span class="linenos">106</span></a><span class="sd">        Path: Путь к директории поездки `data/trips/{trip_slug}`.</span>
-</span><span id="L-107"><a href="#L-107"><span class="linenos">107</span></a><span class="sd">    """</span>
-</span><span id="L-108"><a href="#L-108"><span class="linenos">108</span></a>    <span class="n">safe_slug</span> <span class="o">=</span> <span class="n">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
-</span><span id="L-109"><a href="#L-109"><span class="linenos">109</span></a>    <span class="n">trip_dir</span> <span class="o">=</span> <span class="n">get_data_root</span><span class="p">()</span> <span class="o">/</span> <span class="n">safe_slug</span>
-</span><span id="L-110"><a href="#L-110"><span class="linenos">110</span></a>    <span class="k">if</span> <span class="n">create_if_missing</span><span class="p">:</span>
-</span><span id="L-111"><a href="#L-111"><span class="linenos">111</span></a>        <span class="n">trip_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="L-112"><a href="#L-112"><span class="linenos">112</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"places"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="L-113"><a href="#L-113"><span class="linenos">113</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"uploads"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="L-114"><a href="#L-114"><span class="linenos">114</span></a>    <span class="k">return</span> <span class="n">trip_dir</span>
+</span><span id="L-105"><a href="#L-105"><span class="linenos">105</span></a><span class="k">def</span><span class="w"> </span><span class="nf">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="L-106"><a href="#L-106"><span class="linenos">106</span></a><span class="w">    </span><span class="sd">"""Очищает и валидирует идентификатор поездки (slug) для защиты от Path Traversal.</span>
+</span><span id="L-107"><a href="#L-107"><span class="linenos">107</span></a>
+</span><span id="L-108"><a href="#L-108"><span class="linenos">108</span></a><span class="sd">    Args:</span>
+</span><span id="L-109"><a href="#L-109"><span class="linenos">109</span></a><span class="sd">        trip_slug (str): Исходный строковый идентификатор поездки.</span>
+</span><span id="L-110"><a href="#L-110"><span class="linenos">110</span></a>
+</span><span id="L-111"><a href="#L-111"><span class="linenos">111</span></a><span class="sd">    Returns:</span>
+</span><span id="L-112"><a href="#L-112"><span class="linenos">112</span></a><span class="sd">        str: Безопасный идентификатор, содержащий только буквы, цифры, дефис и подчеркивание.</span>
+</span><span id="L-113"><a href="#L-113"><span class="linenos">113</span></a>
+</span><span id="L-114"><a href="#L-114"><span class="linenos">114</span></a><span class="sd">    Raises:</span>
+</span><span id="L-115"><a href="#L-115"><span class="linenos">115</span></a><span class="sd">        ValueError: Если после очистки идентификатор оказался пустым.</span>
+</span><span id="L-116"><a href="#L-116"><span class="linenos">116</span></a><span class="sd">    """</span>
+</span><span id="L-117"><a href="#L-117"><span class="linenos">117</span></a>    <span class="n">cleaned</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^a-zA-Z0-9_-]"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">trip_slug</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
+</span><span id="L-118"><a href="#L-118"><span class="linenos">118</span></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">cleaned</span><span class="p">:</span>
+</span><span id="L-119"><a href="#L-119"><span class="linenos">119</span></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Некорректный идентификатор поездки: '</span><span class="si">{</span><span class="n">trip_slug</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
+</span><span id="L-120"><a href="#L-120"><span class="linenos">120</span></a>    <span class="k">return</span> <span class="n">cleaned</span>
+</span><span id="L-121"><a href="#L-121"><span class="linenos">121</span></a>
+</span><span id="L-122"><a href="#L-122"><span class="linenos">122</span></a>
+</span><span id="L-123"><a href="#L-123"><span class="linenos">123</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_trip_dir</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">create_if_missing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+</span><span id="L-124"><a href="#L-124"><span class="linenos">124</span></a><span class="w">    </span><span class="sd">"""Возвращает путь к изолированной папке конкретной поездки и создает подпапки.</span>
+</span><span id="L-125"><a href="#L-125"><span class="linenos">125</span></a>
+</span><span id="L-126"><a href="#L-126"><span class="linenos">126</span></a><span class="sd">    Каждая поездка хранит внутри своей папки базу `trip.db`, контекст `context.md`,</span>
+</span><span id="L-127"><a href="#L-127"><span class="linenos">127</span></a><span class="sd">    папку заметок `places/` и папку фотографий `uploads/`.</span>
+</span><span id="L-128"><a href="#L-128"><span class="linenos">128</span></a>
+</span><span id="L-129"><a href="#L-129"><span class="linenos">129</span></a><span class="sd">    Args:</span>
+</span><span id="L-130"><a href="#L-130"><span class="linenos">130</span></a><span class="sd">        trip_slug (str): Уникальный идентификатор поездки (например, `'slovakia-2026'`).</span>
+</span><span id="L-131"><a href="#L-131"><span class="linenos">131</span></a><span class="sd">        create_if_missing (bool): Создавать ли структуру папок, если она еще не существует.</span>
+</span><span id="L-132"><a href="#L-132"><span class="linenos">132</span></a>
+</span><span id="L-133"><a href="#L-133"><span class="linenos">133</span></a><span class="sd">    Returns:</span>
+</span><span id="L-134"><a href="#L-134"><span class="linenos">134</span></a><span class="sd">        Path: Путь к директории поездки `data/trips/{trip_slug}`.</span>
+</span><span id="L-135"><a href="#L-135"><span class="linenos">135</span></a><span class="sd">    """</span>
+</span><span id="L-136"><a href="#L-136"><span class="linenos">136</span></a>    <span class="n">safe_slug</span> <span class="o">=</span> <span class="n">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="L-137"><a href="#L-137"><span class="linenos">137</span></a>    <span class="n">trip_dir</span> <span class="o">=</span> <span class="n">get_data_root</span><span class="p">()</span> <span class="o">/</span> <span class="n">safe_slug</span>
+</span><span id="L-138"><a href="#L-138"><span class="linenos">138</span></a>    <span class="k">if</span> <span class="n">create_if_missing</span><span class="p">:</span>
+</span><span id="L-139"><a href="#L-139"><span class="linenos">139</span></a>        <span class="n">trip_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-140"><a href="#L-140"><span class="linenos">140</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"places"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-141"><a href="#L-141"><span class="linenos">141</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"uploads"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-142"><a href="#L-142"><span class="linenos">142</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"tickets"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="L-143"><a href="#L-143"><span class="linenos">143</span></a>    <span class="k">return</span> <span class="n">trip_dir</span>
 </span></pre></div>
 
 
@@ -438,6 +488,117 @@
     
 
                 </section>
+                <section id="GOOGLE_MAPS_SERVER_API_KEY">
+                    <div class="attr variable">
+            <span class="name">GOOGLE_MAPS_SERVER_API_KEY</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GOOGLE_MAPS_SERVER_API_KEY"></a>
+    
+    
+
+                </section>
+                <section id="GOOGLE_MAPS_FRONTEND_API_KEY">
+                    <div class="attr variable">
+            <span class="name">GOOGLE_MAPS_FRONTEND_API_KEY</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GOOGLE_MAPS_FRONTEND_API_KEY"></a>
+    
+    
+
+                </section>
+                <section id="GOOGLE_MAPS_MAP_ID">
+                    <div class="attr variable">
+            <span class="name">GOOGLE_MAPS_MAP_ID</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GOOGLE_MAPS_MAP_ID"></a>
+    
+    
+
+                </section>
+                <section id="GOOGLE_PLACES_DAILY_LIMIT">
+                    <div class="attr variable">
+            <span class="name">GOOGLE_PLACES_DAILY_LIMIT</span>        =
+<span class="default_value">150</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GOOGLE_PLACES_DAILY_LIMIT"></a>
+    
+    
+
+                </section>
+                <section id="GOOGLE_ROUTES_DAILY_LIMIT">
+                    <div class="attr variable">
+            <span class="name">GOOGLE_ROUTES_DAILY_LIMIT</span>        =
+<span class="default_value">150</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GOOGLE_ROUTES_DAILY_LIMIT"></a>
+    
+    
+
+                </section>
+                <section id="GOOGLE_ELEVATION_DAILY_LIMIT">
+                    <div class="attr variable">
+            <span class="name">GOOGLE_ELEVATION_DAILY_LIMIT</span>        =
+<span class="default_value">100</span>
+
+        
+    </div>
+    <a class="headerlink" href="#GOOGLE_ELEVATION_DAILY_LIMIT"></a>
+    
+    
+
+                </section>
+                <section id="get_google_daily_limits">
+                            <input id="get_google_daily_limits-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">get_google_daily_limits</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>:</span></span>
+
+                <label class="view-source-button" for="get_google_daily_limits-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#get_google_daily_limits"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="get_google_daily_limits-66"><a href="#get_google_daily_limits-66"><span class="linenos">66</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_google_daily_limits</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+</span><span id="get_google_daily_limits-67"><a href="#get_google_daily_limits-67"><span class="linenos">67</span></a><span class="w">    </span><span class="sd">"""Возвращает актуальные дневные лимиты вызовов платных API Google Cloud с учетом переменных окружения.</span>
+</span><span id="get_google_daily_limits-68"><a href="#get_google_daily_limits-68"><span class="linenos">68</span></a>
+</span><span id="get_google_daily_limits-69"><a href="#get_google_daily_limits-69"><span class="linenos">69</span></a><span class="sd">    Чтение через `os.getenv` при вызове позволяет гибко переопределять лимиты в модульных тестах</span>
+</span><span id="get_google_daily_limits-70"><a href="#get_google_daily_limits-70"><span class="linenos">70</span></a><span class="sd">    через `monkeypatch.setenv(...)`.</span>
+</span><span id="get_google_daily_limits-71"><a href="#get_google_daily_limits-71"><span class="linenos">71</span></a>
+</span><span id="get_google_daily_limits-72"><a href="#get_google_daily_limits-72"><span class="linenos">72</span></a><span class="sd">    Returns:</span>
+</span><span id="get_google_daily_limits-73"><a href="#get_google_daily_limits-73"><span class="linenos">73</span></a><span class="sd">        dict[str, int]: Словарь `{api_name: max_daily_calls}` для `places`, `routes` и `elevation`.</span>
+</span><span id="get_google_daily_limits-74"><a href="#get_google_daily_limits-74"><span class="linenos">74</span></a><span class="sd">    """</span>
+</span><span id="get_google_daily_limits-75"><a href="#get_google_daily_limits-75"><span class="linenos">75</span></a>    <span class="k">return</span> <span class="p">{</span>
+</span><span id="get_google_daily_limits-76"><a href="#get_google_daily_limits-76"><span class="linenos">76</span></a>        <span class="s2">"places"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_PLACES_DAILY_LIMIT"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">GOOGLE_PLACES_DAILY_LIMIT</span><span class="p">))),</span>
+</span><span id="get_google_daily_limits-77"><a href="#get_google_daily_limits-77"><span class="linenos">77</span></a>        <span class="s2">"routes"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_ROUTES_DAILY_LIMIT"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">GOOGLE_ROUTES_DAILY_LIMIT</span><span class="p">))),</span>
+</span><span id="get_google_daily_limits-78"><a href="#get_google_daily_limits-78"><span class="linenos">78</span></a>        <span class="s2">"elevation"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"GOOGLE_ELEVATION_DAILY_LIMIT"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">GOOGLE_ELEVATION_DAILY_LIMIT</span><span class="p">))),</span>
+</span><span id="get_google_daily_limits-79"><a href="#get_google_daily_limits-79"><span class="linenos">79</span></a>    <span class="p">}</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Возвращает актуальные дневные лимиты вызовов платных API Google Cloud с учетом переменных окружения.</p>
+
+<p>Чтение через <code>os.getenv</code> при вызове позволяет гибко переопределять лимиты в модульных тестах
+через <code>monkeypatch.setenv(...)</code>.</p>
+
+<p>Returns:
+    dict[str, int]: Словарь <code>{api_name: max_daily_calls}</code> для <code>places</code>, <code>routes</code> и <code>elevation</code>.</p>
+</div>
+
+
+                </section>
                 <section id="get_data_root">
                             <input id="get_data_root-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
 <div class="attr function">
@@ -449,28 +610,28 @@
 
     </div>
     <a class="headerlink" href="#get_data_root"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="get_data_root-54"><a href="#get_data_root-54"><span class="linenos">54</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_data_root</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
-</span><span id="get_data_root-55"><a href="#get_data_root-55"><span class="linenos">55</span></a><span class="w">    </span><span class="sd">"""Возвращает корневую директорию хранения всех поездок.</span>
-</span><span id="get_data_root-56"><a href="#get_data_root-56"><span class="linenos">56</span></a>
-</span><span id="get_data_root-57"><a href="#get_data_root-57"><span class="linenos">57</span></a><span class="sd">    Читает переменную окружения `DATA_DIR` при каждом вызове, что позволяет</span>
-</span><span id="get_data_root-58"><a href="#get_data_root-58"><span class="linenos">58</span></a><span class="sd">    легко переопределять директорию в модульных тестах через `monkeypatch`.</span>
-</span><span id="get_data_root-59"><a href="#get_data_root-59"><span class="linenos">59</span></a><span class="sd">    Относительные пути (`./data/trips`) разрешаются относительно `BASE_PROJECT_DIR`.</span>
-</span><span id="get_data_root-60"><a href="#get_data_root-60"><span class="linenos">60</span></a>
-</span><span id="get_data_root-61"><a href="#get_data_root-61"><span class="linenos">61</span></a><span class="sd">    Returns:</span>
-</span><span id="get_data_root-62"><a href="#get_data_root-62"><span class="linenos">62</span></a><span class="sd">        Path: Абсолютный путь к папке `data/trips`.</span>
-</span><span id="get_data_root-63"><a href="#get_data_root-63"><span class="linenos">63</span></a><span class="sd">    """</span>
-</span><span id="get_data_root-64"><a href="#get_data_root-64"><span class="linenos">64</span></a>    <span class="n">env_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"DATA_DIR"</span><span class="p">)</span>
-</span><span id="get_data_root-65"><a href="#get_data_root-65"><span class="linenos">65</span></a>    <span class="k">if</span> <span class="n">env_dir</span><span class="p">:</span>
-</span><span id="get_data_root-66"><a href="#get_data_root-66"><span class="linenos">66</span></a>        <span class="n">candidate</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">env_dir</span><span class="p">)</span>
-</span><span id="get_data_root-67"><a href="#get_data_root-67"><span class="linenos">67</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="get_data_root-68"><a href="#get_data_root-68"><span class="linenos">68</span></a>            <span class="n">candidate</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
-</span><span id="get_data_root-69"><a href="#get_data_root-69"><span class="linenos">69</span></a>            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span>
-</span><span id="get_data_root-70"><a href="#get_data_root-70"><span class="linenos">70</span></a>            <span class="k">else</span> <span class="p">(</span><span class="n">BASE_PROJECT_DIR</span> <span class="o">/</span> <span class="n">candidate</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
-</span><span id="get_data_root-71"><a href="#get_data_root-71"><span class="linenos">71</span></a>        <span class="p">)</span>
-</span><span id="get_data_root-72"><a href="#get_data_root-72"><span class="linenos">72</span></a>    <span class="k">else</span><span class="p">:</span>
-</span><span id="get_data_root-73"><a href="#get_data_root-73"><span class="linenos">73</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="n">DEFAULT_DATA_DIR</span>
-</span><span id="get_data_root-74"><a href="#get_data_root-74"><span class="linenos">74</span></a>    <span class="n">root</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="get_data_root-75"><a href="#get_data_root-75"><span class="linenos">75</span></a>    <span class="k">return</span> <span class="n">root</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="get_data_root-82"><a href="#get_data_root-82"><span class="linenos"> 82</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_data_root</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+</span><span id="get_data_root-83"><a href="#get_data_root-83"><span class="linenos"> 83</span></a><span class="w">    </span><span class="sd">"""Возвращает корневую директорию хранения всех поездок.</span>
+</span><span id="get_data_root-84"><a href="#get_data_root-84"><span class="linenos"> 84</span></a>
+</span><span id="get_data_root-85"><a href="#get_data_root-85"><span class="linenos"> 85</span></a><span class="sd">    Читает переменную окружения `DATA_DIR` при каждом вызове, что позволяет</span>
+</span><span id="get_data_root-86"><a href="#get_data_root-86"><span class="linenos"> 86</span></a><span class="sd">    легко переопределять директорию в модульных тестах через `monkeypatch`.</span>
+</span><span id="get_data_root-87"><a href="#get_data_root-87"><span class="linenos"> 87</span></a><span class="sd">    Относительные пути (`./data/trips`) разрешаются относительно `BASE_PROJECT_DIR`.</span>
+</span><span id="get_data_root-88"><a href="#get_data_root-88"><span class="linenos"> 88</span></a>
+</span><span id="get_data_root-89"><a href="#get_data_root-89"><span class="linenos"> 89</span></a><span class="sd">    Returns:</span>
+</span><span id="get_data_root-90"><a href="#get_data_root-90"><span class="linenos"> 90</span></a><span class="sd">        Path: Абсолютный путь к папке `data/trips`.</span>
+</span><span id="get_data_root-91"><a href="#get_data_root-91"><span class="linenos"> 91</span></a><span class="sd">    """</span>
+</span><span id="get_data_root-92"><a href="#get_data_root-92"><span class="linenos"> 92</span></a>    <span class="n">env_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"DATA_DIR"</span><span class="p">)</span>
+</span><span id="get_data_root-93"><a href="#get_data_root-93"><span class="linenos"> 93</span></a>    <span class="k">if</span> <span class="n">env_dir</span><span class="p">:</span>
+</span><span id="get_data_root-94"><a href="#get_data_root-94"><span class="linenos"> 94</span></a>        <span class="n">candidate</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">env_dir</span><span class="p">)</span>
+</span><span id="get_data_root-95"><a href="#get_data_root-95"><span class="linenos"> 95</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="get_data_root-96"><a href="#get_data_root-96"><span class="linenos"> 96</span></a>            <span class="n">candidate</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+</span><span id="get_data_root-97"><a href="#get_data_root-97"><span class="linenos"> 97</span></a>            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">()</span>
+</span><span id="get_data_root-98"><a href="#get_data_root-98"><span class="linenos"> 98</span></a>            <span class="k">else</span> <span class="p">(</span><span class="n">BASE_PROJECT_DIR</span> <span class="o">/</span> <span class="n">candidate</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+</span><span id="get_data_root-99"><a href="#get_data_root-99"><span class="linenos"> 99</span></a>        <span class="p">)</span>
+</span><span id="get_data_root-100"><a href="#get_data_root-100"><span class="linenos">100</span></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="get_data_root-101"><a href="#get_data_root-101"><span class="linenos">101</span></a>        <span class="n">root</span> <span class="o">=</span> <span class="n">DEFAULT_DATA_DIR</span>
+</span><span id="get_data_root-102"><a href="#get_data_root-102"><span class="linenos">102</span></a>    <span class="n">root</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="get_data_root-103"><a href="#get_data_root-103"><span class="linenos">103</span></a>    <span class="k">return</span> <span class="n">root</span>
 </span></pre></div>
 
 
@@ -497,22 +658,22 @@
 
     </div>
     <a class="headerlink" href="#sanitize_trip_slug"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="sanitize_trip_slug-78"><a href="#sanitize_trip_slug-78"><span class="linenos">78</span></a><span class="k">def</span><span class="w"> </span><span class="nf">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="sanitize_trip_slug-79"><a href="#sanitize_trip_slug-79"><span class="linenos">79</span></a><span class="w">    </span><span class="sd">"""Очищает и валидирует идентификатор поездки (slug) для защиты от Path Traversal.</span>
-</span><span id="sanitize_trip_slug-80"><a href="#sanitize_trip_slug-80"><span class="linenos">80</span></a>
-</span><span id="sanitize_trip_slug-81"><a href="#sanitize_trip_slug-81"><span class="linenos">81</span></a><span class="sd">    Args:</span>
-</span><span id="sanitize_trip_slug-82"><a href="#sanitize_trip_slug-82"><span class="linenos">82</span></a><span class="sd">        trip_slug (str): Исходный строковый идентификатор поездки.</span>
-</span><span id="sanitize_trip_slug-83"><a href="#sanitize_trip_slug-83"><span class="linenos">83</span></a>
-</span><span id="sanitize_trip_slug-84"><a href="#sanitize_trip_slug-84"><span class="linenos">84</span></a><span class="sd">    Returns:</span>
-</span><span id="sanitize_trip_slug-85"><a href="#sanitize_trip_slug-85"><span class="linenos">85</span></a><span class="sd">        str: Безопасный идентификатор, содержащий только буквы, цифры, дефис и подчеркивание.</span>
-</span><span id="sanitize_trip_slug-86"><a href="#sanitize_trip_slug-86"><span class="linenos">86</span></a>
-</span><span id="sanitize_trip_slug-87"><a href="#sanitize_trip_slug-87"><span class="linenos">87</span></a><span class="sd">    Raises:</span>
-</span><span id="sanitize_trip_slug-88"><a href="#sanitize_trip_slug-88"><span class="linenos">88</span></a><span class="sd">        ValueError: Если после очистки идентификатор оказался пустым.</span>
-</span><span id="sanitize_trip_slug-89"><a href="#sanitize_trip_slug-89"><span class="linenos">89</span></a><span class="sd">    """</span>
-</span><span id="sanitize_trip_slug-90"><a href="#sanitize_trip_slug-90"><span class="linenos">90</span></a>    <span class="n">cleaned</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^a-zA-Z0-9_-]"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">trip_slug</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
-</span><span id="sanitize_trip_slug-91"><a href="#sanitize_trip_slug-91"><span class="linenos">91</span></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">cleaned</span><span class="p">:</span>
-</span><span id="sanitize_trip_slug-92"><a href="#sanitize_trip_slug-92"><span class="linenos">92</span></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Некорректный идентификатор поездки: '</span><span class="si">{</span><span class="n">trip_slug</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
-</span><span id="sanitize_trip_slug-93"><a href="#sanitize_trip_slug-93"><span class="linenos">93</span></a>    <span class="k">return</span> <span class="n">cleaned</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="sanitize_trip_slug-106"><a href="#sanitize_trip_slug-106"><span class="linenos">106</span></a><span class="k">def</span><span class="w"> </span><span class="nf">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="sanitize_trip_slug-107"><a href="#sanitize_trip_slug-107"><span class="linenos">107</span></a><span class="w">    </span><span class="sd">"""Очищает и валидирует идентификатор поездки (slug) для защиты от Path Traversal.</span>
+</span><span id="sanitize_trip_slug-108"><a href="#sanitize_trip_slug-108"><span class="linenos">108</span></a>
+</span><span id="sanitize_trip_slug-109"><a href="#sanitize_trip_slug-109"><span class="linenos">109</span></a><span class="sd">    Args:</span>
+</span><span id="sanitize_trip_slug-110"><a href="#sanitize_trip_slug-110"><span class="linenos">110</span></a><span class="sd">        trip_slug (str): Исходный строковый идентификатор поездки.</span>
+</span><span id="sanitize_trip_slug-111"><a href="#sanitize_trip_slug-111"><span class="linenos">111</span></a>
+</span><span id="sanitize_trip_slug-112"><a href="#sanitize_trip_slug-112"><span class="linenos">112</span></a><span class="sd">    Returns:</span>
+</span><span id="sanitize_trip_slug-113"><a href="#sanitize_trip_slug-113"><span class="linenos">113</span></a><span class="sd">        str: Безопасный идентификатор, содержащий только буквы, цифры, дефис и подчеркивание.</span>
+</span><span id="sanitize_trip_slug-114"><a href="#sanitize_trip_slug-114"><span class="linenos">114</span></a>
+</span><span id="sanitize_trip_slug-115"><a href="#sanitize_trip_slug-115"><span class="linenos">115</span></a><span class="sd">    Raises:</span>
+</span><span id="sanitize_trip_slug-116"><a href="#sanitize_trip_slug-116"><span class="linenos">116</span></a><span class="sd">        ValueError: Если после очистки идентификатор оказался пустым.</span>
+</span><span id="sanitize_trip_slug-117"><a href="#sanitize_trip_slug-117"><span class="linenos">117</span></a><span class="sd">    """</span>
+</span><span id="sanitize_trip_slug-118"><a href="#sanitize_trip_slug-118"><span class="linenos">118</span></a>    <span class="n">cleaned</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^a-zA-Z0-9_-]"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">trip_slug</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
+</span><span id="sanitize_trip_slug-119"><a href="#sanitize_trip_slug-119"><span class="linenos">119</span></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">cleaned</span><span class="p">:</span>
+</span><span id="sanitize_trip_slug-120"><a href="#sanitize_trip_slug-120"><span class="linenos">120</span></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Некорректный идентификатор поездки: '</span><span class="si">{</span><span class="n">trip_slug</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
+</span><span id="sanitize_trip_slug-121"><a href="#sanitize_trip_slug-121"><span class="linenos">121</span></a>    <span class="k">return</span> <span class="n">cleaned</span>
 </span></pre></div>
 
 
@@ -541,26 +702,27 @@
 
     </div>
     <a class="headerlink" href="#get_trip_dir"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="get_trip_dir-96"><a href="#get_trip_dir-96"><span class="linenos"> 96</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_trip_dir</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">create_if_missing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
-</span><span id="get_trip_dir-97"><a href="#get_trip_dir-97"><span class="linenos"> 97</span></a><span class="w">    </span><span class="sd">"""Возвращает путь к изолированной папке конкретной поездки и создает подпапки.</span>
-</span><span id="get_trip_dir-98"><a href="#get_trip_dir-98"><span class="linenos"> 98</span></a>
-</span><span id="get_trip_dir-99"><a href="#get_trip_dir-99"><span class="linenos"> 99</span></a><span class="sd">    Каждая поездка хранит внутри своей папки базу `trip.db`, контекст `context.md`,</span>
-</span><span id="get_trip_dir-100"><a href="#get_trip_dir-100"><span class="linenos">100</span></a><span class="sd">    папку заметок `places/` и папку фотографий `uploads/`.</span>
-</span><span id="get_trip_dir-101"><a href="#get_trip_dir-101"><span class="linenos">101</span></a>
-</span><span id="get_trip_dir-102"><a href="#get_trip_dir-102"><span class="linenos">102</span></a><span class="sd">    Args:</span>
-</span><span id="get_trip_dir-103"><a href="#get_trip_dir-103"><span class="linenos">103</span></a><span class="sd">        trip_slug (str): Уникальный идентификатор поездки (например, `'slovakia-2026'`).</span>
-</span><span id="get_trip_dir-104"><a href="#get_trip_dir-104"><span class="linenos">104</span></a><span class="sd">        create_if_missing (bool): Создавать ли структуру папок, если она еще не существует.</span>
-</span><span id="get_trip_dir-105"><a href="#get_trip_dir-105"><span class="linenos">105</span></a>
-</span><span id="get_trip_dir-106"><a href="#get_trip_dir-106"><span class="linenos">106</span></a><span class="sd">    Returns:</span>
-</span><span id="get_trip_dir-107"><a href="#get_trip_dir-107"><span class="linenos">107</span></a><span class="sd">        Path: Путь к директории поездки `data/trips/{trip_slug}`.</span>
-</span><span id="get_trip_dir-108"><a href="#get_trip_dir-108"><span class="linenos">108</span></a><span class="sd">    """</span>
-</span><span id="get_trip_dir-109"><a href="#get_trip_dir-109"><span class="linenos">109</span></a>    <span class="n">safe_slug</span> <span class="o">=</span> <span class="n">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
-</span><span id="get_trip_dir-110"><a href="#get_trip_dir-110"><span class="linenos">110</span></a>    <span class="n">trip_dir</span> <span class="o">=</span> <span class="n">get_data_root</span><span class="p">()</span> <span class="o">/</span> <span class="n">safe_slug</span>
-</span><span id="get_trip_dir-111"><a href="#get_trip_dir-111"><span class="linenos">111</span></a>    <span class="k">if</span> <span class="n">create_if_missing</span><span class="p">:</span>
-</span><span id="get_trip_dir-112"><a href="#get_trip_dir-112"><span class="linenos">112</span></a>        <span class="n">trip_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="get_trip_dir-113"><a href="#get_trip_dir-113"><span class="linenos">113</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"places"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="get_trip_dir-114"><a href="#get_trip_dir-114"><span class="linenos">114</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"uploads"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="get_trip_dir-115"><a href="#get_trip_dir-115"><span class="linenos">115</span></a>    <span class="k">return</span> <span class="n">trip_dir</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="get_trip_dir-124"><a href="#get_trip_dir-124"><span class="linenos">124</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_trip_dir</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">create_if_missing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+</span><span id="get_trip_dir-125"><a href="#get_trip_dir-125"><span class="linenos">125</span></a><span class="w">    </span><span class="sd">"""Возвращает путь к изолированной папке конкретной поездки и создает подпапки.</span>
+</span><span id="get_trip_dir-126"><a href="#get_trip_dir-126"><span class="linenos">126</span></a>
+</span><span id="get_trip_dir-127"><a href="#get_trip_dir-127"><span class="linenos">127</span></a><span class="sd">    Каждая поездка хранит внутри своей папки базу `trip.db`, контекст `context.md`,</span>
+</span><span id="get_trip_dir-128"><a href="#get_trip_dir-128"><span class="linenos">128</span></a><span class="sd">    папку заметок `places/` и папку фотографий `uploads/`.</span>
+</span><span id="get_trip_dir-129"><a href="#get_trip_dir-129"><span class="linenos">129</span></a>
+</span><span id="get_trip_dir-130"><a href="#get_trip_dir-130"><span class="linenos">130</span></a><span class="sd">    Args:</span>
+</span><span id="get_trip_dir-131"><a href="#get_trip_dir-131"><span class="linenos">131</span></a><span class="sd">        trip_slug (str): Уникальный идентификатор поездки (например, `'slovakia-2026'`).</span>
+</span><span id="get_trip_dir-132"><a href="#get_trip_dir-132"><span class="linenos">132</span></a><span class="sd">        create_if_missing (bool): Создавать ли структуру папок, если она еще не существует.</span>
+</span><span id="get_trip_dir-133"><a href="#get_trip_dir-133"><span class="linenos">133</span></a>
+</span><span id="get_trip_dir-134"><a href="#get_trip_dir-134"><span class="linenos">134</span></a><span class="sd">    Returns:</span>
+</span><span id="get_trip_dir-135"><a href="#get_trip_dir-135"><span class="linenos">135</span></a><span class="sd">        Path: Путь к директории поездки `data/trips/{trip_slug}`.</span>
+</span><span id="get_trip_dir-136"><a href="#get_trip_dir-136"><span class="linenos">136</span></a><span class="sd">    """</span>
+</span><span id="get_trip_dir-137"><a href="#get_trip_dir-137"><span class="linenos">137</span></a>    <span class="n">safe_slug</span> <span class="o">=</span> <span class="n">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="get_trip_dir-138"><a href="#get_trip_dir-138"><span class="linenos">138</span></a>    <span class="n">trip_dir</span> <span class="o">=</span> <span class="n">get_data_root</span><span class="p">()</span> <span class="o">/</span> <span class="n">safe_slug</span>
+</span><span id="get_trip_dir-139"><a href="#get_trip_dir-139"><span class="linenos">139</span></a>    <span class="k">if</span> <span class="n">create_if_missing</span><span class="p">:</span>
+</span><span id="get_trip_dir-140"><a href="#get_trip_dir-140"><span class="linenos">140</span></a>        <span class="n">trip_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="get_trip_dir-141"><a href="#get_trip_dir-141"><span class="linenos">141</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"places"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="get_trip_dir-142"><a href="#get_trip_dir-142"><span class="linenos">142</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"uploads"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="get_trip_dir-143"><a href="#get_trip_dir-143"><span class="linenos">143</span></a>        <span class="p">(</span><span class="n">trip_dir</span> <span class="o">/</span> <span class="s2">"tickets"</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="get_trip_dir-144"><a href="#get_trip_dir-144"><span class="linenos">144</span></a>    <span class="k">return</span> <span class="n">trip_dir</span>
 </span></pre></div>
 
 

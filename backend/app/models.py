@@ -1,9 +1,11 @@
-"""Модели базы данных SQLAlchemy для отдельной поездки (`trip.db`).
+"""Модели базы данных SQLAlchemy для отдельной поездки (`trip.db`) и аккаунтов (`users.db`).
 
-Каждая поездка в TripPilot имеет собственную изолированную базу SQLite
-в режиме WAL (`data/trips/{trip_slug}/trip.db`), содержащую настройки поездки,
-динамические слои точек (`PlaceLayer`), точки маршрута (`Place`), буфер остановок,
-мультивалютные расходы, координаты участников, кэш маршрутов и высот.
+Разделение метаданных (v2.0):
+- `GlobalBase` (`data/trips/users.db`): `UserAccount`, `TripMember`, `GoogleApiUsage`.
+- `TripBase` (алиас `Base` для обратной совместимости v1, `data/trips/{trip_slug}/trip.db`):
+  настройки поездки (`TripSettings`), слои (`PlaceLayer`), точки (`Place`), мультикатегории (`PlaceCategory`),
+  брони (`Booking`), дни (`TripDay`), остановки (`DayStop`), переходы (`RouteLeg`), via-точки (`LegViaPoint`),
+  билеты (`Ticket`), расходы (`Expense`), координаты участников и кэши маршрутов/погоды/Google API.
 """
 
 from datetime import datetime, timezone
@@ -17,9 +19,24 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.orm import declarative_base
 
-Base = declarative_base()
+from app.models_v2 import (
+    Booking,
+    DayStop,
+    GlobalBase,
+    GoogleApiCache,
+    GoogleApiUsage,
+    LegViaPoint,
+    PlaceCategory,
+    RouteLeg,
+    Ticket,
+    TripBase,
+    TripDay,
+    TripMember,
+)
+
+# Алиас Base = TripBase сохраняет 100% обратную совместимость со всеми существующими модулями и тестами v1
+Base = TripBase
 
 
 def utc_now() -> datetime:
@@ -27,31 +44,8 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-class TripSettings(Base):
-    """Глобальные настройки конкретной поездки, включая даты, курсы валют и параметры Telegram-бота."""
-
-    __tablename__ = "trip_settings"
-
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False, default="Словакия 2026")
-    slug = Column(String, unique=True, nullable=False, default="slovakia-2026")
-    base_currency = Column(String, nullable=False, default="EUR")
-    start_date = Column(String, nullable=False, default="2026-10-24")
-    end_date = Column(String, nullable=False, default="2026-10-31")
-    fx_rates_json = Column(
-        Text,
-        nullable=False,
-        default='{"EUR": 1.0, "USD": 1.08, "ILS": 4.0}',
-    )
-    telegram_bot_token = Column(String, nullable=True, default="")
-    telegram_chat_id = Column(String, nullable=True, default="")
-    morning_briefing_time = Column(String, nullable=False, default="08:00")
-    evening_briefing_enabled = Column(Boolean, nullable=False, default=False)
-    evening_briefing_time = Column(String, nullable=False, default="20:00")
-
-
-class UserAccount(Base):
-    """Аккаунт пользователя TripPilot (Google OAuth / локальный профиль) с привязкой единственной активной поездки.
+class UserAccount(GlobalBase):
+    """Аккаунт пользователя TripPilot (Google OAuth / локальный профиль) в глобальной БД `users.db`.
 
     Attributes:
         id (int): Первичный ключ пользователя.
@@ -59,9 +53,11 @@ class UserAccount(Base):
         email (str): Электронная почта пользователя.
         name (str): Отображаемое имя пользователя.
         picture_url (str): URL круглой аватарки профиля Google.
+        google_refresh_token_enc (str): Опциональный зашифрованный refresh-токен для Gmail/Calendar sync.
         active_trip_slug (str): Уникальный slug единственной выбранной (отмеченной звездочкой) поездки.
         preferred_lang (str): Предпочитаемый язык интерфейса (`ru` | `he`).
         preferred_theme (str): Предпочитаемая цветовая тема (`light` | `dark`).
+        is_approved (bool): Флаг подтверждения доступа пользователя (фильтр `ALLOWED_EMAILS`).
         created_at (datetime): Дата и время регистрации аккаунта в UTC.
     """
 
@@ -72,26 +68,49 @@ class UserAccount(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=False)
     picture_url = Column(String, nullable=True, default="")
+    google_refresh_token_enc = Column(Text, nullable=True)
     active_trip_slug = Column(String, nullable=True, default="slovakia-2026")
     preferred_lang = Column(String, nullable=False, default="ru")
     preferred_theme = Column(String, nullable=False, default="light")
+    is_approved = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class PlaceLayer(Base):
-    """Динамический слой / тип точек маршрута (предзаполненные системные + пользовательские).
+class TripSettings(TripBase):
+    """Настройки конкретной поездки (`trip.db`), включая режим `trip_mode`, даты, валюты и Telegram."""
 
-    Attributes:
-        id (int): Первичный ключ слоя.
-        slug (str): Уникальный строковый код слоя (`attraction`, `viewpoint`, `parking`, `waypoint` и т.д.).
-        title_ru (str): Название слоя на русском языке.
-        title_he (str): Название слоя на иврите.
-        icon_name (str): Имя SVG-иконки Lucide (`Landmark`, `Camera`, `ParkingCircle`, `Route` и т.д.).
-        color_hex (str): HEX-цвет маркера на карте.
-        default_duration_min (int): Длительность осмотра по умолчанию (мин).
-        default_transport_mode (str): Режим достижения по умолчанию (`driving` | `walking` | `pass_through`).
-        is_system (bool): Является ли слой системным предзаполненным.
-    """
+    __tablename__ = "trip_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False, default="Словакия 2026")
+    slug = Column(String, unique=True, nullable=False, default="slovakia-2026")
+    trip_mode = Column(String, nullable=False, default="roadtrip")  # 'roadtrip' | 'city'
+    map_provider = Column(String, nullable=False, default="leaflet")  # 'leaflet' | 'google'
+    base_city_name = Column(String, nullable=True)
+    base_lat = Column(Float, nullable=True)
+    base_lng = Column(Float, nullable=True)
+    timezone = Column(String, nullable=False, default="Europe/Bratislava")
+    base_currency = Column(String, nullable=False, default="EUR")
+    start_date = Column(String, nullable=False, default="2026-10-24")
+    end_date = Column(String, nullable=False, default="2026-10-31")
+    fx_rates_json = Column(
+        Text,
+        nullable=False,
+        default='{"EUR": 1.0, "USD": 1.08, "ILS": 4.0}',
+    )
+    google_saved_list_url = Column(String, nullable=True)
+    last_list_sync_at = Column(DateTime, nullable=True)
+    last_booking_sync_at = Column(DateTime, nullable=True)
+    created_by_user_id = Column(Integer, nullable=True)
+    telegram_bot_token = Column(String, nullable=True, default="")
+    telegram_chat_id = Column(String, nullable=True, default="")
+    morning_briefing_time = Column(String, nullable=False, default="08:00")
+    evening_briefing_enabled = Column(Boolean, nullable=False, default=False)
+    evening_briefing_time = Column(String, nullable=False, default="20:00")
+
+
+class PlaceLayer(TripBase):
+    """Динамический слой / тип точек маршрута (предзаполненные системные + пользовательские)."""
 
     __tablename__ = "place_layers"
 
@@ -106,17 +125,21 @@ class PlaceLayer(Base):
     is_system = Column(Boolean, nullable=False, default=False)
 
 
-class Place(Base):
-    """Точка маршрута или локация на карте с поддержкой слоев, веток, режима движения и рейтингов."""
+class Place(TripBase):
+    """Точка маршрута или локация на карте с поддержкой слоев, мультикатегорий v2 и изолированных текстовых блоков."""
 
     __tablename__ = "places"
 
     id = Column(Integer, primary_key=True, index=True)
     slug = Column(String, unique=True, index=True, nullable=False)
     kml_feature_id = Column(String, nullable=True)
+    google_place_id = Column(String, nullable=True, index=True)
     name = Column(String, nullable=False)
+    local_name = Column(String, nullable=True)
+    address = Column(String, nullable=True)
     lat = Column(Float, nullable=False)
     lng = Column(Float, nullable=False)
+    environment = Column(String, nullable=False, default="mixed")  # indoor | outdoor | mixed
     day_number = Column(Integer, nullable=True, default=0)
     sort_order = Column(Integer, nullable=False, default=1)
     layer_category = Column(String, nullable=False, default="attraction")
@@ -126,6 +149,8 @@ class Place(Base):
     transport_mode = Column(String, nullable=False, default="driving")
     linked_place_id = Column(Integer, nullable=True)
     status = Column(String, nullable=False, default="planned")
+    visit_status = Column(String, nullable=False, default="unvisited")  # unvisited | visited | skipped
+    visited_on_day_id = Column(Integer, nullable=True)
     is_active_in_route = Column(Boolean, nullable=False, default=True)
     is_unplanned = Column(Boolean, nullable=False, default=False)
     skip_reason = Column(String, nullable=True)
@@ -135,7 +160,19 @@ class Place(Base):
     close_time = Column(String, nullable=True)
     requires_daylight = Column(Boolean, nullable=False, default=True)
     planned_duration_min = Column(Integer, nullable=False, default=60)
+    official_website = Column(String, nullable=True)
+    google_maps_url = Column(String, nullable=True)
+    photo_url = Column(String, nullable=True)
     external_links_json = Column(Text, nullable=False, default="[]")
+    # 4 строго изолированных блока данных v2 (никогда не перезаписывают друг друга)
+    user_notes = Column(Text, nullable=True)
+    logistics_json = Column(Text, nullable=True)
+    locked_fields_json = Column(Text, nullable=False, default="[]")
+    ai_practical_tips = Column(Text, nullable=True)
+    ai_story = Column(Text, nullable=True)
+    verification_source = Column(String, nullable=False, default="none")
+    ai_verified_at = Column(DateTime, nullable=True)
+    source = Column(String, nullable=False, default="manual")
     arrived_at = Column(DateTime, nullable=True)
     departed_at = Column(DateTime, nullable=True)
     actual_duration_min = Column(Integer, nullable=True)
@@ -154,7 +191,7 @@ class Place(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
 
-class UnconfirmedStop(Base):
+class UnconfirmedStop(TripBase):
     """Буфер обнаруженных фоновых остановок (Stay-Point кластеров от 4 минут)."""
 
     __tablename__ = "unconfirmed_stops"
@@ -170,8 +207,8 @@ class UnconfirmedStop(Base):
     detected_by_user = Column(String, nullable=False, default="Марина")
 
 
-class Expense(Base):
-    """Запись о расходе с автоматической конвертацией в базовую валюту поездки (EUR)."""
+class Expense(TripBase):
+    """Запись о расходе с конвертацией в базовую валюту поездки (EUR) и делением между участниками."""
 
     __tablename__ = "expenses"
 
@@ -184,11 +221,13 @@ class Expense(Base):
     currency_original = Column(String, nullable=False, default="EUR")
     amount_base = Column(Float, nullable=False)
     exchange_rate_used = Column(Float, nullable=False, default=1.0)
+    paid_by_user_id = Column(Integer, nullable=True)
+    split_members_json = Column(Text, nullable=False, default="[]")
     created_by = Column(String, nullable=False, default="Марина")
     created_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class ExpenseCategory(Base):
+class ExpenseCategory(TripBase):
     """Справочник категорий расходов (предзаполненные + пользовательские)."""
 
     __tablename__ = "expense_categories"
@@ -197,12 +236,13 @@ class ExpenseCategory(Base):
     name = Column(String, unique=True, nullable=False)
 
 
-class DeviceLocation(Base):
+class DeviceLocation(TripBase):
     """Текущая геопозиция конкретного участника поездки или ручная коррекция."""
 
     __tablename__ = "device_locations"
 
     user_name = Column(String, primary_key=True)
+    user_id = Column(Integer, nullable=True)
     lat = Column(Float, nullable=False)
     lng = Column(Float, nullable=False)
     accuracy_meters = Column(Float, nullable=False, default=15.0)
@@ -210,20 +250,21 @@ class DeviceLocation(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class GpsPing(Base):
+class GpsPing(TripBase):
     """История GPS-пингов для работы алгоритма Stay-Point Cluster (>= 4 минут в радиусе 250 м)."""
 
     __tablename__ = "gps_pings"
 
     id = Column(Integer, primary_key=True, index=True)
     user_name = Column(String, index=True, nullable=False)
+    user_id = Column(Integer, nullable=True)
     lat = Column(Float, nullable=False)
     lng = Column(Float, nullable=False)
     accuracy_meters = Column(Float, nullable=False, default=15.0)
     timestamp = Column(DateTime, nullable=False, default=utc_now, index=True)
 
 
-class AuditLog(Base):
+class AuditLog(TripBase):
     """Журнал изменений маршрута, статусов и бюджета участниками поездки."""
 
     __tablename__ = "audit_logs"
@@ -235,7 +276,7 @@ class AuditLog(Base):
     timestamp = Column(DateTime, nullable=False, default=utc_now)
 
 
-class ChatMessage(Base):
+class ChatMessage(TripBase):
     """История переписки участников с ИИ-штурманом Gemini."""
 
     __tablename__ = "chat_messages"
@@ -248,7 +289,7 @@ class ChatMessage(Base):
     timestamp = Column(DateTime, nullable=False, default=utc_now)
 
 
-class RouteLegCache(Base):
+class RouteLegCache(TripBase):
     """Кэш рассчитанных дорожных сегментов OSRM (`A -> B`) в SQLite."""
 
     __tablename__ = "route_leg_cache"
@@ -261,7 +302,7 @@ class RouteLegCache(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class ElevationCache(Base):
+class ElevationCache(TripBase):
     """Кэш высот над уровнем моря (Open-Meteo Elevation API) в SQLite."""
 
     __tablename__ = "elevation_cache"
@@ -272,7 +313,7 @@ class ElevationCache(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class WeatherCache(Base):
+class WeatherCache(TripBase):
     """Кэш почасового прогноза погоды Open-Meteo на 30 минут по округленным координатам и дате."""
 
     __tablename__ = "weather_cache"
@@ -283,13 +324,8 @@ class WeatherCache(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class RouteSegmentGroup(Base):
-    """Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек.
-
-    Хранит упорядоченный список ID точек (`place_ids_json`), что позволяет одной и той же
-    граничной (стыковочной) точке `C` одновременно завершать Группу 1 (`[A, B, C]`)
-    и начинать следующую последовательную Группу 2 (`[C, D, E]`).
-    """
+class RouteSegmentGroup(TripBase):
+    """Группа точек маршрута («Участок маршрута») внутри дня с поддержкой общих граничных точек."""
 
     __tablename__ = "route_segment_groups"
 
@@ -302,3 +338,35 @@ class RouteSegmentGroup(Base):
     created_at = Column(DateTime, nullable=False, default=utc_now)
     updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
+
+__all__ = [
+    "AuditLog",
+    "Base",
+    "Booking",
+    "ChatMessage",
+    "DayStop",
+    "DeviceLocation",
+    "ElevationCache",
+    "Expense",
+    "ExpenseCategory",
+    "GlobalBase",
+    "GoogleApiCache",
+    "GoogleApiUsage",
+    "GpsPing",
+    "LegViaPoint",
+    "Place",
+    "PlaceCategory",
+    "PlaceLayer",
+    "RouteLeg",
+    "RouteLegCache",
+    "RouteSegmentGroup",
+    "Ticket",
+    "TripBase",
+    "TripDay",
+    "TripMember",
+    "TripSettings",
+    "UnconfirmedStop",
+    "UserAccount",
+    "WeatherCache",
+    "utc_now",
+]
