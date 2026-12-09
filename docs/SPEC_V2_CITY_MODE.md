@@ -395,25 +395,27 @@ trip-navigator/
 │   │   ├── schemas_v2.py                        # Pydantic-схемы v2 (брони, сегменты Legs, участники, билеты)
 │   │   ├── weather_schemas.py                   # Pydantic-схемы погодного радара и сводок
 │   │   ├── routers/
-│   │   │   ├── auth.py                          # Google OAuth 2.0 (Sign in with Google, httpOnly JWT, ALLOWED_EMAILS)
-│   │   │   ├── trips.py                         # CRUD поездок (trip_mode, map_provider), KML-импорт, stats-export
-│   │   │   ├── trip_members.py                  # [NEW] Участники поездки и роли (owner / editor / viewer)
+│   │   │   ├── auth.py                          # Google OAuth 2.0 (ALLOWED_EMAILS, is_approved, offline consent + encrypted refresh_token)
+│   │   │   ├── trips.py                         # CRUD поездок (trip_mode, map_provider, авто-роль owner), KML-импорт, stats-export
+│   │   │   ├── trip_members.py                  # Участники поездки и роли (owner / editor / viewer, invite_token)
 │   │   │   ├── bookings_imports.py              # [NEW] Синхронизация броней Gmail/Calendar, списков Google Maps
-│   │   │   ├── places.py                        # CRUD точек, слои (PlaceLayer), мультикатегории, блокировка полей
+│   │   │   ├── places.py                        # CRUD точек, слои (PlaceLayer), мультикатегории, матрица автообогащения
+│   │   │   ├── places_v2.py                     # Поиск Google Places (/google-search), принудительное обогащение (/enrich) и PATCH логистики
 │   │   │   ├── itinerary_legs.py                # [NEW] Дни (trip_days), остановки (day_stops), попарные route_legs и via
 │   │   │   ├── routing.py                       # Автомобильный роутер v1 (OSRM, What-If, 2-opt unloop, hotel-links)
 │   │   │   ├── route_groups.py                  # Непрерывные участки маршрута (RouteSegmentGroup)
 │   │   │   ├── tickets.py                       # [NEW] Ticket Vault: загрузка PDF/QR, офлайн-метаданные, связь с Expense
-│   │   │   ├── expenses.py                      # Мультивалютные расходы (EUR/USD/ILS) с делением по trip_members
-│   │   │   ├── ai.py                            # Чат штурмана и принудительное ИИ-обогащение (logistics / tips / story)
+│   │   │   ├── expenses.py                      # Мультивалютные расходы (EUR/USD/ILS) с делением и балансом по trip_members
+│   │   │   ├── ai.py                            # Чат штурмана и генерация/дополнение гидов
 │   │   │   ├── geo.py                           # GPS-консенсус, Stay-Point детектор, парковки, reverse-geocode
 │   │   │   └── weather.py                       # Почасовой радар Open-Meteo, сводки и настройки Telegram-бота
 │   │   └── services/
 │   │       ├── quota_guard.py                   # Жесткий предохранитель дневных квот GCP (google_api_cache + google_api_usage Hard Cap 429)
-│   │       ├── google_maps_service.py           # [NEW] Клиент Places API (New), Routes API, Elevation API + SQLite-кэш
+│   │       ├── oauth_crypto.py                  # Шифрование refresh_token (PBKDF2 + HMAC-SHA256) и обмен OAuth code для Gmail/Calendar
+│   │       ├── google_maps_service.py           # Экономичный клиент Places API (New) со строгим X-Goog-FieldMask и 30-дневным кэшем
 │   │       ├── booking_sync_service.py          # [NEW] Чтение Gmail/Calendar + парсинг броней через Gemini + приоритет отелей
 │   │       ├── google_list_sync.py              # [NEW] Неразрушающий дельта-импорт списков сохраненных мест Google Maps
-│   │       ├── logistics_agent.py               # [NEW] Верификация часов работы, сиесты, last_entry и перекрытий с учетом locked_fields_json
+│   │       ├── logistics_agent.py               # Скрапинг оф. сайтов + верификация часов, сиесты, last_entry и перекрытий с защитой locked_fields
 │   │       ├── city_timeline_engine.py          # [NEW] Каскадный расчет ETA/ETD по цепочке Stop->Leg->Stop, валидатор конфликтов и генератор замен
 │   │       ├── qr_ticket_service.py             # [NEW] Хранение файлов ваучеров и извлечение/рендер qr_payload
 │   │       ├── gemini_agent.py                  # Ядро вызовов Gemini / Vertex AI / Groq fallback

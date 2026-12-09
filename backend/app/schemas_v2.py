@@ -65,16 +65,38 @@ class TripMemberInviteRequest(BaseModel):
     )
 
 
-class TripMemberSchema(BaseModel):
-    """Представление участника поездки (`trip_members`)."""
-
-    model_config = ConfigDict(from_attributes=True)
+class TripMemberDetailSchema(BaseModel):
+    """Полное представление участника поездки (`trip_members` + профиль `UserAccount`)."""
 
     trip_slug: str
     user_id: int
+    email: str
+    name: str
+    picture_url: Optional[str] = ""
     role: MemberRoleType
     display_name_alias: Optional[str] = None
     joined_at: datetime
+
+
+class TripInviteTokenCreateRequest(BaseModel):
+    """Запрос на генерацию пригласительного токена для вступления в поездку."""
+
+    role: MemberRoleType = "editor"
+
+
+class TripInviteTokenResponse(BaseModel):
+    """Ответ с выданным пригласительным токеном поездки."""
+
+    trip_slug: str
+    role: MemberRoleType
+    invite_token: str
+
+
+class TripInviteAcceptRequest(BaseModel):
+    """Запрос на принятие приглашения в поездку по `invite_token`."""
+
+    invite_token: str = Field(..., min_length=8)
+    display_name_alias: Optional[str] = None
 
 
 class BookingCreateRequest(BaseModel):
@@ -259,8 +281,11 @@ __all__ = [
     "TicketUpdateRequest",
     "TimeIntervalWindow",
     "TripDaySchema",
+    "TripInviteAcceptRequest",
+    "TripInviteTokenCreateRequest",
+    "TripInviteTokenResponse",
+    "TripMemberDetailSchema",
     "TripMemberInviteRequest",
-    "TripMemberSchema",
     "TripModeType",
     "TripV2CreateRequest",
     "VALID_V2_CATEGORIES",

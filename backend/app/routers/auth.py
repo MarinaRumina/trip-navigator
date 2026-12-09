@@ -1,11 +1,14 @@
-"""Роутер FastAPI для авторизации пользователей через Google OAuth и привязки активной поездки.
+"""Роутер FastAPI для авторизации пользователей через Google OAuth, проверки `ALLOWED_EMAILS` и подключения Gmail/Calendar.
 
 Содержит эндпоинты:
-- `POST /api/auth/google` — вход через Google ID Token или быстрый dev-вход на localhost,
-  создание/обновление `UserAccount` и возврат профиля вместе с `active_trip_slug`.
-- `GET /api/auth/me` — получение текущего авторизованного профиля пользователя и его активной поездки.
-- `PATCH /api/auth/me/active-trip` — сохранение единственной выбранной (отмеченной звездочкой)
-  активной поездки (`active_trip_slug`) и пользовательских предпочтений темы/языка в БД.
+- `POST /api/auth/google` — вход через Google ID Token или dev-вход на localhost, проверка
+  списка `ALLOWED_EMAILS` и флага `is_approved`, создание/обновление `UserAccount`.
+- `GET /api/auth/google/consent-url` — генерация ссылки OAuth 2.0 Authorization Code
+  (`access_type="offline"`, `prompt="consent"`) для чтения `calendar.readonly` и `gmail.readonly`.
+- `POST /api/auth/google/exchange-code` — обмен `code` на `refresh_token` и сохранение в зашифрованном виде
+  в `user_accounts.google_refresh_token_enc`.
+- `GET /api/auth/me` — получение текущего авторизованного профиля пользователя.
+- `PATCH /api/auth/me/active-trip` — сохранение единственной выбранной активной поездки (`active_trip_slug`).
 - `POST /api/auth/logout` — выход из аккаунта.
 """
 
@@ -17,32 +20,72 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.config import DEFAULT_TRIP_SLUG, sanitize_trip_slug
+from app.config import DEFAULT_TRIP_SLUG, get_allowed_emails, sanitize_trip_slug
 from app.database import get_global_db
-from app.models import UserAccount
+from app.models import TripMember, UserAccount
 from app.schemas import (
     ActiveTripUpdateRequest,
     GoogleAuthRequest,
+    GoogleOfflineAuthUrlResponse,
+    GoogleOfflineCodeExchangeRequest,
     UserAccountResponse,
+)
+from app.services.oauth_crypto import (
+    GOOGLE_BOOKING_SYNC_SCOPES,
+    build_google_offline_consent_url,
+    encrypt_refresh_token,
+    exchange_google_auth_code,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
 
-def _decode_jwt_payload(id_token: str) -> dict[str, str]:
-    """Декодирует полезную нагрузку (payload) Google JWT ID Token без внешних крипто-зависимостей.
+def _serialize_user_account(user: UserAccount) -> UserAccountResponse:
+    """Преобразует ORM-модель `UserAccount` в `UserAccountResponse` без утечки зашифрованного токена."""
+    return UserAccountResponse(
+        id=user.id,
+        google_sub=user.google_sub,
+        email=user.email,
+        name=user.name,
+        picture_url=user.picture_url or "",
+        active_trip_slug=user.active_trip_slug,
+        preferred_lang=user.preferred_lang or "ru",
+        preferred_theme=user.preferred_theme or "light",
+        is_approved=bool(getattr(user, "is_approved", True)),
+        has_google_sync_token=bool(getattr(user, "google_refresh_token_enc", None)),
+        created_at=user.created_at,
+    )
 
-    Если переменная окружения `GOOGLE_CLIENT_ID` задана, проверяет совпадение поля `aud`.
+
+def _enforce_email_approval(email: str, existing_user: Optional[UserAccount]) -> None:
+    """Проверяет допуск пользователя по белому списку `ALLOWED_EMAILS` и флагу `is_approved`.
+
+    Если `ALLOWED_EMAILS` не задана (пуста), разрешает вход в режиме dev/test, если только
+    уже существующий аккаунт не был явно заблокирован администратором (`is_approved == False`).
 
     Args:
-        id_token (str): Строка JWT токена (`header.payload.signature`) или JSON/dev-строка.
-
-    Returns:
-        dict[str, str]: Словарь с полями `sub`, `email`, `name`, `picture`.
+        email (str): Email пользователя в нижнем регистре.
+        existing_user (Optional[UserAccount]): Найденная запись аккаунта в БД (если есть).
 
     Raises:
-        HTTPException: При несовпадении `aud` с `GOOGLE_CLIENT_ID` (HTTP 401).
+        HTTPException: Статус 403 Forbidden, если аккаунт не входит в `ALLOWED_EMAILS` или отключен.
     """
+    if existing_user is not None and getattr(existing_user, "is_approved", True) is False:
+        raise HTTPException(
+            status_code=403,
+            detail="Доступ для данного аккаунта отключен администратором (is_approved=false)",
+        )
+
+    allowed_set = get_allowed_emails()
+    if allowed_set and email.strip().lower() not in allowed_set:
+        raise HTTPException(
+            status_code=403,
+            detail="Доступ запрещен: ваш email не входит в список разрешенных пользователей (ALLOWED_EMAILS)",
+        )
+
+
+def _decode_jwt_payload(id_token: str) -> dict[str, str]:
+    """Декодирует полезную нагрузку (payload) Google JWT ID Token с проверкой `aud` при заданном `GOOGLE_CLIENT_ID`."""
     token_str = id_token.strip()
     parts = token_str.split(".")
     if len(parts) == 3:
@@ -76,7 +119,7 @@ def _decode_jwt_payload(id_token: str) -> dict[str, str]:
     return {}
 
 
-def _resolve_current_user(
+def resolve_current_user(
     db: Session,
     user_id: Optional[int] = None,
     email: Optional[str] = None,
@@ -84,19 +127,7 @@ def _resolve_current_user(
     x_user_email: Optional[str] = None,
     authorization: Optional[str] = None,
 ) -> Optional[UserAccount]:
-    """Находит текущего пользователя в БД по заголовкам, параметрам или последней сессии.
-
-    Args:
-        db (Session): Сессия глобальной базы данных пользователей.
-        user_id (Optional[int]): Идентификатор пользователя из тела/query.
-        email (Optional[str]): Email пользователя из тела/query.
-        x_user_id (Optional[str]): Заголовок `X-User-Id`.
-        x_user_email (Optional[str]): Заголовок `X-User-Email`.
-        authorization (Optional[str]): Заголовок `Authorization: Bearer <id|email|sub>`.
-
-    Returns:
-        Optional[UserAccount]: Найденный аккаунт пользователя или `None`.
-    """
+    """Находит текущего авторизованного пользователя в `users.db` по заголовкам, параметрам или активной сессии."""
     if user_id is not None:
         found = db.query(UserAccount).filter(UserAccount.id == user_id).first()
         if found:
@@ -145,23 +176,16 @@ def _resolve_current_user(
     return db.query(UserAccount).order_by(UserAccount.id.desc()).first()
 
 
+# Сохраняем приватный алиас для обратной совместимости
+_resolve_current_user = resolve_current_user
+
+
 @router.post("/google", response_model=UserAccountResponse)
 def google_login(
     payload: GoogleAuthRequest,
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
-    """Авторизует пользователя через Google ID Token или данные профиля (dev-режим на localhost).
-
-    Создает новую запись `UserAccount` или обновляет существующую и возвращает
-    актуальный профиль вместе с единственной выбранной поездкой `active_trip_slug`.
-
-    Args:
-        payload (GoogleAuthRequest): Входящие данные Google OAuth (ID Token или поля профиля).
-        db (Session): Сессия глобальной базы данных пользователей.
-
-    Returns:
-        UserAccountResponse: Профиль пользователя с `active_trip_slug`.
-    """
+    """Авторизует пользователя через Google ID Token или dev-профиль с проверкой `ALLOWED_EMAILS` и `is_approved`."""
     jwt_claims = _decode_jwt_payload(payload.id_token) if payload.id_token else {}
 
     raw_email = (
@@ -193,6 +217,8 @@ def google_login(
         )
         .first()
     )
+
+    _enforce_email_approval(raw_email, user)
 
     clean_trip_slug: Optional[str] = None
     if payload.active_trip_slug:
@@ -232,12 +258,119 @@ def google_login(
                 if payload.preferred_theme in ("light", "dark")
                 else "light"
             ),
+            is_approved=True,
         )
         db.add(user)
 
+    db.flush()
+    # Если пользователь является первым зарегистрированным аккаунтом и для дефолтной поездки еще нет owner — связываем
+    existing_default_member = (
+        db.query(TripMember)
+        .filter(
+            TripMember.trip_slug == DEFAULT_TRIP_SLUG,
+            TripMember.user_id == user.id,
+        )
+        .first()
+    )
+    if not existing_default_member and db.query(UserAccount).count() == 1:
+        db.add(
+            TripMember(
+                trip_slug=DEFAULT_TRIP_SLUG,
+                user_id=user.id,
+                role="owner",
+                display_name_alias="Марина" if "марина" in raw_name.lower() or "marina" in raw_email else None,
+            )
+        )
+
     db.commit()
     db.refresh(user)
-    return UserAccountResponse.model_validate(user)
+    return _serialize_user_account(user)
+
+
+@router.get("/google/consent-url", response_model=GoogleOfflineAuthUrlResponse)
+def get_google_offline_consent_url(
+    state: str = Query("booking_sync", description="Параметр состояния OAuth"),
+    redirect_uri: Optional[str] = Query(None, description="Переопределение Redirect URI"),
+    login_hint: Optional[str] = Query(None, description="Email-подсказка аккаунта"),
+) -> GoogleOfflineAuthUrlResponse:
+    """Возвращает ссылку на экран согласия Google OAuth (`offline` + `consent`) для Gmail/Calendar."""
+    url = build_google_offline_consent_url(
+        redirect_uri=redirect_uri,
+        state=state,
+        login_hint=login_hint,
+    )
+    return GoogleOfflineAuthUrlResponse(
+        authorization_url=url,
+        scopes=list(GOOGLE_BOOKING_SYNC_SCOPES),
+        state=state,
+    )
+
+
+@router.post("/google/exchange-code", response_model=UserAccountResponse)
+async def connect_google_offline_sync(
+    payload: GoogleOfflineCodeExchangeRequest,
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    db: Session = Depends(get_global_db),
+) -> UserAccountResponse:
+    """Обменивает OAuth `code` на `refresh_token`, шифрует его и сохраняет в `user_accounts.google_refresh_token_enc`."""
+    try:
+        token_data = await exchange_google_auth_code(
+            code=payload.code,
+            redirect_uri=payload.redirect_uri,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    jwt_claims = (
+        _decode_jwt_payload(str(token_data["id_token"]))
+        if token_data.get("id_token")
+        else {}
+    )
+    user = resolve_current_user(
+        db,
+        user_id=payload.user_id,
+        email=payload.email or jwt_claims.get("email"),
+        x_user_id=x_user_id,
+        x_user_email=x_user_email,
+        authorization=authorization,
+    )
+
+    if not user and jwt_claims.get("email"):
+        claim_email = jwt_claims["email"].strip().lower()
+        _enforce_email_approval(claim_email, None)
+        user = UserAccount(
+            google_sub=jwt_claims.get("sub")
+            or f"google-{hashlib.sha256(claim_email.encode('utf-8')).hexdigest()[:16]}",
+            email=claim_email,
+            name=jwt_claims.get("name") or claim_email.split("@")[0].title(),
+            picture_url=jwt_claims.get("picture") or "",
+            active_trip_slug=DEFAULT_TRIP_SLUG,
+            is_approved=True,
+        )
+        db.add(user)
+        db.flush()
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Пользователь не авторизован для привязки Google Refresh Token",
+        )
+
+    _enforce_email_approval(user.email, user)
+
+    refresh_token = str(token_data.get("refresh_token") or "").strip()
+    if not refresh_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Сервер Google не вернул refresh_token (убедитесь, что запрос отправлен с access_type=offline и prompt=consent)",
+        )
+
+    user.google_refresh_token_enc = encrypt_refresh_token(refresh_token)
+    db.commit()
+    db.refresh(user)
+    return _serialize_user_account(user)
 
 
 @router.get("/me", response_model=UserAccountResponse)
@@ -249,23 +382,8 @@ def get_current_user_profile(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
-    """Возвращает профиль текущего авторизованного пользователя и его выбранную поездку `active_trip_slug`.
-
-    Args:
-        user_id (Optional[int]): Опциональный ID пользователя в query-параметре.
-        email (Optional[str]): Опциональный email пользователя в query-параметре.
-        x_user_id (Optional[str]): Заголовок `X-User-Id`.
-        x_user_email (Optional[str]): Заголовок `X-User-Email`.
-        authorization (Optional[str]): Заголовок `Authorization`.
-        db (Session): Сессия глобальной базы данных пользователей.
-
-    Returns:
-        UserAccountResponse: Данные аккаунта пользователя.
-
-    Raises:
-        HTTPException: Статус 401, если пользователь еще не авторизован.
-    """
-    user = _resolve_current_user(
+    """Возвращает профиль текущего авторизованного пользователя и статус его активной поездки."""
+    user = resolve_current_user(
         db,
         user_id=user_id,
         email=email,
@@ -275,7 +393,8 @@ def get_current_user_profile(
     )
     if not user:
         raise HTTPException(status_code=401, detail="Пользователь не авторизован")
-    return UserAccountResponse.model_validate(user)
+    _enforce_email_approval(user.email, user)
+    return _serialize_user_account(user)
 
 
 @router.patch("/me/active-trip", response_model=UserAccountResponse)
@@ -286,22 +405,8 @@ def update_user_active_trip(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
-    """Сохраняет в базе данных пользователя единственную выбранную активную поездку (`active_trip_slug`).
-
-    Одновременно у пользователя может быть отмечена звездочкой только 1 активная поездка.
-    При передаче нового `active_trip_slug` предыдущий выбор заменяется.
-
-    Args:
-        payload (ActiveTripUpdateRequest): Идентификатор выбранной поездки и опциональные настройки темы/языка.
-        x_user_id (Optional[str]): Заголовок `X-User-Id`.
-        x_user_email (Optional[str]): Заголовок `X-User-Email`.
-        authorization (Optional[str]): Заголовок `Authorization`.
-        db (Session): Сессия глобальной базы данных пользователей.
-
-    Returns:
-        UserAccountResponse: Обновленный профиль пользователя с новым `active_trip_slug`.
-    """
-    user = _resolve_current_user(
+    """Сохраняет в базе данных пользователя единственную выбранную активную поездку (`active_trip_slug`)."""
+    user = resolve_current_user(
         db,
         user_id=payload.user_id,
         email=payload.email,
@@ -324,6 +429,7 @@ def update_user_active_trip(
 
     if not user:
         fallback_email = (payload.email or x_user_email or "guest@trippilot.local").strip().lower()
+        _enforce_email_approval(fallback_email, None)
         user = UserAccount(
             google_sub=f"google-{hashlib.sha256(fallback_email.encode('utf-8')).hexdigest()[:16]}",
             email=fallback_email,
@@ -340,9 +446,11 @@ def update_user_active_trip(
                 if payload.preferred_theme in ("light", "dark")
                 else "light"
             ),
+            is_approved=True,
         )
         db.add(user)
     else:
+        _enforce_email_approval(user.email, user)
         user.active_trip_slug = clean_slug
         if payload.preferred_lang in ("ru", "he"):
             user.preferred_lang = payload.preferred_lang
@@ -351,14 +459,10 @@ def update_user_active_trip(
 
     db.commit()
     db.refresh(user)
-    return UserAccountResponse.model_validate(user)
+    return _serialize_user_account(user)
 
 
 @router.post("/logout")
 def logout_user() -> dict[str, str]:
-    """Завершает пользовательскую сессию на клиенте.
-
-    Returns:
-        dict[str, str]: Статус выхода из аккаунта.
-    """
+    """Завершает пользовательскую сессию на клиенте."""
     return {"status": "logged_out"}

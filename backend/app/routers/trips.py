@@ -10,13 +10,14 @@
 """
 
 import json
-from typing import Any
+from typing import Any, Optional
 from fastapi import (
     APIRouter,
     BackgroundTasks,
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     UploadFile,
 )
@@ -29,8 +30,14 @@ from app.config import (
     get_trip_dir,
     sanitize_trip_slug,
 )
-from app.database import create_session_for_trip, get_db, log_audit
-from app.models import AuditLog, Expense, Place, TripSettings
+from app.database import (
+    create_global_session,
+    create_session_for_trip,
+    get_db,
+    log_audit,
+)
+from app.models import AuditLog, Expense, Place, TripMember, TripSettings
+from app.routers.auth import resolve_current_user
 from app.schemas import TripCreateRequest, TripSettingsResponse
 from app.services.elevation_walking import backfill_places_elevations
 from app.services.gemini_agent import load_trip_context
@@ -97,11 +104,19 @@ def list_trips() -> list[TripSettingsResponse]:
 
 
 @router.post("", response_model=TripSettingsResponse)
-def create_trip(payload: TripCreateRequest) -> TripSettingsResponse:
-    """Создает новую изолированную поездку с собственной БД `trip.db` и файлом `context.md`.
+def create_trip(
+    payload: TripCreateRequest,
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+) -> TripSettingsResponse:
+    """Создает новую изолированную поездку с собственной БД `trip.db`, файлом `context.md` и ролью `owner` для создателя.
 
     Args:
-        payload (TripCreateRequest): Параметры новой поездки (название, даты, базовая валюта).
+        payload (TripCreateRequest): Параметры новой поездки (название, режим, даты, базовая валюта).
+        x_user_id (Optional[str]): Заголовок `X-User-Id` создателя.
+        x_user_email (Optional[str]): Заголовок `X-User-Email` создателя.
+        authorization (Optional[str]): Заголовок `Authorization` создателя.
 
     Returns:
         TripSettingsResponse: Настройки созданной поездки.
@@ -109,6 +124,37 @@ def create_trip(payload: TripCreateRequest) -> TripSettingsResponse:
     raw_slug = payload.slug or slugify(payload.name).replace("_", "-")
     safe_slug = sanitize_trip_slug(raw_slug)
     trip_dir = get_trip_dir(safe_slug, create_if_missing=True)
+
+    creator_user_id: Optional[int] = None
+    with create_global_session() as g_db:
+        creator = resolve_current_user(
+            g_db,
+            x_user_id=x_user_id,
+            x_user_email=x_user_email,
+            authorization=authorization,
+        )
+        if creator:
+            creator_user_id = creator.id
+            existing_member = (
+                g_db.query(TripMember)
+                .filter(
+                    TripMember.trip_slug == safe_slug,
+                    TripMember.user_id == creator.id,
+                )
+                .first()
+            )
+            if not existing_member:
+                g_db.add(
+                    TripMember(
+                        trip_slug=safe_slug,
+                        user_id=creator.id,
+                        role="owner",
+                        display_name_alias=creator.name,
+                    )
+                )
+            else:
+                existing_member.role = "owner"
+            g_db.commit()
 
     context_path = trip_dir / "context.md"
     if payload.context_md:
@@ -136,6 +182,8 @@ def create_trip(payload: TripCreateRequest) -> TripSettingsResponse:
             settings.start_date = payload.start_date
             settings.end_date = payload.end_date
             settings.google_saved_list_url = payload.google_saved_list_url
+            if creator_user_id is not None:
+                settings.created_by_user_id = creator_user_id
             db.commit()
             db.refresh(settings)
 

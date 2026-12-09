@@ -56,6 +56,34 @@ GOOGLE_MAPS_SERVER_API_KEY = os.getenv("GOOGLE_MAPS_SERVER_API_KEY", "")
 GOOGLE_MAPS_FRONTEND_API_KEY = os.getenv("GOOGLE_MAPS_FRONTEND_API_KEY", "")
 GOOGLE_MAPS_MAP_ID = os.getenv("GOOGLE_MAPS_MAP_ID", "")
 
+# Параметры Google OAuth 2.0 (Sign in with Google + offline доступ к Gmail/Calendar) и фильтра ALLOWED_EMAILS
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_OAUTH_REDIRECT_URI = os.getenv(
+    "GOOGLE_OAUTH_REDIRECT_URI",
+    "http://localhost:8000/api/auth/google/callback",
+)
+TOKEN_ENCRYPTION_SECRET = os.getenv(
+    "TOKEN_ENCRYPTION_SECRET",
+    "trippilot-local-dev-secret-change-in-prod",
+)
+ALLOWED_EMAILS = os.getenv("ALLOWED_EMAILS", "")
+
+
+def get_allowed_emails() -> set[str]:
+    """Возвращает множество разрешенных email-адресов в нижнем регистре из переменной окружения `ALLOWED_EMAILS`.
+
+    Если `ALLOWED_EMAILS` не задана или пуста (dev/test-режим по умолчанию), возвращает пустое множество,
+    что означает отсутствие глобальной блокировки по списку адресов (сохранение обратной совместимости с тестами).
+
+    Returns:
+        set[str]: Множество email-адресов, допущенных к авторизации.
+    """
+    raw = os.getenv("ALLOWED_EMAILS", ALLOWED_EMAILS).strip()
+    if not raw:
+        return set()
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
 # Жесткие дневные лимиты бесплатных квот Google Maps Platform на уровне приложения (Quota Guard)
 GOOGLE_PLACES_DAILY_LIMIT = int(os.getenv("GOOGLE_PLACES_DAILY_LIMIT", "150"))
 GOOGLE_ROUTES_DAILY_LIMIT = int(os.getenv("GOOGLE_ROUTES_DAILY_LIMIT", "150"))

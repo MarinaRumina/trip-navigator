@@ -8,6 +8,8 @@ from datetime import datetime
 from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.place_logistics_schemas import PlaceCategoryBadgeSchema, PlaceLogistics
+
 
 class ExternalLinkSchema(BaseModel):
     """Внешняя ссылка на ресурс, привязанная к точке маршрута."""
@@ -114,25 +116,58 @@ class PlaceCreateRequest(BaseModel):
     price_level: Optional[str] = None
     has_wc: Optional[bool] = None
     has_coffee: Optional[bool] = None
+    # Поля модели мест TripPilot 2.0 (мультикатегории + 4 изолированных блока)
+    google_place_id: Optional[str] = None
+    local_name: Optional[str] = None
+    address: Optional[str] = None
+    environment: str = "mixed"
+    official_website: Optional[str] = None
+    google_maps_url: Optional[str] = None
+    photo_url: Optional[str] = None
+    categories: Optional[list[str]] = Field(
+        None,
+        description="Список категорий v2 ('sight', 'food_snack' и т.д.; пустой список [] — чистая транзитная via-точка)",
+    )
+    primary_category: Optional[str] = Field(
+        None,
+        description="Код основной категории для главной иконки пина",
+    )
+    user_notes: Optional[str] = None
+    logistics: Optional[dict[str, Any]] = None
+    source: str = "manual"
+    auto_enrich: Optional[bool] = Field(
+        None,
+        description="Запускать ли автообогащение по матрице категорий (по умолчанию True для trip_mode='city')",
+    )
     created_by: str = "Марина"
     generate_ai_guide: bool = False
 
 
 class PlaceUpdateRequest(BaseModel):
-    """Запрос на частичное обновление параметров точки маршрута."""
+    """Запрос на частичное обновление параметров точки маршрута, мультикатегорий и изолированных блоков v2."""
 
     name: Optional[str] = None
+    local_name: Optional[str] = None
+    address: Optional[str] = None
+    google_place_id: Optional[str] = None
+    environment: Optional[str] = None
+    official_website: Optional[str] = None
+    google_maps_url: Optional[str] = None
+    photo_url: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
     day_number: Optional[int] = None
     sort_order: Optional[int] = None
     layer_category: Optional[str] = None
+    categories: Optional[list[str]] = None
+    primary_category: Optional[str] = None
     is_optional: Optional[bool] = None
     branch_group: Optional[str] = None
     branch_option: Optional[int] = None
     transport_mode: Optional[str] = None
     linked_place_id: Optional[int] = None
     status: Optional[str] = None
+    visit_status: Optional[str] = None
     is_active_in_route: Optional[bool] = None
     is_unplanned: Optional[bool] = None
     skip_reason: Optional[str] = None
@@ -152,29 +187,47 @@ class PlaceUpdateRequest(BaseModel):
     has_wc: Optional[bool] = None
     has_coffee: Optional[bool] = None
     user_review: Optional[str] = None
+    # 4 строго изолированных блока данных v2
+    user_notes: Optional[str] = None
+    logistics: Optional[dict[str, Any]] = Field(
+        None,
+        description="Ручной PATCH логистики (автоматически блокирует измененные ключи в locked_fields_json)",
+    )
+    unlock_fields: Optional[list[str]] = Field(
+        None,
+        description="Опциональный список полей логистики, с которых пользователь снимает ручную блокировку",
+    )
+    ai_practical_tips: Optional[str] = None
+    ai_story: Optional[str] = None
     force_keep_despite_conflict: Optional[bool] = None
     updated_by: str = "Марина"
 
 
 class PlaceResponse(BaseModel):
-    """Полное представление точки маршрута для фронтенда."""
+    """Полное представление точки маршрута для фронтенда (v1 + мультикатегории и изолированные блоки v2)."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     slug: str
+    google_place_id: Optional[str] = None
     name: str
+    local_name: Optional[str] = None
+    address: Optional[str] = None
     lat: float
     lng: float
+    environment: str = "mixed"
     day_number: Optional[int]
     sort_order: int
     layer_category: str
+    categories: list[PlaceCategoryBadgeSchema] = Field(default_factory=list)
     is_optional: bool = False
     branch_group: Optional[str] = None
     branch_option: Optional[int] = None
     transport_mode: str = "driving"
     linked_place_id: Optional[int] = None
     status: str
+    visit_status: str = "unvisited"
     is_active_in_route: bool
     is_unplanned: bool
     skip_reason: Optional[str]
@@ -184,7 +237,19 @@ class PlaceResponse(BaseModel):
     close_time: Optional[str]
     requires_daylight: bool
     planned_duration_min: int
+    official_website: Optional[str] = None
+    google_maps_url: Optional[str] = None
+    photo_url: Optional[str] = None
     external_links: list[ExternalLinkSchema]
+    # 4 строго изолированных блока данных v2
+    user_notes: Optional[str] = None
+    logistics: PlaceLogistics = Field(default_factory=PlaceLogistics)
+    locked_fields: list[str] = Field(default_factory=list)
+    ai_practical_tips: Optional[str] = None
+    ai_story: Optional[str] = None
+    verification_source: str = "none"
+    ai_verified_at: Optional[datetime] = None
+    source: str = "manual"
     arrived_at: Optional[datetime]
     departed_at: Optional[datetime]
     actual_duration_min: Optional[int]
@@ -310,7 +375,7 @@ class UnconfirmedStopResponse(BaseModel):
 
 
 class ExpenseCreateRequest(BaseModel):
-    """Запрос на добавление расхода с мультивалютной конвертацией."""
+    """Запрос на добавление расхода с мультивалютной конвертацией и делением между `trip_members`."""
 
     place_id: Optional[int] = None
     day_number: int = 1
@@ -318,11 +383,19 @@ class ExpenseCreateRequest(BaseModel):
     category: str
     amount_original: float = Field(..., gt=0)
     currency_original: str = "EUR"
+    paid_by_user_id: Optional[int] = Field(
+        None,
+        description="ID участника из trip_members, оплатившего расход (опционально для совместимости с created_by)",
+    )
+    split_member_ids: list[int] = Field(
+        default_factory=list,
+        description="Список user_id участников поездки, между которыми делится расход (пустой = на всех участников)",
+    )
     created_by: str = "Марина"
 
 
 class ExpenseResponse(BaseModel):
-    """Ответ с сохраненным расходом в исходной и базовой валюте."""
+    """Ответ с сохраненным расходом в исходной и базовой валюте и участниками деления."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -335,6 +408,8 @@ class ExpenseResponse(BaseModel):
     currency_original: str
     amount_base: float
     exchange_rate_used: float
+    paid_by_user_id: Optional[int] = None
+    split_member_ids: list[int] = Field(default_factory=list)
     created_by: str
     created_at: datetime
 
@@ -535,7 +610,7 @@ class ActiveTripUpdateRequest(BaseModel):
 
 
 class UserAccountResponse(BaseModel):
-    """Профиль авторизованного пользователя TripPilot с привязанной активной поездкой."""
+    """Профиль авторизованного пользователя TripPilot с привязанной активной поездкой и статусом OAuth Sync."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -547,7 +622,26 @@ class UserAccountResponse(BaseModel):
     active_trip_slug: Optional[str] = None
     preferred_lang: str = "ru"
     preferred_theme: str = "light"
+    is_approved: bool = True
+    has_google_sync_token: bool = False
     created_at: datetime
+
+
+class GoogleOfflineAuthUrlResponse(BaseModel):
+    """Ответ со ссылкой на экран согласия Google OAuth 2.0 (`calendar.readonly` + `gmail.readonly`)."""
+
+    authorization_url: str
+    scopes: list[str]
+    state: str
+
+
+class GoogleOfflineCodeExchangeRequest(BaseModel):
+    """Запрос на обмен одноразового OAuth `code` и безопасное сохранение `refresh_token`."""
+
+    code: str = Field(..., min_length=1, description="Authorization code от Google OAuth")
+    redirect_uri: Optional[str] = Field(None, description="Опциональный Redirect URI")
+    user_id: Optional[int] = Field(None, description="Опциональный ID пользователя")
+    email: Optional[str] = Field(None, description="Опциональный email пользователя")
 
 
 from app.weather_schemas import (  # noqa: E402, F401

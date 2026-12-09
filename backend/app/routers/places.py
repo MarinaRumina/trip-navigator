@@ -25,7 +25,17 @@ from sqlalchemy.orm import Session
 
 from app.config import get_trip_dir
 from app.database import create_session_for_trip, get_db, log_audit
-from app.models import Place, PlaceLayer, utc_now
+from app.models import Place, PlaceLayer, TripSettings, utc_now
+from app.place_logistics_schemas import (
+    PlaceLogistics,
+    merge_logistics_respecting_locks,
+    resolve_combined_enrichment_policy,
+)
+from app.routers.places_v2 import (
+    apply_manual_v2_patch_to_place,
+    enrich_place_v2_background,
+    extract_place_v2_response_fields,
+)
 from app.schemas import (
     ExternalLinkSchema,
     PlaceCreateRequest,
@@ -54,7 +64,12 @@ from app.services.geo_insert import (
 from app.services.geo_tracker import reverse_geocode_nominatim
 from app.services.kml_importer import slugify
 from app.services.place_context import build_place_guide_prompt
-from app.services.place_layers import get_layer_by_slug, seed_place_layers
+from app.services.place_layers import (
+    get_layer_by_slug,
+    map_v2_category_to_legacy_layer,
+    seed_place_layers,
+    sync_place_categories_in_db,
+)
 from app.services.place_metadata import enrich_place_metadata, parse_ai_guide_metadata
 from app.routers.route_groups import route_groups_router, sync_route_groups_for_day
 
@@ -128,15 +143,17 @@ def create_place_layer(
     return PlaceLayerResponse.model_validate(new_layer)
 
 
-def serialize_place(place: Place) -> PlaceResponse:
-    """Преобразует ORM-запись `Place` в схему `PlaceResponse` с десериализацией JSON-полей.
+def serialize_place(place: Place, db: Session | None = None) -> PlaceResponse:
+    """Преобразует ORM-запись `Place` в схему `PlaceResponse` с десериализацией JSON-полей и мультикатегорий v2.
 
     Args:
         place (Place): ORM-объект точки маршрута.
+        db (Session | None): Опциональная сессия БД (если не передана, берется `Session.object_session(place)`).
 
     Returns:
         PlaceResponse: Готовая Pydantic-модель для ответа API.
     """
+    active_session = db or Session.object_session(place)
     try:
         raw_links = json.loads(place.external_links_json or "[]")
         links = [ExternalLinkSchema(**item) for item in raw_links]
@@ -147,6 +164,8 @@ def serialize_place(place: Place) -> PlaceResponse:
         photos = json.loads(place.photos_json or "[]")
     except Exception:
         photos = []
+
+    v2_fields = extract_place_v2_response_fields(active_session, place)
 
     return PlaceResponse(
         id=place.id,
@@ -189,6 +208,7 @@ def serialize_place(place: Place) -> PlaceResponse:
         created_by=place.created_by,
         updated_by=place.updated_by,
         updated_at=place.updated_at or utc_now(),
+        **v2_fields,
     )
 
 
@@ -252,8 +272,9 @@ async def _generate_place_guide_background(trip_slug: str, place_id: int) -> Non
             md_path.write_text(
                 f"# {place.name}\n\n{ai_res.text}\n", encoding="utf-8"
             )
+            place.ai_story = ai_res.text.strip()
             parsed_meta = parse_ai_guide_metadata(ai_res.text)
-            changed = False
+            changed = True
             if parsed_meta["rating"] is not None and place.rating is None:
                 place.rating = float(parsed_meta["rating"])
                 changed = True
@@ -350,22 +371,34 @@ async def create_place(
         }
     ]
 
-    layer_obj = get_layer_by_slug(db, payload.layer_category)
+    initial_layer_category = payload.layer_category
+    if payload.categories is not None:
+        if len(payload.categories) == 0:
+            initial_layer_category = "waypoint"
+        else:
+            prim = (
+                payload.primary_category
+                if payload.primary_category and payload.primary_category in payload.categories
+                else payload.categories[0]
+            )
+            initial_layer_category = map_v2_category_to_legacy_layer(prim)
+
+    layer_obj = get_layer_by_slug(db, initial_layer_category)
     transport_mode = payload.transport_mode
     if not transport_mode or (transport_mode == "driving" and layer_obj and layer_obj.default_transport_mode != "driving"):
         transport_mode = layer_obj.default_transport_mode if layer_obj else "driving"
-    if payload.layer_category == "waypoint" and transport_mode == "driving":
+    if initial_layer_category == "waypoint" and transport_mode == "driving":
         transport_mode = "pass_through"
 
     planned_duration_min = payload.planned_duration_min
-    if payload.layer_category in ("parking", "waypoint", "hotel") and planned_duration_min == 60:
+    if initial_layer_category in ("parking", "waypoint", "hotel") and planned_duration_min == 60:
         planned_duration_min = 0
     elif layer_obj and planned_duration_min == 60 and layer_obj.default_duration_min != 60:
         planned_duration_min = layer_obj.default_duration_min
 
     enriched_meta = enrich_place_metadata(
         name=payload.name,
-        layer_category=payload.layer_category,
+        layer_category=initial_layer_category,
         lat=payload.lat,
         lng=payload.lng,
     )
@@ -388,26 +421,59 @@ async def create_place(
         else get_cached_elevation(db, payload.lat, payload.lng)
     )
 
+    initial_logistics_json: str | None = None
+    initial_locks_json = "[]"
+    initial_verif_src = "none"
+    seasonal_flag = False
+    if isinstance(payload.logistics, dict) and payload.logistics:
+        merged_log, init_locks = merge_logistics_respecting_locks(
+            existing_logistics=PlaceLogistics(),
+            incoming_logistics=payload.logistics,
+            locked_fields=[],
+            manual_edit=True,
+        )
+        initial_logistics_json = json.dumps(merged_log.model_dump(), ensure_ascii=False)
+        initial_locks_json = json.dumps(init_locks, ensure_ascii=False)
+        initial_verif_src = "user_manual"
+        seasonal_flag = bool(merged_log.seasonal_or_gated)
+
+    initial_visit_status = (
+        payload.status if payload.status in ("visited", "skipped") else "unvisited"
+    )
+
     place = Place(
         slug=slug,
+        google_place_id=payload.google_place_id,
         name=payload.name,
+        local_name=payload.local_name,
+        address=payload.address,
         lat=payload.lat,
         lng=payload.lng,
+        environment=payload.environment or "mixed",
         day_number=payload.day_number,
         sort_order=sort_order,
-        layer_category=payload.layer_category,
+        layer_category=initial_layer_category,
         is_optional=payload.is_optional,
         branch_group=payload.branch_group,
         branch_option=payload.branch_option,
         transport_mode=transport_mode,
         linked_place_id=payload.linked_place_id,
         status=payload.status,
+        visit_status=initial_visit_status,
         is_active_in_route=payload.is_active_in_route,
         is_unplanned=payload.is_unplanned,
         open_time=payload.open_time,
         close_time=payload.close_time,
         requires_daylight=payload.requires_daylight,
         planned_duration_min=planned_duration_min,
+        official_website=payload.official_website,
+        google_maps_url=payload.google_maps_url,
+        photo_url=payload.photo_url,
+        user_notes=payload.user_notes,
+        logistics_json=initial_logistics_json,
+        locked_fields_json=initial_locks_json,
+        verification_source=initial_verif_src,
+        source=payload.source or "manual",
         elevation_m=float(cached_elev) if cached_elev is not None else None,
         rating=float(rating_val) if rating_val is not None else None,
         reviews_count=int(reviews_val) if reviews_val is not None else None,
@@ -420,6 +486,17 @@ async def create_place(
     )
     db.add(place)
     db.flush()
+
+    cat_rows, synced_layer = sync_place_categories_in_db(
+        db=db,
+        place_id=place.id,
+        categories=payload.categories,
+        primary_category=payload.primary_category,
+        fallback_layer_category=initial_layer_category,
+    )
+    if synced_layer and payload.categories is not None:
+        place.layer_category = synced_layer
+
     if target_day > 0:
         normalize_day_sort_orders(db, target_day)
         if not anchored_insertion and payload.sort_order is None:
@@ -440,13 +517,31 @@ async def create_place(
     if payload.generate_ai_guide:
         background_tasks.add_task(_generate_place_guide_background, trip_slug, place.id)
 
+    settings = db.query(TripSettings).first()
+    trip_mode_val = getattr(settings, "trip_mode", "roadtrip") if settings else "roadtrip"
+    should_auto_enrich = (
+        payload.auto_enrich
+        if payload.auto_enrich is not None
+        else (trip_mode_val == "city")
+    )
+    if should_auto_enrich:
+        assigned_codes = [r.category for r in cat_rows]
+        in_plan = bool(target_day > 0 and payload.is_active_in_route)
+        policy = resolve_combined_enrichment_policy(
+            categories=assigned_codes,
+            in_day_plan=in_plan,
+            seasonal_or_gated=seasonal_flag,
+        )
+        if any(policy.values()):
+            background_tasks.add_task(enrich_place_v2_background, trip_slug, place.id, policy)
+
     log_audit(
         db,
         payload.created_by,
         "place_create",
         f"Добавлена точка «{place.name}» (День {place.day_number or 0})",
     )
-    return serialize_place(place)
+    return serialize_place(place, db=db)
 
 
 async def _refresh_dragged_place_background(
@@ -500,6 +595,8 @@ def update_place(
         or ("lng" in update_data and update_data["lng"] is not None and abs(float(update_data["lng"]) - place.lng) > 1e-6)
     )
 
+    apply_manual_v2_patch_to_place(db, place, update_data)
+
     if "postponed_to_day" in update_data and update_data["postponed_to_day"] is not None:
         target_day = update_data["postponed_to_day"]
         if not place.postponed_from_day:
@@ -546,7 +643,7 @@ def update_place(
         "place_update",
         f"Обновлена точка «{place.name}» (status={place.status}, active={place.is_active_in_route})",
     )
-    return serialize_place(place)
+    return serialize_place(place, db=db)
 
 
 @router.delete("/{place_id}")

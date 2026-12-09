@@ -50,5 +50,18 @@
 2. **Защита от деления на ноль (`ZeroDivisionError`) и поврежденного JSON курсов:**
    - Если в `fx_rates` для выбранной валюты передан `0`, отрицательное число или `None`, функция автоматически откатывается к эталонному курсу из `DEFAULT_FX_RATES` (а если валюта неизвестна — к безопасному делителю `1.0`).
 3. **Исключение «валютной иллюзии» при агрегации:**
-   - В [`list_expenses_and_summary`](../backend/app/routers/expenses.py#L84-L118) и в итоговом отчете [`export_trip_statistics`](../backend/app/routers/trips.py#L194-L263) общий бюджет (`total_base_eur`) и суммы по категориям (`by_category_eur`) складываются **только** из сконвертированных значений `amount_base` (в `EUR`).
+   - В [`list_expenses_and_summary`](../backend/app/routers/expenses.py) и в итоговом отчете [`export_trip_statistics`](../backend/app/routers/trips.py) общий бюджет (`total_base_eur`) и суммы по категориям (`by_category_eur`) складываются **только** из сконвертированных значений `amount_base` (в `EUR`).
    - Исходные суммы группируются отдельно по коду валюты в словаре `by_original_currency` (`{"EUR": ..., "ILS": ..., "USD": ...}`).
+
+---
+
+## 4. Деление расходов и взаиморасчеты между участниками поездки (`trip_members`, v2.0)
+
+В [`split_amount_exact_cents`](../backend/app/routers/expenses.py) и [`compute_member_balances_and_settlements`](../backend/app/routers/expenses.py) реализована строгая модель распределения трат между участниками конкретной поездки (`trip_members` в `users.db`):
+
+1. **Изоляция состава участников:** `paid_by_user_id` и каждый элемент `split_member_ids` валидируются на принадлежность к текущей поездке (`trip_slug`). Посторонний `user_id` отклоняется со статусом `HTTP 400`. Для обратной совместимости со старыми записями (`slovakia-2026`) строковое поле `created_by` автоматически сопоставляется с `user_id` через `trip_members.display_name_alias`.
+2. **Распределение центов без ошибки округления (Penny Remainder Allocation):**
+   - Чтобы при делении на $K$ участников ($K > 0$, например $100.00\text{ EUR} / 3$) не терялся ни один цент, сумма переводится в целые центы базовой валюты: $C_{\text{total}} = \operatorname{round}(A_{\text{base}} \times 100)$.
+   - Базовая доля: $q = \lfloor C_{\text{total}} / K \rfloor$, остаток: $r = C_{\text{total}} \bmod K$. Первые $r$ участников в отсортированном списке `user_id` получают $q + 1$ цент, остальные — $q$ центов, обеспечивая точное тождество $\sum_{i=1}^{K} \text{share}_i \equiv A_{\text{base}}$.
+3. **Чистый баланс и сведение долгов (`settlements`):**
+   - Для каждого участника $u$ вычисляется `net_balance_base = round((paid_cents[u] - owed_cents[u]) / 100, 2)` (сумма всех `net_balance_base` по поездке строго равна `0.00 EUR`), а жадный алгоритм сведения должников и кредиторов формирует минимальный список переводов `settlements` (`from_user_id -> to_user_id: amount_base`).

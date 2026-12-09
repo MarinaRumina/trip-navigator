@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 46 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 52 модульных и интеграционных теста (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 14 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -105,6 +105,16 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 44. [`test_new_city_trip_defaults_and_relational_v2_graph`](../backend/tests/test_migrations_v2.py#L274-L370) — проверяет создание новой городской поездки v2 (`trip_mode='city'`, `map_provider='google'`, `timezone='Europe/Rome'`) и целостность графа таблиц `Booking -> TripDay -> DayStop -> RouteLeg -> Ticket`.
 45. [`test_quota_guard_cache_hit_and_hard_cap_429`](../backend/tests/test_migrations_v2.py#L374-L448) — проверяет работу `execute_with_quota_guard`: возврат ответа из `google_api_cache` без списания лимита, атомарный инкремент `google_api_usage` и жесткую блокировку `QuotaExceededError` (`HTTP 429`) без обращения к серверам Google при достижении дневного лимита.
 46. [`test_locked_fields_protection_and_multicategory_enrichment_matrix`](../backend/tests/test_migrations_v2.py#L451-L498) — проверяет защиту ручных правок расписания и `last_entry_offset_min` через `merge_logistics_respecting_locks` и расчет приоритетов матрицы автообогащения для мультикатегорийных точек (`["food_snack", "sight"]`).
+
+### 2.9. [`backend/tests/test_auth_and_members.py`](../backend/tests/test_auth_and_members.py) (3 интеграционных теста авторизации, ролей и взаиморасчетов)
+47. [`test_allowed_emails_filter_and_is_approved_flag`](../backend/tests/test_auth_and_members.py) — проверяет блокировку посторонних аккаунтов через `ALLOWED_EMAILS` и `is_approved=False` (`HTTP 403`).
+48. [`test_google_offline_oauth_consent_and_encrypted_refresh_token`](../backend/tests/test_auth_and_members.py) — проверяет генерацию OAuth ссылки (`access_type=offline`, `prompt=consent`, `calendar.readonly`, `gmail.readonly`) и обратимое шифрование `refresh_token` в `user_accounts.google_refresh_token_enc`.
+49. [`test_trip_members_roles_invites_and_expense_splitting`](../backend/tests/test_auth_and_members.py) — проверяет авто-назначение `owner` создателю поездки, добавление участников по email и `invite_token`, защиту единственного `owner` и точное деление мультивалютных расходов (`member_balances`, `settlements`) строго между участниками поездки.
+
+### 2.10. [`backend/tests/test_places_multicategory_ai.py`](../backend/tests/test_places_multicategory_ai.py) (3 теста мультикатегорий, Google Places FieldMask и ForceEnrich)
+50. [`test_economical_field_mask_excludes_expensive_skus_and_parses_siesta`](../backend/tests/test_places_multicategory_ai.py) — проверяет отсутствие дорогих полей (`reviews`, `editorialSummary`, `atmosphere`) в `X-Goog-FieldMask` и парсинг двойных интервалов сиесты из `regularOpeningHours`.
+51. [`test_google_places_search_fieldmask_cache_and_quota_guard`](../backend/tests/test_places_multicategory_ai.py) — проверяет передачу `X-Goog-FieldMask` в `GET /places/google-search`, 30-дневное кэширование в `google_api_cache` и блокировку `HTTP 429` при исчерпании дневного лимита `Quota Guard`.
+52. [`test_multicategories_user_notes_isolation_locked_fields_and_force_enrich`](../backend/tests/test_places_multicategory_ai.py) — проверяет мультикатегорийный CRUD с синхронизацией `layer_category`, экономию ИИ при создании `via` / `transport`, неприкосновенность `user_notes` и `locked_fields_json` при повторном обогащении и работу `POST /places/{id}/enrich` на станции фуникулера и транзитной `via`-точке.
 
 ---
 

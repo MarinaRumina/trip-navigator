@@ -112,6 +112,7 @@ async def generate_or_enrich_place_guide(
             final_md = f"# {place.name}\n\n{ai_res.text}\n"
 
     md_path.write_text(final_md, encoding="utf-8")
+    place.ai_story = ai_res.text.strip()
 
     parsed_meta = parse_ai_guide_metadata(ai_res.text)
     if parsed_meta["rating"] is not None:

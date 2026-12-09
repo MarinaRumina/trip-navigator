@@ -10,7 +10,100 @@
 from typing import Any
 from sqlalchemy.orm import Session
 
-from app.models import PlaceLayer
+from app.migrations_v2 import map_legacy_layer_to_v2_category
+from app.models import PlaceCategory, PlaceLayer
+from app.place_logistics_schemas import VALID_V2_CATEGORIES
+
+# Обратный маппинг первичной категории v2 (`PlaceCategory`) в системный слой v1 (`Place.layer_category`)
+V2_CATEGORY_TO_LEGACY_LAYER: dict[str, str] = {
+    "sight": "attraction",
+    "viewpoint": "viewpoint",
+    "entertainment": "entertainment",
+    "food_meal": "meal",
+    "food_snack": "snack",
+    "shopping": "shopping",
+    "road_pass": "waypoint",
+    "transport": "logistics",
+    "luggage": "logistics",
+    "toilet": "logistics",
+}
+
+
+def map_v2_category_to_legacy_layer(category: str) -> str:
+    """Преобразует код категории v2 (`sight`, `food_snack` и др.) в совместимый `layer_category` v1."""
+    return V2_CATEGORY_TO_LEGACY_LAYER.get((category or "").strip().lower(), "attraction")
+
+
+def sync_place_categories_in_db(
+    db: Session,
+    place_id: int,
+    categories: list[str] | None,
+    primary_category: str | None = None,
+    fallback_layer_category: str | None = None,
+) -> tuple[list[PlaceCategory], str | None]:
+    """Синхронизирует записи таблицы `place_categories` для точки и возвращает `(rows, synced_legacy_layer)`.
+
+    - Если передан пустой список `categories == []` (например, чистая транзитная `via`-точка без категорий),
+      удаляет все категории точки и сохраняет `waypoint` как `layer_category` для совместимости v1.
+    - Если `categories is None` (поле не передавалось в запросе v1), создает первичную категорию
+      из `fallback_layer_category`, только если у точки еще нет ни одной записи в `place_categories`.
+
+    Args:
+        db (Session): Сессия БД поездки.
+        place_id (int): Идентификатор точки `Place.id`.
+        categories (list[str] | None): Явный список кодов категорий v2 (или `None`).
+        primary_category (str | None): Какая из категорий должна иметь `is_primary=True`.
+        fallback_layer_category (str | None): Слой v1 для автоматического вывода категории при `categories is None`.
+
+    Returns:
+        tuple[list[PlaceCategory], str | None]: Актуальные ORM-записи `PlaceCategory` и совместимый `layer_category`.
+    """
+    existing_rows = (
+        db.query(PlaceCategory)
+        .filter(PlaceCategory.place_id == place_id)
+        .order_by(PlaceCategory.is_primary.desc(), PlaceCategory.category.asc())
+        .all()
+    )
+
+    if categories is None:
+        if existing_rows:
+            primary_row = next((r for r in existing_rows if r.is_primary), existing_rows[0])
+            return existing_rows, map_v2_category_to_legacy_layer(primary_row.category)
+        derived = map_legacy_layer_to_v2_category(fallback_layer_category)
+        row = PlaceCategory(place_id=place_id, category=derived, is_primary=True)
+        db.add(row)
+        db.flush()
+        return [row], fallback_layer_category or map_v2_category_to_legacy_layer(derived)
+
+    cleaned: list[str] = []
+    for raw_cat in categories:
+        code = (raw_cat or "").strip().lower()
+        if code in VALID_V2_CATEGORIES and code not in cleaned:
+            cleaned.append(code)
+
+    db.query(PlaceCategory).filter(PlaceCategory.place_id == place_id).delete()
+    db.flush()
+
+    if not cleaned:
+        return [], "waypoint"
+
+    chosen_primary = (
+        primary_category.strip().lower()
+        if primary_category and primary_category.strip().lower() in cleaned
+        else cleaned[0]
+    )
+    created_rows: list[PlaceCategory] = []
+    for code in cleaned:
+        row = PlaceCategory(
+            place_id=place_id,
+            category=code,
+            is_primary=(code == chosen_primary),
+        )
+        db.add(row)
+        created_rows.append(row)
+    db.flush()
+    created_rows.sort(key=lambda r: (not r.is_primary, r.category))
+    return created_rows, map_v2_category_to_legacy_layer(chosen_primary)
 
 PRE_SEEDED_PLACE_LAYERS: list[dict[str, Any]] = [
     {
