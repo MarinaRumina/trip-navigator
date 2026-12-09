@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Compass,
   FolderPlus,
+  LayoutGrid,
   Loader2,
   Sparkles,
   Upload,
@@ -26,6 +27,7 @@ export interface TripActionsMenuProps {
   activeTripSlug: string;
   onSelectTrip: (slug: string) => void;
   onOpenNewTrip: () => void;
+  onOpenTripHub?: () => void;
   onTriggerKmlUpload: () => void;
   onEnrichPlacesAi?: () => Promise<void>;
   enrichProgress?: {
@@ -52,6 +54,7 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
   activeTripSlug,
   onSelectTrip,
   onOpenNewTrip,
+  onOpenTripHub,
   onTriggerKmlUpload,
   onEnrichPlacesAi,
   enrichProgress,
@@ -151,7 +154,35 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
           ) : (
             /* Если выбрана активная поездка — меню действий */
             <div className="w-56 bg-card text-foreground border border-border rounded-2xl shadow-2xl p-2 space-y-1 text-xs">
-              {/* 1. Импорт KML */}
+              {onOpenTripHub && (
+                <button
+                  type="button"
+                  data-testid="trip-menu-open-hub"
+                  onClick={() => {
+                    setIsOpen(false);
+                    onOpenTripHub();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-muted text-primary font-bold transition-colors text-start"
+                >
+                  <LayoutGrid className="w-4 h-4 shrink-0" />
+                  <span>Все поездки и Архив</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-testid="trip-menu-create-wizard"
+                onClick={() => {
+                  setIsOpen(false);
+                  onOpenNewTrip();
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-muted text-foreground font-semibold transition-colors text-start"
+              >
+                <FolderPlus className="w-4 h-4 text-primary shrink-0" />
+                <span>{t.newTrip}</span>
+              </button>
+
+              {/* 1. Импорт KML / KMZ */}
               <button
                 type="button"
                 onClick={() => {

@@ -102,7 +102,7 @@ async def test_google_routes_modes_time_bucketing_via_pause_steep_climb_and_quot
         save_cached_elevation(db, 40.8450, 14.2430, 85.0)
         save_cached_elevation(db, 40.8435, 14.2415, 165.0)
 
-        # Вызов 1 (WALK с via-точкой и паузой 10 мин на смотровой лестнице)
+        # Вызов 1 (WALK с via-точкой и паузой 10 мин на смотровой лестнице, точный режим allow_external_routes_api=True)
         walk_leg = await compute_city_route_leg(
             trip_db=db,
             transport_mode="walk",
@@ -111,6 +111,7 @@ async def test_google_routes_modes_time_bucketing_via_pause_steep_climb_and_quot
             via_points=[{"lat": 40.8450, "lng": 14.2430, "elevation_m": None, "pause_duration_min": 10}],
             trip_date_str="2027-04-12",
             departure_hhmm="09:30",
+            allow_external_routes_api=True,
         )
         assert walk_leg["estimation_source"] == "google_routes"
         assert walk_leg["via_pause_min"] == 10
@@ -125,6 +126,7 @@ async def test_google_routes_modes_time_bucketing_via_pause_steep_climb_and_quot
             transport_mode="taxi",
             origin=(40.8472, 14.2458, 20.0),
             destination=(40.8435, 14.2415, 165.0),
+            allow_external_routes_api=True,
         )
         assert taxi_leg["estimation_source"] == "google_routes"
         assert routes_calls[1][1]["travelMode"] == "DRIVE"
@@ -138,12 +140,13 @@ async def test_google_routes_modes_time_bucketing_via_pause_steep_climb_and_quot
             destination=(40.8534, 14.2505, 35.0),
             trip_date_str="2027-04-12",
             departure_hhmm="09:20",
+            allow_external_routes_api=True,
         )
         assert routes_calls[2][0]["X-Goog-FieldMask"] == ROUTES_TRANSIT_FIELD_MASK
         assert tr_leg_1["transit_details"]["lines"][0]["line"] == "L1"
         assert len(routes_calls) == 3
 
-        # Сдвиг ETA на 10:35 (в том же бакете weekday:morning) -> попадает в кэш, 0 сетевых запросов!
+        # Сдвиг ETA на 10:35 (в том же бакете weekday:morning) -> попадает в кэш даже при allow_external_routes_api=False, 0 сетевых запросов!
         tr_leg_shifted = await compute_city_route_leg(
             trip_db=db,
             transport_mode="transit",
@@ -151,16 +154,18 @@ async def test_google_routes_modes_time_bucketing_via_pause_steep_climb_and_quot
             destination=(40.8534, 14.2505, 35.0),
             trip_date_str="2027-04-12",
             departure_hhmm="10:35",
+            allow_external_routes_api=False,
         )
         assert tr_leg_shifted["duration_min"] == tr_leg_1["duration_min"]
         assert len(routes_calls) == 3
 
-        # Вызов 4 (новые координаты сверх GOOGLE_ROUTES_DAILY_LIMIT=3) -> мягкий фоллбэк Haversine без падения!
+        # Вызов 4 (новые координаты сверх GOOGLE_ROUTES_DAILY_LIMIT=3 при allow_external_routes_api=True) -> мягкий фоллбэк Haversine!
         fallback_leg = await compute_city_route_leg(
             trip_db=db,
             transport_mode="walk",
             origin=(40.8360, 14.2480, 10.0),
             destination=(40.8410, 14.2520, 25.0),
+            allow_external_routes_api=True,
         )
         assert fallback_leg["estimation_source"] == "haversine_fallback"
         assert fallback_leg["duration_min"] >= 1

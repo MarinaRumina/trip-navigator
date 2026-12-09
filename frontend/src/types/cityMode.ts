@@ -202,9 +202,19 @@ export interface DayContextResponse {
   weather_and_daylight: CityDayWeatherAndDaylight;
   stops: CityDayStop[];
   legs: CityRouteLeg[];
+  draft_legs_count?: number;
   active_options?: Place[];
   muted_places?: MutedPlaceEntry[];
   category_layers?: Record<string, Place[]>;
+}
+
+/** Пресет базового города для Визарда создания поездки (`GET /api/trips/city-presets`). */
+export interface CityPresetItem {
+  city: string;
+  country: string;
+  lat: number;
+  lng: number;
+  timezone: string;
 }
 
 /** Запись входного билета или ваучера из `Ticket Vault`. */

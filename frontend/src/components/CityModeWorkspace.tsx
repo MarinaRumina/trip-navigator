@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ListOrdered, Sparkles } from "lucide-react";
 import {
   addStopToCityDay,
+  calculateExactCityDayRoute,
   createCityPlace,
   deleteCityDayStop,
   fetchCityDayContext,
@@ -19,11 +20,13 @@ import {
   fetchLegLiveNavigationLink,
   fetchPlacesAutocomplete,
   fetchPublicClientConfig,
+  moveCityStopToDay,
   patchCityDayMeta,
   patchCityDayStop,
   patchCityRouteLeg,
   patchTripSettingsV2,
   reorderCityDayStops,
+  runDraftAutoGroupingByDays,
 } from "../services/cityModeApi";
 import { fetchTripBookings } from "../services/ticketsAndImportsApi";
 import { Place, SupportedLocale, TripSettings } from "../types";
@@ -60,6 +63,7 @@ export type MobileSheetSnapLevel = 20 | 50 | 90;
 
 export interface CityModeWorkspaceProps {
   trip: TripSettings;
+  initialDayNumber?: number;
   places: Place[];
   locale: SupportedLocale;
   onRefreshPlacesAndTrips: () => Promise<void>;
@@ -78,6 +82,7 @@ const SNAP_HEIGHT_CLASS: Record<MobileSheetSnapLevel, string> = {
  */
 export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   trip,
+  initialDayNumber = 1,
   places,
   locale,
   onRefreshPlacesAndTrips,
@@ -88,7 +93,8 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     null
   );
   const [days, setDays] = useState<CityTripDaySummary[]>([]);
-  const [activeDayNumber, setActiveDayNumber] = useState<number>(1);
+  const [activeDayNumber, setActiveDayNumber] =
+    useState<number>(initialDayNumber);
   const [dayContext, setDayContext] = useState<DayContextResponse | null>(null);
   const [bookings, setBookings] = useState<BookingItem[]>([]);
   const [bookingConflicts, setBookingConflicts] = useState<
@@ -109,6 +115,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
 
   const [selectedPlaceId, setSelectedPlaceId] = useState<number | null>(null);
   const [detailPlaceId, setDetailPlaceId] = useState<number | null>(null);
+  const [quickOptionPin, setQuickOptionPin] =
+    useState<ResolvedCityMapPin | null>(null);
+  const [isCalculatingExact, setIsCalculatingExact] = useState(false);
+  const [isAutoGrouping, setIsAutoGrouping] = useState(false);
   const [isMapPinPlacementMode, setIsMapPinPlacementMode] = useState(false);
   const [isImportsModalOpen, setIsImportsModalOpen] = useState(false);
   const [isNearbyModalOpen, setIsNearbyModalOpen] = useState(false);
@@ -120,7 +130,9 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
 
   useEffect(() => {
     setMapProvider(trip.map_provider || "google");
-  }, [trip.slug, trip.map_provider]);
+    setActiveDayNumber(initialDayNumber);
+    setQuickOptionPin(null);
+  }, [trip.slug, trip.map_provider, initialDayNumber]);
 
   useEffect(() => {
     fetchPublicClientConfig()
@@ -229,12 +241,96 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     setFocusRequest({ lat, lng, source, seq: focusSeqRef.current });
   };
 
-  // Клик по маркеру на карте: НЕ меняет зум, просто открывает карточку места
+  // Клик по маркеру на карте: НЕ меняет зум; для пина опции открывает быстрый выбор дня +Д1..ДK, для точки плана — детали
   const handleSelectPinOnMap = (pin: ResolvedCityMapPin) => {
     triggerFocus(pin.lat, pin.lng, "pin");
     if (pin.placeId) {
       setSelectedPlaceId(pin.placeId);
-      setDetailPlaceId(pin.placeId);
+      if (pin.kind === "active_option" || pin.kind === "category") {
+        setQuickOptionPin(pin);
+      } else {
+        setQuickOptionPin(null);
+        setDetailPlaceId(pin.placeId);
+      }
+    }
+  };
+
+  const allDayNumbers = useMemo(
+    () => (days.length > 0 ? days.map((d) => d.day_number) : [1]),
+    [days]
+  );
+
+  const draftLegsCount = useMemo(() => {
+    if (typeof dayContext?.draft_legs_count === "number") {
+      return dayContext.draft_legs_count;
+    }
+    return (dayContext?.legs || []).filter(
+      (l) =>
+        l.estimation_source === "draft_haversine" ||
+        l.estimation_source === "haversine_fallback"
+    ).length;
+  }, [dayContext]);
+
+  const handleCalculateExactRoute = async (legId?: number) => {
+    setIsCalculatingExact(true);
+    try {
+      const next = await calculateExactCityDayRoute(
+        trip.slug,
+        activeDayNumber,
+        legId
+      );
+      setDayContext(next);
+      onNotify(
+        legId
+          ? "Переход уточнен через Google Routes API"
+          : `Точный маршрут Дня ${activeDayNumber} рассчитан`
+      );
+    } catch (e) {
+      onNotify(`Не удалось рассчитать точный маршрут: ${(e as Error).message}`);
+    } finally {
+      setIsCalculatingExact(false);
+    }
+  };
+
+  const handleAddOptionToTargetDay = async (
+    placeId: number,
+    targetDay: number = activeDayNumber
+  ) => {
+    try {
+      const res = await addStopToCityDay(trip.slug, targetDay, {
+        place_id: placeId,
+      });
+      setQuickOptionPin(null);
+      if (targetDay === activeDayNumber) {
+        setDayContext(res);
+      } else {
+        await loadDayContext();
+      }
+      await loadDaysAndBookings();
+      onNotify(`Место добавлено в День ${targetDay} (черновой режим • 0 API)`);
+    } catch (e) {
+      onNotify(`Не удалось добавить в день: ${(e as Error).message}`);
+    }
+  };
+
+  const handleRunAutoGroup = async () => {
+    setIsAutoGrouping(true);
+    try {
+      const res = await runDraftAutoGroupingByDays(trip.slug, activeDayNumber);
+      if (res.context) setDayContext(res.context);
+      await loadDaysAndBookings();
+      onNotify(
+        res.assigned_count > 0
+          ? `Черновая автогруппировка: распределено ${res.assigned_count} точек по дням (0 запросов API)`
+          : "Все доступные достопримечательности уже распределены по дням"
+      );
+      if (res.assigned_count > 0) {
+        setActivePlannerTab("timeline");
+      }
+    } catch (e) {
+      onNotify(`Ошибка автогруппировки: ${(e as Error).message}`);
+    } finally {
+      setIsAutoGrouping(false);
     }
   };
 
@@ -397,6 +493,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
         onSelectDay={(d) => {
           setActiveDayNumber(d);
           setSelectedPlaceId(null);
+          setQuickOptionPin(null);
         }}
         weatherAndDaylight={dayContext?.weather_and_daylight || null}
         isAccommodationChangeDay={Boolean(
@@ -473,9 +570,12 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
               {activePlannerTab === "timeline" ? (
                 <CityDayTimelineTab
                   dayNumber={activeDayNumber}
+                  allDayNumbers={allDayNumbers}
                   dayStartTime={dayContext?.day.day_start_time || "09:00"}
                   stops={dayContext?.stops || []}
                   legs={dayContext?.legs || []}
+                  draftLegsCount={draftLegsCount}
+                  isCalculatingExactRoute={isCalculatingExact}
                   placesById={placesById}
                   availableViaCandidates={Object.values(placesById)}
                   selectedPlaceId={selectedPlaceId}
@@ -486,6 +586,21 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                       { day_start_time: t }
                     );
                     setDayContext(next);
+                  }}
+                  onCalculateExactDayRoute={() => handleCalculateExactRoute()}
+                  onCalculateExactLeg={(legId) =>
+                    handleCalculateExactRoute(legId)
+                  }
+                  onMoveStopToDay={async (stopId, targetDay) => {
+                    const next = await moveCityStopToDay(
+                      trip.slug,
+                      activeDayNumber,
+                      stopId,
+                      targetDay
+                    );
+                    setDayContext(next);
+                    await loadDaysAndBookings();
+                    onNotify(`Точка перенесена в День ${targetDay} (0 API)`);
                   }}
                   onSelectStopFromList={handleSelectStopFromList}
                   onOpenPlaceDetail={(pid) => setDetailPlaceId(pid)}
@@ -514,6 +629,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                       stopId
                     );
                     setDayContext(next);
+                    await loadDaysAndBookings();
                   }}
                   onChangeLegMode={async (legId, mode: CityTransportMode) => {
                     const next = await patchCityRouteLeg(trip.slug, legId, {
@@ -536,10 +652,12 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
               ) : (
                 <OptionsPoolTab
                   dayNumber={activeDayNumber}
+                  allDayNumbers={allDayNumbers}
                   activeOptions={dayContext?.active_options || []}
                   allPlaces={places}
                   plannedPlaceIds={plannedPlaceIds}
                   isMapPinPlacementMode={isMapPinPlacementMode}
+                  isAutoGrouping={isAutoGrouping}
                   onToggleMapPinPlacementMode={() =>
                     setIsMapPinPlacementMode((v) => !v)
                   }
@@ -547,15 +665,8 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                     fetchPlacesAutocomplete(trip.slug, q, token, locale)
                   }
                   onCreatePlaceFromSuggestion={handleCreateFromSuggestion}
-                  onAddPlaceToDay={async (placeId) => {
-                    const next = await addStopToCityDay(
-                      trip.slug,
-                      activeDayNumber,
-                      { place_id: placeId }
-                    );
-                    setDayContext(next);
-                    onNotify("Место добавлено в план дня");
-                  }}
+                  onAddPlaceToDay={handleAddOptionToTargetDay}
+                  onRunAutoGroupDraft={handleRunAutoGroup}
                   onSelectOptionPlace={(pl) => {
                     setSelectedPlaceId(pl.id);
                     setDetailPlaceId(pl.id);
@@ -592,6 +703,14 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
             onCancelMapPinMode={() => setIsMapPinPlacementMode(false)}
             onSelectPin={handleSelectPinOnMap}
             onMapPinDrop={handleMapPinDrop}
+            quickAssignOptionPin={quickOptionPin}
+            allDayNumbers={allDayNumbers}
+            onQuickAddOptionToDay={handleAddOptionToTargetDay}
+            onOpenOptionDetails={(pid) => {
+              setQuickOptionPin(null);
+              setDetailPlaceId(pid);
+            }}
+            onDismissQuickOption={() => setQuickOptionPin(null)}
             isWalkMode={isWalkMode}
             locale={locale}
           />

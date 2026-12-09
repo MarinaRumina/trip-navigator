@@ -44,6 +44,10 @@ import {
 export interface MapViewProps {
   tripSlug?: string;
   tripStartDate?: string;
+  tripEndDate?: string;
+  isArchivedTrip?: boolean;
+  showArchivedGpsMarkers?: boolean;
+  onToggleArchivedGpsMarkers?: () => void;
   places: Place[];
   layers?: PlaceLayer[];
   onCreateCustomLayer?: (payload: {
@@ -107,6 +111,10 @@ export interface MapViewProps {
 export const MapView: React.FC<MapViewProps> = ({
   tripSlug = "slovakia-2026",
   tripStartDate,
+  tripEndDate,
+  isArchivedTrip = false,
+  showArchivedGpsMarkers = false,
+  onToggleArchivedGpsMarkers,
   places,
   layers = DEFAULT_PLACE_LAYERS,
   onCreateCustomLayer,
@@ -558,6 +566,10 @@ export const MapView: React.FC<MapViewProps> = ({
         activeDay={activeDay}
         nearMeMode={nearMeMode}
         tripStartDate={tripStartDate}
+        tripEndDate={tripEndDate}
+        isArchivedTrip={isArchivedTrip}
+        showArchivedGpsMarkers={showArchivedGpsMarkers}
+        onToggleArchivedGpsMarkers={onToggleArchivedGpsMarkers}
         places={places}
         onSelectDay={(day, nearMe) => {
           setPreviewPin(null);
@@ -920,7 +932,7 @@ export const MapView: React.FC<MapViewProps> = ({
             </CircleMarker>
           )}
 
-          {consensus && (
+          {(!isArchivedTrip || showArchivedGpsMarkers) && consensus && (
             <CircleMarker
               center={[consensus.lat, consensus.lng]}
               radius={9}

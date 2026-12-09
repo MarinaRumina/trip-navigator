@@ -168,6 +168,7 @@ async def _build_suggested_fixes_for_stop(
                     destination=(d_lat, d_lng, d_el),
                     trip_date_str=trip_day.trip_date,
                     departure_hhmm=minutes_to_hhmm(max(0, eta_min - cur_leg_dur)),
+                    allow_external_routes_api=False,
                 )
                 alt_dur = int(alt_leg["duration_min"])
                 saved = cur_leg_dur - alt_dur
@@ -273,8 +274,10 @@ async def _build_suggested_fixes_for_stop(
 async def recalculate_city_day_timeline(
     db: Session,
     trip_day: TripDay,
+    allow_external_routes_api: bool = False,
+    target_leg_id: int | None = None,
 ) -> dict[str, Any]:
-    """Пересчитывает все сегменты `route_legs`, каскадные `ETA/ETD`, локальную погоду, 5 типов конфликтов и `suggested_fixes`."""
+    """Пересчитывает сегменты `route_legs` (по умолчанию в черновом режиме `allow_external_routes_api=False` за 0 вызовов Google), каскадные `ETA/ETD`, локальную погоду, 5 типов конфликтов и `suggested_fixes`."""
     settings = db.query(TripSettings).first()
     places_by_id = {p.id: p for p in db.query(Place).all()}
     bookings_by_id = {b.id: b for b in db.query(Booking).all()}
@@ -344,6 +347,9 @@ async def recalculate_city_day_timeline(
                         }
                     )
 
+            allow_ext_for_leg = allow_external_routes_api and (
+                target_leg_id is None or leg.id == target_leg_id
+            )
             leg_calc = await compute_city_route_leg(
                 trip_db=db,
                 transport_mode=leg.transport_mode,
@@ -352,6 +358,7 @@ async def recalculate_city_day_timeline(
                 via_points=via_payloads,
                 trip_date_str=trip_day.trip_date,
                 departure_hhmm=minutes_to_hhmm(prev_etd),
+                allow_external_routes_api=allow_ext_for_leg,
             )
             # Сохраняем пользовательские метаданные расписания линии (например last_departure_time), если они были заданы
             existing_td: dict[str, Any] = {}
@@ -576,6 +583,11 @@ async def recalculate_city_day_timeline(
         and trip_day.end_booking_id
         and trip_day.start_booking_id != trip_day.end_booking_id
     )
+    draft_legs_count = sum(
+        1
+        for lg in serialized_legs
+        if lg.get("estimation_source") in ("draft_haversine", "haversine_fallback")
+    )
     return {
         "day": {
             "id": trip_day.id,
@@ -591,4 +603,5 @@ async def recalculate_city_day_timeline(
         "weather_and_daylight": city_weather,
         "stops": serialized_stops,
         "legs": serialized_legs,
+        "draft_legs_count": draft_legs_count,
     }

@@ -5,7 +5,7 @@
  * баннер незапланированных остановок `UnplannedStopsBar`, ИИ-штурмана `GeminiChatDrawer`
  * и генератор отчетов `StatsExportModal` с полной поддержкой тем (Light/Dark) и RTL (иврит).
  */
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CheckCircle2, X } from "lucide-react";
 import {
   calculateDayRoute,
@@ -49,6 +49,8 @@ import { CityModeWorkspace } from "./components/CityModeWorkspace";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
 import { HeaderBar } from "./components/HeaderBar";
+import { CreateTripWizardModal } from "./components/hub/CreateTripWizardModal";
+import { TripHubView } from "./components/hub/TripHubView";
 import { MapView } from "./components/MapView";
 import {
   MorningBriefingModal,
@@ -66,6 +68,12 @@ import { formatAiProgressStage, useAiTasks } from "./hooks/useAiTasks";
 import { useGeoTracker } from "./hooks/useGeoTracker";
 import { useParkingTimer } from "./hooks/useParkingTimer";
 import { useThemeAndDirection } from "./hooks/useThemeAndDirection";
+import {
+  getLocalTodayIso,
+  isTripArchived,
+  resolveDefaultDayForOpenedTrip,
+  resolveInitialTripEntry,
+} from "./utils/tripSelection";
 import {
   ActionToastItem,
   CalculateRouteResponse,
@@ -94,20 +102,12 @@ export const App: React.FC = () => {
   const { theme, toggleTheme, locale, dir, setLocale, t } =
     useThemeAndDirection();
 
-  const [trips, setTrips] = useState<TripSettings[]>([
-    {
-      id: 1,
-      name: "Словакия 2026",
-      slug: "slovakia-2026",
-      trip_mode: "roadtrip",
-      map_provider: "leaflet",
-      base_currency: "EUR",
-      start_date: "2026-10-24",
-      end_date: "2026-10-31",
-      fx_rates: { EUR: 1.0, USD: 1.08, ILS: 4.0 },
-    },
-  ]);
-  const [activeTripSlug, setActiveTripSlug] = useState("slovakia-2026");
+  const [trips, setTrips] = useState<TripSettings[]>([]);
+  const [activeTripSlug, setActiveTripSlug] = useState("");
+  const [isTripHubOpen, setIsTripHubOpen] = useState(false);
+  const [isCreateWizardOpen, setIsCreateWizardOpen] = useState(false);
+  const [showArchivedGpsMarkers, setShowArchivedGpsMarkers] = useState(false);
+  const hasResolvedEntryRef = useRef(false);
   const [activeUser, setActiveUser] = useState<ParticipantName>("Марина");
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
 
@@ -184,10 +184,21 @@ export const App: React.FC = () => {
     [dismissActionToast]
   );
 
-  // Автоматическое открытие «Утренней сводки дня» при первом запуске утром (проверка по localStorage YYYY-MM-DD)
+  const activeTripObj =
+    trips.find((tr) => tr.slug === activeTripSlug) || null;
+  const isArchivedCurrentTrip = isTripArchived(activeTripObj);
+
+  // Автоматическое открытие «Утренней сводки дня» утром ТОЛЬКО для идущей сегодня поездки (не в Trip Hub и не в архиве)
   useEffect(() => {
+    if (isTripHubOpen || !activeTripObj || isArchivedCurrentTrip) return;
+    const todayIso = getLocalTodayIso();
+    if (
+      activeTripObj.start_date > todayIso ||
+      activeTripObj.end_date < todayIso
+    ) {
+      return;
+    }
     try {
-      const todayIso = new Date().toISOString().slice(0, 10);
       const storageKey = "trippilot_morning_briefing_seen_date";
       const lastSeen = window.localStorage.getItem(storageKey);
       if (lastSeen !== todayIso) {
@@ -197,7 +208,7 @@ export const App: React.FC = () => {
     } catch {
       /* ignore storage restrictions in restricted environment */
     }
-  }, []);
+  }, [isTripHubOpen, activeTripObj, isArchivedCurrentTrip]);
 
   const executeUndoEntry = useCallback(
     async (entry: UndoHistoryEntry) => {
@@ -236,15 +247,36 @@ export const App: React.FC = () => {
 
   const refreshTripData = useCallback(async () => {
     try {
-      const [tripsData, placesData, expData, layersData, groupsData] =
-        await Promise.all([
-          fetchTrips(),
-          fetchPlaces(activeTripSlug),
-          fetchExpenses(activeTripSlug),
-          fetchPlaceLayers(activeTripSlug).catch(() => DEFAULT_PLACE_LAYERS),
-          fetchRouteGroups(activeTripSlug).catch(() => []),
-        ]);
-      if (tripsData.length > 0) setTrips(tripsData);
+      const tripsData = await fetchTrips();
+      setTrips(tripsData);
+
+      let slugToLoad = activeTripSlug;
+      if (!hasResolvedEntryRef.current) {
+        hasResolvedEntryRef.current = true;
+        const entry = resolveInitialTripEntry(tripsData, getLocalTodayIso());
+        if (entry.mode === "open_trip" && entry.tripSlug) {
+          slugToLoad = entry.tripSlug;
+          setActiveTripSlug(entry.tripSlug);
+          setActiveDay(entry.initialDayNumber);
+          setIsTripHubOpen(false);
+        } else {
+          slugToLoad = "";
+          setActiveTripSlug("");
+          setIsTripHubOpen(true);
+        }
+      }
+
+      if (!slugToLoad) {
+        setPlaces([]);
+        return;
+      }
+
+      const [placesData, expData, layersData, groupsData] = await Promise.all([
+        fetchPlaces(slugToLoad),
+        fetchExpenses(slugToLoad),
+        fetchPlaceLayers(slugToLoad).catch(() => DEFAULT_PLACE_LAYERS),
+        fetchRouteGroups(slugToLoad).catch(() => []),
+      ]);
       setPlaces(placesData);
       setTotalSpentEur(expData.total_base_eur || 0);
       if (layersData && layersData.length > 0) {
@@ -258,7 +290,12 @@ export const App: React.FC = () => {
     }
   }, [activeTripSlug]);
 
-  const geo = useGeoTracker(activeTripSlug, activeUser, refreshTripData);
+  const geo = useGeoTracker(
+    activeTripSlug,
+    activeUser,
+    refreshTripData,
+    !isArchivedCurrentTrip && !isTripHubOpen && Boolean(activeTripSlug)
+  );
   const parkingTimer = useParkingTimer(geo.parkingPlace, pushActionToast);
   const aiTasks = useAiTasks();
 
@@ -282,7 +319,7 @@ export const App: React.FC = () => {
     refreshTripData();
   }, [refreshTripData]);
 
-  // Восстановление авторизованного профиля Google и активной поездки при загрузке
+  // Восстановление авторизованного профиля Google при загрузке (без перезаписи умного выбора Trip Hub)
   useEffect(() => {
     fetchCurrentUser()
       .then((account) => {
@@ -290,9 +327,6 @@ export const App: React.FC = () => {
           setUserAccount(account);
           if (account.name) {
             setActiveUser(account.name);
-          }
-          if (account.active_trip_slug) {
-            setActiveTripSlug(account.active_trip_slug);
           }
         }
       })
@@ -302,8 +336,16 @@ export const App: React.FC = () => {
   }, []);
 
   const handleSelectTrip = useCallback(
-    (slug: string) => {
+    (slug: string, explicitTrip?: TripSettings) => {
+      const found =
+        explicitTrip || trips.find((tr) => tr.slug === slug) || null;
+      const startDay = resolveDefaultDayForOpenedTrip(found, getLocalTodayIso());
+      hasResolvedEntryRef.current = true;
+      setShowArchivedGpsMarkers(false);
+      setNearMeMode(false);
+      setActiveDay(startDay);
       setActiveTripSlug(slug);
+      setIsTripHubOpen(false);
       setUserAccount((prev) =>
         prev ? { ...prev, active_trip_slug: slug } : prev
       );
@@ -311,7 +353,7 @@ export const App: React.FC = () => {
         /* ignore offline in test */
       });
     },
-    []
+    [trips]
   );
 
   const handleGoogleLogin = useCallback(async () => {
@@ -378,12 +420,15 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleExecuteUndo]);
 
-  const activeTripObj =
-    trips.find((tr) => tr.slug === activeTripSlug) || trips[0] || null;
   const isCityTripMode = activeTripObj?.trip_mode === "city";
 
   useEffect(() => {
-    if (isCityTripMode || activeDay === null) {
+    if (
+      isTripHubOpen ||
+      !activeTripSlug ||
+      isCityTripMode ||
+      activeDay === null
+    ) {
       setRouteResult(null);
       setDayWeatherMap({});
       return;
@@ -405,7 +450,14 @@ export const App: React.FC = () => {
         setDayWeatherMap(nextMap);
       })
       .catch(() => setDayWeatherMap({}));
-  }, [activeTripSlug, activeDay, places, previewPlaceId, isCityTripMode]);
+  }, [
+    activeTripSlug,
+    activeDay,
+    places,
+    previewPlaceId,
+    isCityTripMode,
+    isTripHubOpen,
+  ]);
 
   const handleCreateTrip = async (name: string) => {
     const created = await createNewTrip({ name });
@@ -1384,9 +1436,11 @@ export const App: React.FC = () => {
     >
       <HeaderBar
         trips={trips}
-        activeTripSlug={activeTripSlug}
-        onSelectTrip={handleSelectTrip}
+        activeTripSlug={isTripHubOpen ? "" : activeTripSlug}
+        onSelectTrip={(slug) => handleSelectTrip(slug)}
         onCreateTrip={handleCreateTrip}
+        onOpenCreateTripWizard={() => setIsCreateWizardOpen(true)}
+        onOpenTripHub={() => setIsTripHubOpen(true)}
         onImportKml={handleImportKml}
         onEnrichPlacesAi={handleEnrichPlacesAi}
         activeUser={activeUser}
@@ -1483,11 +1537,18 @@ export const App: React.FC = () => {
         t={t}
       />
 
-      {/* Основная рабочая область: City Mode v2 или сохраненный интерфейс автопутешествия Roadtrip */}
+      {/* Основная рабочая область: Trip Hub / City Mode v2 / Roadtrip */}
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
-        {isCityTripMode && activeTripObj ? (
+        {isTripHubOpen || !activeTripObj ? (
+          <TripHubView
+            trips={trips}
+            onOpenTrip={(slug) => handleSelectTrip(slug)}
+            onOpenCreateWizard={() => setIsCreateWizardOpen(true)}
+          />
+        ) : isCityTripMode ? (
           <CityModeWorkspace
             trip={activeTripObj}
+            initialDayNumber={activeDay ?? 1}
             places={places}
             locale={locale}
             onRefreshPlacesAndTrips={refreshTripData}
@@ -1505,6 +1566,12 @@ export const App: React.FC = () => {
             <MapView
               tripSlug={activeTripSlug}
               tripStartDate={activeTripObj?.start_date}
+              tripEndDate={activeTripObj?.end_date}
+              isArchivedTrip={isArchivedCurrentTrip}
+              showArchivedGpsMarkers={showArchivedGpsMarkers}
+              onToggleArchivedGpsMarkers={() =>
+                setShowArchivedGpsMarkers((v) => !v)
+              }
               places={places}
               layers={placeLayers}
               onCreateCustomLayer={handleCreateCustomLayer}
@@ -1729,6 +1796,21 @@ export const App: React.FC = () => {
       <AiEnrichProgressModal
         progress={enrichProgress}
         onClose={() => setEnrichProgress(null)}
+      />
+
+      <CreateTripWizardModal
+        isOpen={isCreateWizardOpen}
+        activeUserName={activeUser}
+        onClose={() => setIsCreateWizardOpen(false)}
+        onTripCreatedAndReady={async (created) => {
+          setTrips((prev) =>
+            prev.some((tItem) => tItem.slug === created.slug)
+              ? prev
+              : [...prev, created]
+          );
+          handleSelectTrip(created.slug, created);
+        }}
+        onNotify={(msg) => pushActionToast(msg)}
       />
     </div>
   );

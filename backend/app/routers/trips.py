@@ -10,6 +10,7 @@
 """
 
 import json
+import os
 from typing import Any, Optional
 from fastapi import (
     APIRouter,
@@ -19,6 +20,7 @@ from fastapi import (
     Form,
     Header,
     HTTPException,
+    Query,
     UploadFile,
 )
 from sqlalchemy.orm import Session
@@ -39,6 +41,7 @@ from app.database import (
 from app.models import AuditLog, Expense, Place, TripMember, TripSettings
 from app.routers.auth import resolve_current_user
 from app.schemas import TripCreateRequest, TripSettingsResponse
+from app.services.city_presets import search_city_presets
 from app.services.elevation_walking import backfill_places_elevations
 from app.services.gemini_agent import load_trip_context
 from app.services.kml_importer import import_kml_to_trip, slugify
@@ -81,18 +84,21 @@ def _serialize_settings(settings: TripSettings) -> TripSettingsResponse:
 def list_trips() -> list[TripSettingsResponse]:
     """Возвращает список всех доступных поездок в директории `data/trips/`.
 
-    Гарантирует наличие поездки по умолчанию `slovakia-2026`.
-
-    Returns:
-        list[TripSettingsResponse]: Список настроек всех поездок.
+    Не создает `slovakia-2026` насильно при наличии других поездок или при чистом боевом старте
+    (оставляя legacy-фоллбэк только для пустого изолированного `pytest`, если не задан `DISABLE_LEGACY_DEFAULT_TRIP=1`).
     """
     root = get_data_root()
-    get_trip_dir(DEFAULT_TRIP_SLUG, create_if_missing=True)
+    existing_dirs = [f for f in sorted(root.iterdir()) if f.is_dir()]
+    if (
+        not existing_dirs
+        and os.getenv("PYTEST_CURRENT_TEST")
+        and os.getenv("DISABLE_LEGACY_DEFAULT_TRIP", "").lower() not in ("1", "true", "yes")
+    ):
+        get_trip_dir(DEFAULT_TRIP_SLUG, create_if_missing=True)
+        existing_dirs = [f for f in sorted(root.iterdir()) if f.is_dir()]
 
     results: list[TripSettingsResponse] = []
-    for folder in sorted(root.iterdir()):
-        if not folder.is_dir():
-            continue
+    for folder in existing_dirs:
         try:
             with create_session_for_trip(folder.name) as db:
                 settings = db.query(TripSettings).first()
@@ -101,6 +107,14 @@ def list_trips() -> list[TripSettingsResponse]:
         except Exception:
             continue
     return results
+
+
+@router.get("/city-presets")
+async def lookup_city_presets(
+    q: str = Query("", description="Строка поиска базового города поездки"),
+) -> list[dict[str, Any]]:
+    """Автопоиск координат (`lat`, `lng`) и IANA `timezone` базового города за 0 вызовов платных API."""
+    return await search_city_presets(q)
 
 
 @router.post("", response_model=TripSettingsResponse)
@@ -332,14 +346,16 @@ async def upload_and_import_kml(
     try:
         stats = import_kml_to_trip(db, trip_dir, kml_bytes, updated_by=updated_by)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Ошибка парсинга KML: {exc}") from exc
+        raise HTTPException(status_code=400, detail=f"Ошибка парсинга KML/KMZ: {exc}") from exc
 
-    background_tasks.add_task(backfill_places_elevations, trip_slug)
+    settings = db.query(TripSettings).first()
+    if getattr(settings, "trip_mode", "roadtrip") != "city":
+        background_tasks.add_task(backfill_places_elevations, trip_slug)
     log_audit(
         db,
         updated_by,
         "import_kml",
-        f"Импорт KML: создано {stats['created']}, обновлено {stats['updated']}",
+        f"Импорт KML/KMZ: создано {stats['created']}, обновлено {stats['updated']}",
     )
     return {"status": "ok", **stats}
 

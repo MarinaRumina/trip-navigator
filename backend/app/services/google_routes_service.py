@@ -35,7 +35,11 @@ from app.services.elevation_walking import (
 )
 from app.services.google_maps_service import get_google_server_api_key
 from app.services.kml_importer import haversine_meters
-from app.services.quota_guard import QuotaExceededError, execute_with_quota_guard
+from app.services.quota_guard import (
+    QuotaExceededError,
+    execute_with_quota_guard,
+    get_cached_google_response,
+)
 
 GOOGLE_ROUTES_COMPUTE_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 GOOGLE_ELEVATION_URL = "https://maps.googleapis.com/maps/api/elevation/json"
@@ -180,8 +184,9 @@ def _extract_transit_summary(route_obj: dict[str, Any]) -> dict[str, Any]:
 async def resolve_points_elevations(
     trip_db: Session,
     coords_with_known_elev: list[tuple[float, float, float | None]],
+    allow_external_api: bool = False,
 ) -> list[float]:
-    """Возвращает высоты для цепочки точек, максимально используя `Place.elevation_m` и `elevation_cache` в `trip.db`."""
+    """Возвращает высоты для цепочки точек из `Place.elevation_m` и `elevation_cache`; в Google Elevation идет только при `allow_external_api=True`."""
     resolved: list[float | None] = []
     missing_indices: list[int] = []
 
@@ -199,12 +204,24 @@ async def resolve_points_elevations(
     if not missing_indices:
         return [float(h or 0.0) for h in resolved]
 
+    pts_to_query = [(coords_with_known_elev[i][0], coords_with_known_elev[i][1]) for i in missing_indices]
+    loc_param = "|".join(f"{lat:.5f},{lng:.5f}" for lat, lng in pts_to_query)
+    cache_key = "elevation:" + hashlib.sha256(loc_param.encode("utf-8")).hexdigest()[:20]
+
+    cached_elev_list = get_cached_google_response(trip_db, cache_key)
+    if isinstance(cached_elev_list, list) and len(cached_elev_list) == len(missing_indices):
+        for pos, target_idx in enumerate(missing_indices):
+            lat, lng, _ = coords_with_known_elev[target_idx]
+            val_h = float(cached_elev_list[pos])
+            resolved[target_idx] = val_h
+            save_cached_elevation(trip_db, lat, lng, val_h)
+        return [float(h if h is not None else 0.0) for h in resolved]
+
+    if not allow_external_api:
+        return [float(h if h is not None else 0.0) for h in resolved]
+
     api_key = get_google_server_api_key()
     if api_key:
-        pts_to_query = [(coords_with_known_elev[i][0], coords_with_known_elev[i][1]) for i in missing_indices]
-        loc_param = "|".join(f"{lat:.5f},{lng:.5f}" for lat, lng in pts_to_query)
-        cache_key = "elevation:" + hashlib.sha256(loc_param.encode("utf-8")).hexdigest()[:20]
-
         async def _fetch_google_elevation() -> list[float]:
             async with httpx.AsyncClient(timeout=6.0) as http_client:
                 resp = await http_client.get(
@@ -241,8 +258,9 @@ def _estimate_haversine_fallback_leg(
     mode: str,
     chain_coords: list[tuple[float, float]],
     elevations: list[float],
+    source_tag: str = "haversine_fallback",
 ) -> dict[str, Any]:
-    """Резервная оценка перехода (Haversine + рельеф), когда ключ Google не задан или квота исчерпана."""
+    """Локальная геометрическая оценка перехода (`Haversine * 1.3` + `elevation_cache`) за 0 внешних запросов."""
     total_raw_m = 0.0
     pos_gain_m = 0
     walk_minutes_sum = 0
@@ -257,11 +275,10 @@ def _estimate_haversine_fallback_leg(
         if h2 > h1:
             pos_gain_m += int(round(h2 - h1))
         if mode == "walk":
-            w_info = compute_walking_minutes_and_slope(seg_raw * WALK_PATH_FACTOR, h1, h2)
+            w_info = compute_walking_minutes_and_slope(seg_raw * 1.3, h1, h2)
             walk_minutes_sum += int(w_info["walk_min"])
 
-    path_factor = WALK_PATH_FACTOR if mode == "walk" else 1.32
-    dist_m = int(round(total_raw_m * path_factor))
+    dist_m = int(round(total_raw_m * 1.3))
 
     if dist_m <= 15:
         travel_min = 0
@@ -279,10 +296,10 @@ def _estimate_haversine_fallback_leg(
         "distance_m": dist_m,
         "elevation_gain_m": pos_gain_m if mode == "walk" else 0,
         "encoded_polyline": encode_google_polyline(chain_coords),
-        "transit_details": {"lines": [], "estimation_source": "haversine_fallback"}
+        "transit_details": {"lines": [], "estimation_source": source_tag}
         if mode == "transit"
-        else {"estimation_source": "haversine_fallback"},
-        "estimation_source": "haversine_fallback",
+        else {"estimation_source": source_tag},
+        "estimation_source": source_tag,
     }
 
 
@@ -294,21 +311,14 @@ async def compute_city_route_leg(
     via_points: list[dict[str, Any]] | None = None,
     trip_date_str: str | None = None,
     departure_hhmm: str | None = None,
+    allow_external_routes_api: bool = False,
 ) -> dict[str, Any]:
-    """Рассчитывает попарный переход `A -> B` с учетом `via`-точек, набора высоты и защиты квот `Quota Guard`.
+    """Рассчитывает попарный переход `A -> B` с защитой квот `Draft Leg Mode` (`allow_external_routes_api=False` по умолчанию).
 
-    Args:
-        trip_db (Session): Сессия `trip.db`.
-        transport_mode (str): `'walk'` | `'transit'` | `'taxi'`.
-        origin (tuple): `(lat, lng, elevation_m | None)` начальной точки.
-        destination (tuple): `(lat, lng, elevation_m | None)` конечной точки.
-        via_points (list[dict] | None): Список `{lat, lng, elevation_m, pause_duration_min}`.
-        trip_date_str (str | None): Дата дня `YYYY-MM-DD`.
-        departure_hhmm (str | None): Ориентировочное время выхода `HH:MM`.
-
-    Returns:
-        dict[str, Any]: Словарь с `duration_min`, `travel_duration_min`, `via_pause_min`, `distance_m`,
-        `elevation_gain_m`, `encoded_polyline`, `transit_details`, `leg_warnings`, `estimation_source`.
+    - Если точный сегмент уже есть в `google_api_cache` — возвращает его бесплатно без обращения в сеть.
+    - Если сегмента в кэше нет и `allow_external_routes_api=False` — мгновенно считает локальную оценку
+      `Haversine * 1.3` + `elevation_cache` с пометкой `estimation_source = 'draft_haversine'` (0 запросов к Google).
+    - Только при `allow_external_routes_api=True` обращается к `Google Routes API` и `Google Elevation API` через `Quota Guard`.
     """
     mode = (transport_mode or "walk").strip().lower()
     if mode not in _MODE_TO_GOOGLE_TRAVEL:
@@ -331,7 +341,11 @@ async def compute_city_route_leg(
     elevations: list[float] = [0.0] * len(chain_with_elev)
     elevation_gain_m = 0
     if mode == "walk":
-        elevations = await resolve_points_elevations(trip_db, chain_with_elev)
+        elevations = await resolve_points_elevations(
+            trip_db,
+            chain_with_elev,
+            allow_external_api=allow_external_routes_api,
+        )
         for i in range(len(elevations) - 1):
             if elevations[i + 1] > elevations[i]:
                 elevation_gain_m += int(round(elevations[i + 1] - elevations[i]))
@@ -345,10 +359,21 @@ async def compute_city_route_leg(
         departure_hhmm=departure_hhmm,
     )
 
-    api_key = get_google_server_api_key()
-    core_result: dict[str, Any] | None = None
+    # 1. Бесплатная проверка существующего локального кэша Google Routes
+    existing_cache = get_cached_google_response(trip_db, cache_key)
+    core_result: dict[str, Any] | None = (
+        dict(existing_cache) if isinstance(existing_cache, dict) else None
+    )
 
-    if api_key:
+    # 2. Черновой режим планирования: 0 обращений к внешним серверам Google
+    if core_result is None and not allow_external_routes_api:
+        core_result = _estimate_haversine_fallback_leg(
+            mode, chain_coords, elevations, source_tag="draft_haversine"
+        )
+
+    # 3. Явный точный расчет (allow_external_routes_api=True): защищенный вызов Google Routes API
+    api_key = get_google_server_api_key()
+    if core_result is None and allow_external_routes_api and api_key:
         field_mask = ROUTES_TRANSIT_FIELD_MASK if mode == "transit" else ROUTES_BASIC_FIELD_MASK
 
         async def _call_google_routes() -> dict[str, Any]:
@@ -416,13 +441,9 @@ async def compute_city_route_leg(
             core_result = None
 
     if core_result is None:
-        from app.services.quota_guard import get_cached_google_response
-
-        existing_cache = get_cached_google_response(trip_db, cache_key)
-        if isinstance(existing_cache, dict):
-            core_result = dict(existing_cache)
-        else:
-            core_result = _estimate_haversine_fallback_leg(mode, chain_coords, elevations)
+        core_result = _estimate_haversine_fallback_leg(
+            mode, chain_coords, elevations, source_tag="haversine_fallback"
+        )
 
     travel_min = int(core_result.get("travel_duration_min") or 0)
     # На крутом пешем подъеме учитываем дополнительное время по правилу Нейсмита, если Google дал плоскую оценку

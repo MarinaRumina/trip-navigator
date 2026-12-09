@@ -37,6 +37,7 @@ from app.schemas_v2 import (
     ReorderDayStopsRequest,
     RouteLegUpdateRequest,
 )
+from app.services.city_auto_grouper import auto_group_unassigned_places_into_days
 from app.services.city_weather_and_layers import (
     build_day_context_layers,
     find_nearby_open_now,
@@ -53,6 +54,39 @@ def _get_trip_day_or_404(db: Session, day_number: int) -> TripDay:
     if not day:
         raise HTTPException(status_code=404, detail=f"День #{day_number} не найден в календаре поездки")
     return day
+
+
+async def _build_full_day_context_response(
+    db: Session,
+    trip_day: TripDay,
+    allow_external_routes_api: bool = False,
+    target_leg_id: int | None = None,
+) -> dict[str, Any]:
+    """Пересчитывает таймлайн (по умолчанию в черновом режиме за 0 запросов Google) и прикрепляет слои `active_options` / `muted_places`."""
+    timeline_data = await recalculate_city_day_timeline(
+        db=db,
+        trip_day=trip_day,
+        allow_external_routes_api=allow_external_routes_api,
+        target_leg_id=target_leg_id,
+    )
+    planned_place_ids = {
+        int(st["place_id"])
+        for st in timeline_data["stops"]
+        if st.get("place_id") is not None
+    }
+    has_rain_risk = bool(
+        timeline_data["weather_and_daylight"].get("has_daytime_rain_risk", False)
+    )
+    layers_data = build_day_context_layers(
+        db=db,
+        trip_day=trip_day,
+        planned_place_ids=planned_place_ids,
+        has_rain_risk=has_rain_risk,
+    )
+    return {
+        **timeline_data,
+        **layers_data,
+    }
 
 
 @router.get("/days")
@@ -100,7 +134,7 @@ async def update_trip_day_meta(
     if "day_start_time" in payload and payload["day_start_time"]:
         trip_day.day_start_time = str(payload["day_start_time"]).strip()[:5]
     db.flush()
-    return await recalculate_city_day_timeline(db, trip_day)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
 
 
 @router.get("/days/{day_number}/context")
@@ -109,28 +143,65 @@ async def get_day_context_map_layers(
     day_number: int,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Возвращает полный контекст выбранного Дня N (`DayContextMapLayers`) за один запрос."""
+    """Возвращает полный контекст выбранного Дня N (`DayContextMapLayers`) за один запрос (в черновом/кэш режиме за 0 вызовов Google)."""
     _ = trip_slug
     trip_day = _get_trip_day_or_404(db, day_number)
-    timeline_data = await recalculate_city_day_timeline(db, trip_day)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
 
-    planned_place_ids = {
-        int(st["place_id"])
-        for st in timeline_data["stops"]
-        if st.get("place_id") is not None
-    }
-    has_rain_risk = bool(
-        timeline_data["weather_and_daylight"].get("has_daytime_rain_risk", False)
+
+@router.post("/days/{day_number}/calculate-exact-route")
+async def calculate_exact_city_day_route(
+    trip_slug: str,
+    day_number: int,
+    leg_id: Optional[int] = Query(None, description="Опциональный ID одного перехода для точечного уточнения"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Явно рассчитывает точные маршруты и высоты дня (или одного сегмента `leg_id`) через Google Routes / Elevation API."""
+    trip_day = _get_trip_day_or_404(db, day_number)
+    log_audit(
+        db,
+        "Марина",
+        "exact_route_calc",
+        f"Запрошен точный расчет маршрута Дня {day_number} ({trip_slug}, leg_id={leg_id})",
     )
-    layers_data = build_day_context_layers(
+    return await _build_full_day_context_response(
         db=db,
         trip_day=trip_day,
-        planned_place_ids=planned_place_ids,
-        has_rain_risk=has_rain_risk,
+        allow_external_routes_api=True,
+        target_leg_id=leg_id,
+    )
+
+
+@router.post("/days/auto-group-draft")
+async def run_draft_auto_grouping_by_days(
+    trip_slug: str,
+    active_day_number: int = Query(1, ge=1),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Черновая географическая автогруппировка нераспределенных локаций по дням поездки за `0` вызовов Google / LLM API."""
+    summary = auto_group_unassigned_places_into_days(db)
+    for d_num in summary["days_updated"]:
+        d_obj = db.query(TripDay).filter(TripDay.day_number == d_num).first()
+        if d_obj:
+            await recalculate_city_day_timeline(db, d_obj, allow_external_routes_api=False)
+    log_audit(
+        db,
+        "Марина",
+        "auto_group_draft",
+        f"Автогруппировка опций по дням ({trip_slug}): распределено {summary['assigned_count']}",
+    )
+    target_day = (
+        db.query(TripDay).filter(TripDay.day_number == active_day_number).first()
+        or db.query(TripDay).order_by(TripDay.day_number.asc()).first()
+    )
+    context_payload = (
+        await _build_full_day_context_response(db, target_day, allow_external_routes_api=False)
+        if target_day
+        else None
     )
     return {
-        **timeline_data,
-        **layers_data,
+        **summary,
+        "context": context_payload,
     }
 
 
@@ -201,7 +272,7 @@ async def add_stop_to_city_day(
     db.flush()
 
     log_audit(db, "Марина", "day_stop_add", f"Добавлена остановка в День {day_number} ({trip_slug})")
-    return await recalculate_city_day_timeline(db, trip_day)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
 
 
 @router.put("/days/{day_number}/stops/reorder")
@@ -230,7 +301,7 @@ async def reorder_city_day_stops(
             idx_cursor += 1
 
     db.flush()
-    return await recalculate_city_day_timeline(db, trip_day)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
 
 
 @router.patch("/days/{day_number}/stops/{stop_id}")
@@ -268,7 +339,39 @@ async def update_city_day_stop(
                 pl.visited_on_day_id = None
 
     db.flush()
-    return await recalculate_city_day_timeline(db, trip_day)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
+
+
+@router.post("/days/{day_number}/stops/{stop_id}/move-to-day")
+async def move_city_stop_to_another_day(
+    trip_slug: str,
+    day_number: int,
+    stop_id: int,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Переносит остановку `stop_id` из текущего дня в целевой день `target_day_number` в черновом режиме за `0` вызовов Google."""
+    _ = trip_slug
+    source_day = _get_trip_day_or_404(db, day_number)
+    target_day_num = int(payload.get("target_day_number") or 0)
+    target_day = _get_trip_day_or_404(db, target_day_num)
+
+    stop = (
+        db.query(DayStop)
+        .filter(DayStop.id == stop_id, DayStop.day_id == source_day.id)
+        .first()
+    )
+    if not stop:
+        raise HTTPException(status_code=404, detail="Остановка дня не найдена")
+
+    if target_day.id != source_day.id:
+        target_count = db.query(DayStop).filter(DayStop.day_id == target_day.id).count()
+        stop.day_id = target_day.id
+        stop.order_index = target_count
+        db.flush()
+        await recalculate_city_day_timeline(db, target_day, allow_external_routes_api=False)
+
+    return await _build_full_day_context_response(db, source_day, allow_external_routes_api=False)
 
 
 @router.delete("/days/{day_number}/stops/{stop_id}")
@@ -291,7 +394,7 @@ async def remove_city_day_stop(
 
     db.delete(stop)
     db.flush()
-    return await recalculate_city_day_timeline(db, trip_day)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
 
 
 @router.patch("/legs/{leg_id}")
@@ -338,7 +441,7 @@ async def update_route_leg_mode_and_vias(
                 )
             )
     db.flush()
-    return await recalculate_city_day_timeline(db, trip_day)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
 
 
 @router.get("/legs/{leg_id}/navigation-link")

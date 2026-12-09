@@ -32,6 +32,10 @@ export interface MapToolbarProps {
   nearMeMode: boolean;
   onSelectDay: (day: number | null, nearMe?: boolean) => void;
   tripStartDate?: string;
+  tripEndDate?: string;
+  isArchivedTrip?: boolean;
+  showArchivedGpsMarkers?: boolean;
+  onToggleArchivedGpsMarkers?: () => void;
   places?: Place[];
   todayIsoOverride?: string;
   totalDaysCount?: number;
@@ -209,6 +213,10 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   nearMeMode,
   onSelectDay,
   tripStartDate,
+  tripEndDate,
+  isArchivedTrip = false,
+  showArchivedGpsMarkers = false,
+  onToggleArchivedGpsMarkers,
   places,
   todayIsoOverride,
   totalDaysCount,
@@ -253,14 +261,22 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   );
 
   const { upcomingDays, archivedDays } = useMemo(
-    () =>
-      partitionTripDays(allTripDays, {
+    () => {
+      if (
+        isArchivedTrip ||
+        (tripEndDate &&
+          tripEndDate < (todayIsoOverride || new Date().toISOString().slice(0, 10)))
+      ) {
+        return { upcomingDays: allTripDays, archivedDays: [] };
+      }
+      return partitionTripDays(allTripDays, {
         tripStartDate,
         places,
         todayIso: todayIsoOverride,
         totalDays: allTripDays.length,
-      }),
-    [allTripDays, tripStartDate, places, todayIsoOverride]
+      });
+    },
+    [allTripDays, tripStartDate, tripEndDate, isArchivedTrip, places, todayIsoOverride]
   );
 
   // Автоматическая плавная докрутка ленты дней к выбранной кнопке дня
@@ -406,6 +422,26 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
               </div>
             )}
           </div>
+        )}
+        {/* Необязательный тумблер последней GPS-точки для завершенных архивных поездок (выкл. по умолчанию) */}
+        {isArchivedTrip && onToggleArchivedGpsMarkers && (
+          <button
+            type="button"
+            data-testid="toggle-archived-gps-btn"
+            aria-pressed={showArchivedGpsMarkers}
+            onClick={onToggleArchivedGpsMarkers}
+            title="В архивных поездках live-маркеры группы скрыты по умолчанию"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold border shrink-0 transition-colors ${
+              showArchivedGpsMarkers
+                ? "bg-accent text-accent-foreground border-border"
+                : "bg-surface hover:bg-muted text-muted-foreground border-border"
+            }`}
+          >
+            <Archive className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">
+              {showArchivedGpsMarkers ? "Скрыть GPS" : "Последний GPS"}
+            </span>
+          </button>
         )}
       </div>
 

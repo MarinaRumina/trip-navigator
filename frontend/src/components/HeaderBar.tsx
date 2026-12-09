@@ -38,6 +38,8 @@ export interface HeaderBarProps {
   activeTripSlug: string;
   onSelectTrip: (slug: string) => void;
   onCreateTrip: (name: string) => Promise<void>;
+  onOpenCreateTripWizard?: () => void;
+  onOpenTripHub?: () => void;
   onImportKml: (file: File) => Promise<void>;
   onEnrichPlacesAi?: () => Promise<void>;
   activeUser?: ParticipantName;
@@ -84,6 +86,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   activeTripSlug,
   onSelectTrip,
   onCreateTrip,
+  onOpenCreateTripWizard,
+  onOpenTripHub,
   onImportKml,
   onEnrichPlacesAi,
   userAccount = null,
@@ -156,20 +160,33 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         data-testid="header-bar-row"
         className="flex items-center justify-between flex-nowrap h-14 gap-2"
       >
-        {/* 1. Слева — только логотип и название TripPilot */}
+        {/* 1. Слева — логотип TripPilot (клик открывает Trip Hub, если подключен) */}
         <div
           data-testid="header-logo-group"
           className="flex items-center gap-2 shrink-0"
         >
-          <span className="inline-flex items-center gap-1.5 font-bold text-base text-primary tracking-tight whitespace-nowrap">
-            <Compass className="w-4 h-4 shrink-0" />
-            <span>{t.appTitle}</span>
-          </span>
+          {onOpenTripHub ? (
+            <button
+              type="button"
+              data-testid="header-open-hub-btn"
+              onClick={onOpenTripHub}
+              title="Открыть Trip Hub и Архив поездок"
+              className="inline-flex items-center gap-1.5 font-bold text-base text-primary hover:opacity-85 tracking-tight whitespace-nowrap"
+            >
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>{t.appTitle}</span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 font-bold text-base text-primary tracking-tight whitespace-nowrap">
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>{t.appTitle}</span>
+            </span>
+          )}
 
           <input
             ref={fileInputRef}
             type="file"
-            accept=".kml"
+            accept=".kml,.kmz"
             data-testid="kml-file-input"
             onChange={handleFileChange}
             className="hidden"
@@ -389,7 +406,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             trips={trips}
             activeTripSlug={activeTripSlug}
             onSelectTrip={onSelectTrip}
-            onOpenNewTrip={() => setShowNewTripPrompt((v) => !v)}
+            onOpenNewTrip={() => {
+              if (onOpenCreateTripWizard) {
+                onOpenCreateTripWizard();
+              } else {
+                setShowNewTripPrompt((v) => !v);
+              }
+            }}
+            onOpenTripHub={onOpenTripHub}
             onTriggerKmlUpload={() => fileInputRef.current?.click()}
             onEnrichPlacesAi={onEnrichPlacesAi}
             enrichProgress={enrichProgress}
@@ -405,7 +429,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             trips={trips}
             activeTripSlug={activeTripSlug}
             onSelectTrip={onSelectTrip}
-            onOpenNewTrip={() => setShowNewTripPrompt(true)}
+            onOpenNewTrip={() => {
+              if (onOpenCreateTripWizard) {
+                onOpenCreateTripWizard();
+              } else {
+                setShowNewTripPrompt(true);
+              }
+            }}
             onOpenTelegramSettings={onOpenTelegramSettings}
             theme={theme}
             onToggleTheme={onToggleTheme}

@@ -17,10 +17,12 @@ import {
   Link2,
   Map,
   RefreshCw,
+  Upload,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
+import { importKmlFile } from "../../api";
 import {
   addTripMemberByEmail,
   exchangeGoogleOfflineAuthCode,
@@ -69,6 +71,7 @@ export const TripImportsAndMembersModal: React.FC<
   onNotify,
 }) => {
   const [savedListUrl, setSavedListUrl] = useState(initialSavedListUrl || "");
+  const [kmlFile, setKmlFile] = useState<File | null>(null);
   const [oauthCode, setOauthCode] = useState("");
   const [voucherText, setVoucherText] = useState("");
   const [voucherFile, setVoucherFile] = useState<File | null>(null);
@@ -263,6 +266,41 @@ export const TripImportsAndMembersModal: React.FC<
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Синхр.</span>
+            </button>
+          </div>
+
+          {/* Импорт KML / KMZ файла прямо в пул опций за 0 платных вызовов */}
+          <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
+            <input
+              type="file"
+              data-testid="modal-kml-kmz-input"
+              accept=".kml,.kmz"
+              onChange={(e) => setKmlFile(e.target.files?.[0] || null)}
+              className="text-[11px] text-muted-foreground"
+            />
+            <button
+              type="button"
+              disabled={busyKey === "kml" || !kmlFile}
+              onClick={async () => {
+                if (!kmlFile) return;
+                setBusyKey("kml");
+                try {
+                  const res = await importKmlFile(tripSlug, kmlFile, "Марина");
+                  setKmlFile(null);
+                  onNotify(
+                    `KML/KMZ импортирован в пул опций: новых ${res.created}, обновлено ${res.updated}`
+                  );
+                  await onDataSynced();
+                } catch (err) {
+                  onNotify(`Ошибка KML/KMZ: ${(err as Error).message}`);
+                } finally {
+                  setBusyKey(null);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-card hover:bg-muted text-primary border border-border font-semibold disabled:opacity-50"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Импорт KML / KMZ</span>
             </button>
           </div>
         </section>

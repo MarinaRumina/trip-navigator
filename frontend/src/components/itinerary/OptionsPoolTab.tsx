@@ -10,9 +10,11 @@
  */
 import React, { useRef, useState } from "react";
 import {
+  Loader2,
   MapPin,
   Plus,
   Search,
+  Wand2,
   X,
 } from "lucide-react";
 import { Place } from "../../types";
@@ -30,10 +32,12 @@ import {
 
 export interface OptionsPoolTabProps {
   dayNumber: number;
+  allDayNumbers?: number[];
   activeOptions: Place[];
   allPlaces: Place[];
   plannedPlaceIds: Set<number>;
   isMapPinPlacementMode: boolean;
+  isAutoGrouping?: boolean;
   onToggleMapPinPlacementMode: () => void;
   onSearchAutocomplete: (
     query: string,
@@ -43,7 +47,8 @@ export interface OptionsPoolTabProps {
     suggestion: AutocompleteSuggestion,
     addToCurrentDay: boolean
   ) => Promise<void>;
-  onAddPlaceToDay: (placeId: number) => Promise<void>;
+  onAddPlaceToDay: (placeId: number, targetDayNumber?: number) => Promise<void>;
+  onRunAutoGroupDraft?: () => Promise<void>;
   onSelectOptionPlace: (place: Place) => void;
 }
 
@@ -52,14 +57,17 @@ export interface OptionsPoolTabProps {
  */
 export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
   dayNumber,
+  allDayNumbers = [1],
   activeOptions,
   allPlaces,
   plannedPlaceIds,
   isMapPinPlacementMode,
+  isAutoGrouping = false,
   onToggleMapPinPlacementMode,
   onSearchAutocomplete,
   onCreatePlaceFromSuggestion,
   onAddPlaceToDay,
+  onRunAutoGroupDraft,
   onSelectOptionPlace,
 }) => {
   const sessionManagerRef = useRef(new AutocompleteSessionManager());
@@ -208,6 +216,29 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
         )}
       </div>
 
+      {/* Кнопка локальной черновой автогруппировки по дням (0 платных запросов API) */}
+      {onRunAutoGroupDraft && poolSource.length > 0 && (
+        <button
+          type="button"
+          disabled={isAutoGrouping}
+          data-testid="run-draft-auto-group-btn"
+          onClick={onRunAutoGroupDraft}
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface hover:bg-muted text-foreground border border-border text-xs font-semibold transition-colors"
+        >
+          <span className="inline-flex items-center gap-1.5 text-primary font-bold">
+            {isAutoGrouping ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <Wand2 className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>Черновая автогруппировка по дням</span>
+          </span>
+          <span className="text-[10px] text-muted-foreground">
+            Локально • 0 API
+          </span>
+        </button>
+      )}
+
       {/* Чипсы фильтрации по категориям */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         <button
@@ -285,15 +316,39 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  data-testid={`add-option-to-day-${place.id}`}
-                  onClick={() => onAddPlaceToDay(place.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface hover:bg-accent hover:text-accent-foreground text-primary border border-border text-xs font-semibold shrink-0 transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>В Д{dayNumber}</span>
-                </button>
+                <div className="flex flex-col items-end gap-1 shrink-0">
+                  <button
+                    type="button"
+                    data-testid={`add-option-to-day-${place.id}`}
+                    onClick={() => onAddPlaceToDay(place.id, dayNumber)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface hover:bg-accent hover:text-accent-foreground text-primary border border-border text-xs font-semibold transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>В Д{dayNumber}</span>
+                  </button>
+
+                  {allDayNumbers.length > 1 && (
+                    <select
+                      aria-label={`Выбрать день для ${place.name}`}
+                      data-testid={`add-option-select-day-${place.id}`}
+                      value=""
+                      onChange={(e) => {
+                        const targetDay = Number(e.target.value);
+                        if (targetDay) {
+                          void onAddPlaceToDay(place.id, targetDay);
+                        }
+                      }}
+                      className="bg-surface text-muted-foreground hover:text-foreground border border-border rounded-lg px-1.5 py-0.5 text-[10px] font-semibold"
+                    >
+                      <option value="">Другой день...</option>
+                      {allDayNumbers.map((d) => (
+                        <option key={d} value={d}>
+                          + В День {d}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               </div>
             );
           })

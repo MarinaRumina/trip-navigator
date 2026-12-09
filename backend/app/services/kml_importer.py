@@ -10,21 +10,24 @@
 - Автоматическое заполнение `rating`, `reviews_count` и `price_level`.
 """
 
+import io
 import json
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+import zipfile
 from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 from typing import Any
 from sqlalchemy.orm import Session
 
-from app.models import Place
+from app.models import Place, TripSettings
 from app.services.kml_branches_and_parking import (
     assign_branches_and_defaults,
      extract_explicit_branch_option,
     parse_kml_style_icon,
 )
+from app.services.place_layers import sync_place_categories_in_db
 from app.services.place_metadata import enrich_place_metadata
 
 KML_NS = {"kml": "http://www.opengis.net/kml/2.2"}
@@ -342,23 +345,43 @@ def analyze_place_semantics(
     }
 
 
+def extract_kml_xml_bytes(raw_bytes: bytes) -> bytes:
+    """Извлекает XML-байты KML из обычного `.kml` или сжатого `.kmz` (ZIP-архива с `doc.kml`)."""
+    if raw_bytes[:4] == b"PK\x03\x04":
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            kml_names = [n for n in zf.namelist() if n.lower().endswith(".kml")]
+            if not kml_names:
+                raise ValueError("Внутри KMZ-архива не найден файл .kml")
+            return zf.read(kml_names[0])
+    return raw_bytes
+
+
 def import_kml_to_trip(
     db: Session,
     trip_dir: Path,
     kml_bytes: bytes,
     updated_by: str = "System",
+    force_city_pool: bool | None = None,
 ) -> dict[str, int]:
-    """Импортирует KML-файл в БД поездки с анализом `<styleUrl>`, веток и связкой парковок."""
+    """Импортирует `.kml` или `.kmz` файл в БД поездки (в пул опций с `user_notes` для `city` и с ветками/парковками для `roadtrip`)."""
+    xml_bytes = extract_kml_xml_bytes(kml_bytes)
     trip_dir.mkdir(parents=True, exist_ok=True)
     places_dir = trip_dir / "places"
     places_dir.mkdir(parents=True, exist_ok=True)
-    (trip_dir / "source_map.kml").write_bytes(kml_bytes)
+    (trip_dir / "source_map.kml").write_bytes(xml_bytes)
+
+    settings = db.query(TripSettings).first()
+    is_city_mode = (
+        force_city_pool
+        if force_city_pool is not None
+        else (getattr(settings, "trip_mode", "roadtrip") == "city")
+    )
 
     for demo_place in db.query(Place).filter(Place.slug.in_(DEMO_SEED_SLUGS)).all():
         db.delete(demo_place)
     db.flush()
 
-    root = ET.fromstring(kml_bytes)
+    root = ET.fromstring(xml_bytes)
     pre_existing = list(db.query(Place).all())
     matched_ids: set[int] = set()
     all_slugs: set[str] = {p.slug for p in pre_existing}
@@ -366,7 +389,10 @@ def import_kml_to_trip(
     stats = {"created": 0, "updated": 0, "total_parsed": 0}
     day_folder_seq = 0
 
-    for folder in root.findall(".//kml:Folder", KML_NS):
+    folders = root.findall(".//kml:Folder", KML_NS)
+    containers = folders if folders else [root]
+
+    for folder in containers:
         folder_name_el = folder.find("kml:name", KML_NS)
         folder_name = (
             folder_name_el.text.strip()
@@ -374,7 +400,9 @@ def import_kml_to_trip(
             else "Основной"
         )
         raw_day, folder_cat = detect_day_and_category(folder_name, fallback_day=0)
-        if raw_day > 0:
+        if is_city_mode:
+            day_number = 0
+        elif raw_day > 0:
             day_number = raw_day
             day_folder_seq = max(day_folder_seq, raw_day)
         elif folder_cat == "main":
@@ -383,8 +411,13 @@ def import_kml_to_trip(
         else:
             day_number = 0
 
+        placemarks = (
+            folder.findall("kml:Placemark", KML_NS)
+            if folders
+            else folder.findall(".//kml:Placemark", KML_NS)
+        )
         parsed_items: list[dict[str, Any]] = []
-        for idx, pm in enumerate(folder.findall("kml:Placemark", KML_NS), start=1):
+        for idx, pm in enumerate(placemarks, start=1):
             name_el = pm.find("kml:name", KML_NS)
             coord_el = pm.find(".//kml:Point/kml:coordinates", KML_NS)
             if name_el is None or coord_el is None or not coord_el.text:
@@ -458,17 +491,19 @@ def import_kml_to_trip(
                 matched.name = name
                 matched.lat = lat
                 matched.lng = lng
-                if matched.status != "postponed":
+                if not is_city_mode and matched.status != "postponed":
                     matched.day_number = day_number
                 matched.sort_order = idx
                 matched.layer_category = sem["layer_category"]
-                matched.is_optional = sem["is_optional"]
-                matched.branch_group = sem["branch_group"]
-                matched.branch_option = sem["branch_option"]
+                matched.is_optional = True if is_city_mode else sem["is_optional"]
+                matched.branch_group = None if is_city_mode else sem["branch_group"]
+                matched.branch_option = None if is_city_mode else sem["branch_option"]
                 matched.transport_mode = sem["transport_mode"]
                 matched.planned_duration_min = sem["planned_duration_min"]
                 matched.requires_daylight = sem["requires_daylight"]
-                matched.is_active_in_route = sem["is_active_in_route"]
+                matched.is_active_in_route = False if is_city_mode else sem["is_active_in_route"]
+                if is_city_mode and clean_desc and not (matched.user_notes or "").strip():
+                    matched.user_notes = clean_desc
                 if matched.rating is None:
                     matched.rating = sem["rating"]
                 matched.reviews_count = sem["reviews_count"]
@@ -495,15 +530,16 @@ def import_kml_to_trip(
                     name=name,
                     lat=lat,
                     lng=lng,
-                    day_number=day_number,
+                    day_number=0 if is_city_mode else day_number,
                     sort_order=idx,
                     layer_category=sem["layer_category"],
-                    is_optional=sem["is_optional"],
-                    branch_group=sem["branch_group"],
-                    branch_option=sem["branch_option"],
+                    is_optional=True if is_city_mode else sem["is_optional"],
+                    branch_group=None if is_city_mode else sem["branch_group"],
+                    branch_option=None if is_city_mode else sem["branch_option"],
                     transport_mode=sem["transport_mode"],
                     status="planned",
-                    is_active_in_route=sem["is_active_in_route"],
+                    visit_status="unvisited",
+                    is_active_in_route=False if is_city_mode else sem["is_active_in_route"],
                     is_unplanned=False,
                     requires_daylight=sem["requires_daylight"],
                     planned_duration_min=sem["planned_duration_min"],
@@ -513,6 +549,8 @@ def import_kml_to_trip(
                     has_wc=bool(sem.get("has_wc", False)),
                     has_coffee=bool(sem.get("has_coffee", False)),
                     external_links_json=json.dumps(links, ensure_ascii=False),
+                    user_notes=clean_desc if (is_city_mode and clean_desc) else None,
+                    source="kml_import" if is_city_mode else "manual",
                     created_by=updated_by,
                     updated_by=updated_by,
                 )
@@ -529,9 +567,21 @@ def import_kml_to_trip(
 
         db.flush()
         for item in parsed_items:
-            partner = item.get("linked_partner_item")
             orm_pl = item.get("orm_place")
-            if orm_pl is not None and partner is not None and partner.get("orm_place") is not None:
+            if orm_pl is not None:
+                sync_place_categories_in_db(
+                    db,
+                    orm_pl.id,
+                    None,
+                    fallback_layer_category=orm_pl.layer_category,
+                )
+            partner = item.get("linked_partner_item")
+            if (
+                not is_city_mode
+                and orm_pl is not None
+                and partner is not None
+                and partner.get("orm_place") is not None
+            ):
                 orm_pl.linked_place_id = partner["orm_place"].id
 
     db.commit()

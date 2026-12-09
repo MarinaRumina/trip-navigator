@@ -17,8 +17,10 @@ import {
   Clock,
   CloudRain,
   GripVertical,
+  Loader2,
   Lock,
   MapPin,
+  Route,
   Trash2,
 } from "lucide-react";
 import { Place } from "../../types";
@@ -34,13 +36,19 @@ import { RouteLegCard } from "./RouteLegCard";
 
 export interface CityDayTimelineTabProps {
   dayNumber: number;
+  allDayNumbers?: number[];
   dayStartTime: string;
   stops: CityDayStop[];
   legs: CityRouteLeg[];
+  draftLegsCount?: number;
+  isCalculatingExactRoute?: boolean;
   placesById: Record<number, Place>;
   availableViaCandidates: Place[];
   selectedPlaceId: number | null;
   onChangeDayStartTime: (nextTime: string) => Promise<void>;
+  onCalculateExactDayRoute?: () => Promise<void>;
+  onCalculateExactLeg?: (legId: number) => Promise<void>;
+  onMoveStopToDay?: (stopId: number, targetDayNumber: number) => Promise<void>;
   onSelectStopFromList: (stop: CityDayStop) => void;
   onOpenPlaceDetail: (placeId: number) => void;
   onReorderStops: (orderedStopIds: number[]) => Promise<void>;
@@ -67,13 +75,19 @@ export interface CityDayTimelineTabProps {
  */
 export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
   dayNumber,
+  allDayNumbers = [1],
   dayStartTime,
   stops,
   legs,
+  draftLegsCount = 0,
+  isCalculatingExactRoute = false,
   placesById,
   availableViaCandidates,
   selectedPlaceId,
   onChangeDayStartTime,
+  onCalculateExactDayRoute,
+  onCalculateExactLeg,
+  onMoveStopToDay,
   onSelectStopFromList,
   onOpenPlaceDetail,
   onReorderStops,
@@ -116,19 +130,50 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
 
   return (
     <div data-testid="city-day-timeline-tab" className="p-3 space-y-2.5">
-      {/* Панель времени старта дня */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-border text-xs">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+      {/* Панель времени старта дня и явная кнопка точного расчета маршрута дня */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-border text-xs">
+        <div className="inline-flex items-center gap-1.5">
           <Clock className="w-3.5 h-3.5 text-primary" />
-          <span>Старт Дня {dayNumber}:</span>
-        </span>
-        <input
-          type="time"
-          aria-label="Время старта дня"
-          value={dayStartTime || "09:00"}
-          onChange={(e) => onChangeDayStartTime(e.target.value)}
-          className="bg-card text-foreground border border-border rounded-lg px-2 py-1 text-xs font-semibold"
-        />
+          <span className="font-semibold text-foreground">
+            Старт Д{dayNumber}:
+          </span>
+          <input
+            type="time"
+            aria-label="Время старта дня"
+            value={dayStartTime || "09:00"}
+            onChange={(e) => onChangeDayStartTime(e.target.value)}
+            className="bg-card text-foreground border border-border rounded-lg px-2 py-1 text-xs font-semibold"
+          />
+        </div>
+
+        {onCalculateExactDayRoute && legs.length > 0 && (
+          <button
+            type="button"
+            disabled={isCalculatingExactRoute}
+            data-testid="calculate-exact-day-route-btn"
+            onClick={onCalculateExactDayRoute}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold border transition-colors ${
+              draftLegsCount > 0
+                ? "bg-accent text-accent-foreground border-border shadow-sm"
+                : "bg-card hover:bg-muted text-foreground border-border"
+            }`}
+          >
+            {isCalculatingExactRoute ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <Route className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>Рассчитать точный маршрут</span>
+            {draftLegsCount > 0 && (
+              <span
+                data-testid="draft-legs-count-badge"
+                className="px-1.5 py-0.5 rounded-full bg-card text-foreground text-[10px]"
+              >
+                {draftLegsCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {stops.length === 0 ? (
@@ -227,8 +272,31 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Правая часть: кнопки порядка и возврат в пул опций */}
+                  {/* Правая часть: перенос в другой день, кнопки порядка и возврат в пул опций */}
                   <div className="flex items-center gap-1 shrink-0">
+                    {!isAnchor && onMoveStopToDay && allDayNumbers.length > 1 && (
+                      <select
+                        aria-label="Перенести остановку в другой день"
+                        data-testid={`move-stop-day-select-${stop.id}`}
+                        value=""
+                        onChange={(e) => {
+                          const targetDay = Number(e.target.value);
+                          if (targetDay && targetDay !== dayNumber) {
+                            void onMoveStopToDay(stop.id, targetDay);
+                          }
+                        }}
+                        className="bg-surface text-foreground border border-border rounded-lg px-1.5 py-1 text-[11px] font-semibold"
+                      >
+                        <option value="">В день...</option>
+                        {allDayNumbers
+                          .filter((d) => d !== dayNumber)
+                          .map((d) => (
+                            <option key={d} value={d}>
+                              В День {d}
+                            </option>
+                          ))}
+                      </select>
+                    )}
                     {!isAnchor && (
                       <>
                         <button
@@ -356,6 +424,7 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                   onChangeMode={onChangeLegMode}
                   onUpdateViaPoints={onUpdateLegViaPoints}
                   onOpenLiveNavigation={onOpenLiveNavigation}
+                  onCalculateExactLeg={onCalculateExactLeg}
                   onOpenViaPlaceDetails={onOpenPlaceDetail}
                 />
               )}

@@ -56,13 +56,20 @@ export async function fetchTrips(): Promise<TripSettings[]> {
   return requestJson<TripSettings[]>("/api/trips");
 }
 
-/** Создает новую поездку. */
+/** Создает новую поездку (`city` по умолчанию в v2 или `roadtrip`). */
 export async function createNewTrip(payload: {
   name: string;
   slug?: string;
+  trip_mode?: "city" | "roadtrip";
+  map_provider?: "google" | "leaflet";
+  base_city_name?: string | null;
+  base_lat?: number | null;
+  base_lng?: number | null;
+  timezone?: string;
   base_currency?: CurrencyCode;
   start_date?: string;
   end_date?: string;
+  google_saved_list_url?: string | null;
 }): Promise<TripSettings> {
   return requestJson<TripSettings>("/api/trips", {
     method: "POST",

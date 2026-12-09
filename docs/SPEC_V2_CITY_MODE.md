@@ -482,6 +482,9 @@ trip-navigator/
 │       │   ├── ConflictDecisionCard.tsx         # Базовая карточка разрешения конфликтов
 │       │   ├── PlaceCardModal.tsx               # Модальное окно / шторка деталей локации
 │       │   ├── CityModeWorkspace.tsx            # Единое рабочее пространство City Mode (постоянно смонтированная карта + Split-View / 3-snap Bottom Sheet)
+│       │   ├── hub/                             # Стартовый хаб поездок, архив и двухшаговый Визард создания поездки
+│       │   │   ├── TripHubView.tsx              # Экран Trip Hub на фоне карты (активные/будущие поездки и Архив прошлых поездок)
+│       │   │   └── CreateTripWizardModal.tsx    # 2-шаговый визард (параметры + автопоиск города -> импорт Google List / KML-KMZ / Броней)
 │       │   ├── map/                             # Подкомпоненты гибридного движка карт v2
 │       │   │   ├── MapViewport.tsx              # Постоянно смонтированный фасад карты с мягким фоллбэком Google Maps -> Leaflet
 │       │   │   ├── GoogleMapAdapter.tsx         # Адаптер Google Maps JS API + векторные мультикатегорийные пины
@@ -505,7 +508,8 @@ trip-navigator/
 │           ├── utils_and_hooks.test.tsx         # Существующие тесты утилит и хуков
 │           ├── components.test.tsx              # Существующие тесты UI-компонентов (roadtrip)
 │           ├── city_layers_and_zoom.test.tsx    # Тесты фильтрации слоев Дня N, мультикатегорий и блокировки скачков зума
-│           └── city_timeline_and_tickets.test.tsx # Тесты RouteLegCard, suggested_fixes, session_token в Autocomplete и офлайн Cache Storage
+│           ├── city_timeline_and_tickets.test.tsx # Тесты RouteLegCard, suggested_fixes, session_token в Autocomplete и офлайн Cache Storage
+│           └── trip_hub_and_draft_routes.test.tsx # Тесты Trip Hub, архива, Визарда создания поездки и чернового режима переходов Draft Leg Mode
 └── docs/
     ├── README.md                                # Оглавление базы знаний проекта
     ├── SPEC_V2_CITY_MODE.md                     # Архитектурная спецификация TripPilot 2.0
@@ -526,6 +530,7 @@ trip-navigator/
 - [x] Зум карты остается неподвижным при кликах по пинам и открытии карточек (`useMapZoomLock`), а экземпляр карты постоянно смонтирован в DOM (`0` лишних `Map Load`).
 - [x] В каждом переходе (`RouteLeg`) независимо переключается `Пешком / Транспорт / Такси`, пересчитывается `ETA` всего дня и подсвечиваются конфликты с выходными, сиестой, `last_entry` и последними рейсами транспорта с решениями `suggested_fixes` в 1 клик.
 - [x] PDF и изображения QR-кодов из `Ticket Vault` кэшируются через `Cache Storage API` и открываются на смартфоне в авиарежиме.
+- [x] Умный старт без хардкода `slovakia-2026` (`Trip Hub` + «Архив прошлых поездок» с открытием на Дне 1 и скрытыми по умолчанию live-GPS маркерами, двухшаговый Визард с импортом KML/KMZ, локальная автогруппировка по дням и черновой режим `Draft Leg Mode` с `0` вызовов Google API при перестановках до нажатия «Рассчитать точный маршрут»).
 
 ### Бэклог следующих этапов (`v2.x`)
 - [ ] Динамическое получение официальных курсов валют в реальном времени + сохранение исторического курса на `payment_date` с офлайн-кэшем вместо зашитых констант в конфиге.

@@ -39,6 +39,8 @@ load_deterministic_env_files()
 
 DEFAULT_DATA_DIR = BASE_PROJECT_DIR / "data" / "trips"
 
+# Legacy-константы обратной совместимости (используются только мигратором v1->v2
+# и изолированным фоллбэком старых pytest-тестов; не создают поездку насильно в проде)
 DEFAULT_TRIP_SLUG = os.getenv("DEFAULT_TRIP_SLUG", "slovakia-2026")
 DEFAULT_TRIP_NAME = "Словакия 2026"
 DEFAULT_BASE_CURRENCY = "EUR"

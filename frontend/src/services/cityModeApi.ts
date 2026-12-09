@@ -8,6 +8,7 @@ import { Place, TripSettings } from "../types";
 import {
   AutocompleteSuggestion,
   CityLegViaPoint,
+  CityPresetItem,
   CityTransportMode,
   CityTripDaySummary,
   DayContextResponse,
@@ -53,6 +54,56 @@ export async function patchTripSettingsV2(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+/** Ищет координаты и timezone базового города без расхода платных квот (`GET /api/trips/city-presets`). */
+export async function fetchCityPresets(query: string): Promise<CityPresetItem[]> {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  return requestCityJson<CityPresetItem[]>(`/api/trips/city-presets${qs}`);
+}
+
+/** Явно рассчитывает точный маршрут и высоты дня (или одного сегмента `legId`) через Google Routes / Elevation API. */
+export async function calculateExactCityDayRoute(
+  tripSlug: string,
+  dayNumber: number,
+  legId?: number
+): Promise<DayContextResponse> {
+  const qs = legId !== undefined ? `?leg_id=${legId}` : "";
+  return requestCityJson<DayContextResponse>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/calculate-exact-route${qs}`,
+    { method: "POST" }
+  );
+}
+
+/** Переносит остановку из `dayNumber` в другой день `targetDayNumber` в черновом режиме за 0 вызовов Google. */
+export async function moveCityStopToDay(
+  tripSlug: string,
+  dayNumber: number,
+  stopId: number,
+  targetDayNumber: number
+): Promise<DayContextResponse> {
+  return requestCityJson<DayContextResponse>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/stops/${stopId}/move-to-day`,
+    {
+      method: "POST",
+      body: JSON.stringify({ target_day_number: targetDayNumber }),
+    }
+  );
+}
+
+/** Запускает локальную черновую автогруппировку нераспределенных опций по дням поездки (`0` вызовов API). */
+export async function runDraftAutoGroupingByDays(
+  tripSlug: string,
+  activeDayNumber: number
+): Promise<{
+  assigned_count: number;
+  days_updated: number[];
+  context: DayContextResponse | null;
+}> {
+  return requestCityJson(
+    `/api/trips/${tripSlug}/days/auto-group-draft?active_day_number=${activeDayNumber}`,
+    { method: "POST" }
+  );
 }
 
 /** Загружает календарь всех дней поездки (`GET /api/trips/{slug}/days`). */

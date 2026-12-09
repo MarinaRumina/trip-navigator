@@ -15,6 +15,7 @@ import {
   Mountain,
   Navigation,
   Plus,
+  Route,
   TrainFront,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ export interface RouteLegCardProps {
   onChangeMode: (legId: number, mode: CityTransportMode) => Promise<void>;
   onUpdateViaPoints: (legId: number, viaPoints: CityLegViaPoint[]) => Promise<void>;
   onOpenLiveNavigation: (legId: number) => Promise<void>;
+  onCalculateExactLeg?: (legId: number) => Promise<void>;
   onOpenViaPlaceDetails?: (placeId: number) => void;
 }
 
@@ -65,6 +67,7 @@ export const RouteLegCard: React.FC<RouteLegCardProps> = ({
   onChangeMode,
   onUpdateViaPoints,
   onOpenLiveNavigation,
+  onCalculateExactLeg,
   onOpenViaPlaceDetails,
 }) => {
   const [isAddingVia, setIsAddingVia] = useState(false);
@@ -73,6 +76,9 @@ export const RouteLegCard: React.FC<RouteLegCardProps> = ({
 
   const distKm = leg.distance_m ? (leg.distance_m / 1000).toFixed(2) : "0.0";
   const transitLines = leg.transit_details?.lines || [];
+  const isDraftLeg =
+    leg.estimation_source === "draft_haversine" ||
+    leg.estimation_source === "haversine_fallback";
 
   const handleAddVia = async () => {
     const pid = Number(selectedViaPlaceId);
@@ -126,11 +132,33 @@ export const RouteLegCard: React.FC<RouteLegCardProps> = ({
           })}
         </div>
 
-        {/* Метрики времени, дистанции, подъема и кнопка «В путь» */}
-        <div className="flex items-center gap-2 ms-auto">
+        {/* Метрики времени, дистанции, подъема, статус черновика и кнопка «В путь» */}
+        <div className="flex flex-wrap items-center gap-1.5 ms-auto">
           <span className="font-semibold text-foreground">
+            {isDraftLeg ? "~" : ""}
             {leg.duration_min ?? 0} мин • {distKm} км
           </span>
+          {isDraftLeg && (
+            <span
+              data-testid={`leg-${leg.id}-draft-badge`}
+              title="Локальная черновая оценка Haversine * 1.3 (0 запросов к Google API)"
+              className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-amber-500"
+            >
+              Черновик
+            </span>
+          )}
+          {isDraftLeg && onCalculateExactLeg && (
+            <button
+              type="button"
+              data-testid={`leg-${leg.id}-calc-exact-btn`}
+              onClick={() => onCalculateExactLeg(leg.id)}
+              title="Рассчитать точный переход через Google Routes API"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border text-[11px] font-semibold"
+            >
+              <Route className="w-3 h-3" />
+              <span>Уточнить</span>
+            </button>
+          )}
           {leg.elevation_gain_m !== null && leg.elevation_gain_m > 0 && (
             <span
               data-testid={`leg-${leg.id}-elevation`}

@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 60 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 22 модульных и компонентных теста на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 63 модульных и интеграционных теста (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 26 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -128,7 +128,12 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 ### 2.13. [`backend/tests/test_city_timeline_and_legs.py`](../backend/tests/test_city_timeline_and_legs.py) (3 теста попарных `route_legs`, таймлайна, слоев Дня N и радара `nearby-now`)
 57. [`test_google_routes_modes_time_bucketing_via_pause_steep_climb_and_quota_fallback`](../backend/tests/test_city_timeline_and_legs.py) — проверяет `walk`/`transit`/`taxi` (`TRAFFIC_UNAWARE`), бакетирование кэша `transit`, паузы на `via`-точках, подъем `> 60 м` (`steep_climb`) и Haversine-фоллбэк при `QuotaExceededError`.
 58. [`test_cascade_timeline_siesta_last_entry_last_train_cross_day_visited_and_suggested_fixes`](../backend/tests/test_city_timeline_and_legs.py) — проверяет день смены жилья, конфликты `siesta_overlap`, `missed_last_entry`, `after_last_transit`, кросс-дневной `already_visited_other_day`, Deep Link живой навигации и генерацию точечных `suggested_fixes` (`switch_leg_mode`, `swap_stops`, `replace_with_option`).
-59. [`test_day_context_layers_remote_excursion_weather_nearby_now_and_roadtrip_compat`](../backend/tests/test_city_timeline_and_legs.py) — проверяет `DayContextMapLayers` (`active_options` vs `muted_places`), локальный прогноз погоды для выездной локации `> 10 км`, радар `nearby-now` и отсутствие регрессий на `slovakia-2026` (`roadtrip`).
+60. [`test_day_context_layers_remote_excursion_weather_nearby_now_and_roadtrip_compat`](../backend/tests/test_city_timeline_and_legs.py) — проверяет `DayContextMapLayers` (`active_options` vs `muted_places`), локальный прогноз погоды для выездной локации `> 10 км`, радар `nearby-now` и отсутствие регрессий на `slovakia-2026` (`roadtrip`).
+
+### 2.14. [`backend/tests/test_stage6_hub_kml_draft_routes.py`](../backend/tests/test_stage6_hub_kml_draft_routes.py) (3 теста Этапа 6: Trip Hub, KMZ в City, автогруппировка и защита квот `Draft Leg Mode`)
+61. [`test_no_forced_slovakia_trip_and_city_presets_lookup`](../backend/tests/test_stage6_hub_kml_draft_routes.py) — проверяет отсутствие насильного создания `slovakia-2026` при чистом старте или наличии других поездок, а также автопоиск координат и `timezone` города через `GET /api/trips/city-presets`.
+62. [`test_kmz_import_into_city_trip_options_pool_and_local_auto_grouping`](../backend/tests/test_stage6_hub_kml_draft_routes.py) — проверяет импорт сжатого `.kmz` архива в пул опций `city`-поездки с записью описаний в `user_notes` и локальную автогруппировку по дням (`POST /days/auto-group-draft`) с учетом `closed_weekdays`.
+63. [`test_draft_leg_mode_zero_google_calls_on_mutations_and_exact_route_on_demand`](../backend/tests/test_stage6_hub_kml_draft_routes.py) — доказывает строгие `0` сетевых вызовов к `routes.googleapis.com` и `maps.googleapis.com/maps/api/elevation` при серии `POST /stops`, `PUT /stops/reorder` и `move-to-day` (`estimation_source='draft_haversine'`), и точный расчет полилайна только по явному `POST /days/{day}/calculate-exact-route`.
 
 ---
 
@@ -160,3 +165,7 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 19–20. `RouteLegCard и разрешение конфликтов suggested_fixes` — проверяют переключение режима транспорта на сегменте, предупреждение крутого подъема `steep_climb` (`+84 м`), кросс-дневной статус «Уже посещено в День 1» и применение `suggested_fixes` в 1 клик.
 21. `Places Autocomplete с единым session_token` — проверяет, что `OptionsPoolTab` передает строго один и тот же `session_token` на все нажатия клавиш в сессии поиска и сбрасывает его только после выбора конкретной подсказки.
 22. `Ticket Vault и офлайн Cache Storage API` — проверяет сохранение загруженного PDF/QR билета в браузерный `Cache Storage API` (`trippilot-ticket-vault-v2`) и его успешное открытие в авиарежиме при отключенной сети.
+
+### 3.5. [`frontend/src/__tests__/trip_hub_and_draft_routes.test.tsx`](../frontend/src/__tests__/trip_hub_and_draft_routes.test.tsx) (4 теста Этапа 6: Trip Hub, Архив, Визард и Draft Leg Mode)
+23–24. `Умный выбор стартовой поездки и Архив` — проверяют `resolveInitialTripEntry` (текущая поездка на сегодняшнем дне, ближайшая будущая на Дне 1, только архивные или 0 поездок -> `Trip Hub`), открытие архивной поездки строго на Дне 1 и скрытие live-GPS маркеров по умолчанию (`toggle-archived-gps-btn`).
+25–26. `Визард создания поездки и UI чернового/точного маршрута` — проверяют переход Шаг 1 -> Шаг 2 (вкладки Список Google, `KML / KMZ`, Отели и Рейсы) в `CreateTripWizardModal`, кнопку «Рассчитать точный маршрут» с бейджем черновых переходов, перенос остановки в другой день и кнопку «Черновая автогруппировка по дням».

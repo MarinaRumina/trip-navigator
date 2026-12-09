@@ -8,7 +8,7 @@
  *   движении `Bottom Sheet`, смене вкладок и переходе в `Walk Mode` (0 повторных `Map Load`).
  */
 import React, { useEffect, useState } from "react";
-import { MapPin } from "lucide-react";
+import { BookOpen, MapPin, Plus, X } from "lucide-react";
 import { SupportedLocale } from "../../types";
 import {
   CityMapLayerId,
@@ -42,6 +42,11 @@ export interface MapViewportProps {
   onCancelMapPinMode: () => void;
   onSelectPin: (pin: ResolvedCityMapPin) => void;
   onMapPinDrop: (lat: number, lng: number) => void;
+  quickAssignOptionPin?: ResolvedCityMapPin | null;
+  allDayNumbers?: number[];
+  onQuickAddOptionToDay?: (placeId: number, dayNum: number) => Promise<void>;
+  onOpenOptionDetails?: (placeId: number) => void;
+  onDismissQuickOption?: () => void;
   isWalkMode?: boolean;
   locale?: SupportedLocale;
 }
@@ -67,6 +72,11 @@ export const MapViewport: React.FC<MapViewportProps> = ({
   onCancelMapPinMode,
   onSelectPin,
   onMapPinDrop,
+  quickAssignOptionPin = null,
+  allDayNumbers = [1],
+  onQuickAddOptionToDay,
+  onOpenOptionDetails,
+  onDismissQuickOption,
   isWalkMode = false,
   locale = "ru",
 }) => {
@@ -112,6 +122,61 @@ export const MapViewport: React.FC<MapViewportProps> = ({
           >
             Отмена
           </button>
+        </div>
+      )}
+
+      {!isWalkMode && quickAssignOptionPin?.placeId && (
+        <div
+          data-testid="map-option-quick-assign-card"
+          className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card/95 backdrop-blur-md border border-border shadow-xl p-3 space-y-2 text-xs"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-bold text-foreground truncate">
+                {quickAssignOptionPin.title}
+              </div>
+              {quickAssignOptionPin.place?.user_notes && (
+                <p className="text-[11px] text-muted-foreground truncate">
+                  {quickAssignOptionPin.place.user_notes}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Закрыть попап пина"
+              onClick={onDismissQuickOption}
+              className="p-1 rounded-lg bg-surface text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {allDayNumbers.map((d) => (
+              <button
+                key={d}
+                type="button"
+                data-testid={`quick-assign-pin-day-${d}`}
+                onClick={() =>
+                  onQuickAddOptionToDay?.(quickAssignOptionPin.placeId!, d)
+                }
+                className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-accent text-accent-foreground font-bold text-[11px]"
+              >
+                <Plus className="w-3 h-3" />
+                <span>В Д{d}</span>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              data-testid="quick-assign-open-details-btn"
+              onClick={() => onOpenOptionDetails?.(quickAssignOptionPin.placeId!)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-semibold ms-auto"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Детали</span>
+            </button>
+          </div>
         </div>
       )}
 

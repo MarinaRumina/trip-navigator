@@ -197,10 +197,9 @@ def seed_default_slovakia_trip_if_empty() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Жизненный цикл FastAPI: инициализирует демо-данные Словакии и фоновый планировщик утренней сводки."""
+    """Жизненный цикл FastAPI: запускает фоновый планировщик утренней сводки без насильного создания демо-поездки."""
     scheduler_task: asyncio.Task | None = None
     if not os.getenv("PYTEST_CURRENT_TEST"):
-        seed_default_slovakia_trip_if_empty()
         scheduler_task = asyncio.create_task(morning_briefing_scheduler_loop())
     try:
         yield
@@ -210,9 +209,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="TripPilot API — Словакия 2026",
-    description="Коллаборативный навигатор, планировщик маршрута OSRM, ИИ-аудиогид Gemini и мультивалютный трекер бюджета.",
-    version="1.0.0",
+    title="TripPilot API",
+    description="Коллаборативный навигатор путешествий (City Mode v2 & Roadtrip), ИИ-гид и трекер бюджета.",
+    version="2.0.0",
     lifespan=lifespan,
 )
 

@@ -29,7 +29,8 @@ export interface GeoTrackerHookResult {
 export function useGeoTracker(
   tripSlug: string,
   activeUser: ParticipantName,
-  onAutoEvent?: () => void
+  onAutoEvent?: () => void,
+  enableLiveWatch: boolean = true
 ): GeoTrackerHookResult {
   const [consensus, setConsensus] = useState<ConsensusLocation | null>({
     user_name: "Марина",
@@ -52,6 +53,7 @@ export function useGeoTracker(
   });
 
   const refreshGpsState = useCallback(async () => {
+    if (!tripSlug) return;
     try {
       const state = await fetchGpsState(tripSlug);
       if (state.consensus) setConsensus(state.consensus);
@@ -67,7 +69,14 @@ export function useGeoTracker(
   }, [refreshGpsState]);
 
   useEffect(() => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    if (
+      !enableLiveWatch ||
+      !tripSlug ||
+      typeof navigator === "undefined" ||
+      !navigator.geolocation
+    ) {
+      return;
+    }
 
     const watchId = navigator.geolocation.watchPosition(
       async (pos) => {
@@ -126,7 +135,7 @@ export function useGeoTracker(
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [tripSlug, activeUser, refreshGpsState, onAutoEvent]);
+  }, [tripSlug, activeUser, refreshGpsState, onAutoEvent, enableLiveWatch]);
 
   const manualOverridePosition = useCallback(
     async (lat: number, lng: number) => {
