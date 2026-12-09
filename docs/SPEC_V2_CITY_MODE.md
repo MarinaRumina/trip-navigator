@@ -398,26 +398,26 @@ trip-navigator/
 │   │   │   ├── auth.py                          # Google OAuth 2.0 (ALLOWED_EMAILS, is_approved, offline consent + encrypted refresh_token)
 │   │   │   ├── trips.py                         # CRUD поездок (trip_mode, map_provider, авто-роль owner), KML-импорт, stats-export
 │   │   │   ├── trip_members.py                  # Участники поездки и роли (owner / editor / viewer, invite_token)
-│   │   │   ├── bookings_imports.py              # [NEW] Синхронизация броней Gmail/Calendar, списков Google Maps
-│   │   │   ├── places.py                        # CRUD точек, слои (PlaceLayer), мультикатегории, матрица автообогащения
-│   │   │   ├── places_v2.py                     # Поиск Google Places (/google-search), принудительное обогащение (/enrich) и PATCH логистики
+│   │   │   ├── bookings.py                      # CRUD броней, автоимпорт Gmail/Calendar (/sync-google) и PDF/текста (/import-document)
+│   │   │   ├── places.py                        # CRUD точек, слои (PlaceLayer), мультикатегории, матрица автообогащения, map_pin
+│   │   │   ├── places_v2.py                     # Google Search, Autocomplete (session_token), дельта-импорт списков (/sync-google-list) и ForceEnrich
 │   │   │   ├── itinerary_legs.py                # [NEW] Дни (trip_days), остановки (day_stops), попарные route_legs и via
 │   │   │   ├── routing.py                       # Автомобильный роутер v1 (OSRM, What-If, 2-opt unloop, hotel-links)
 │   │   │   ├── route_groups.py                  # Непрерывные участки маршрута (RouteSegmentGroup)
-│   │   │   ├── tickets.py                       # [NEW] Ticket Vault: загрузка PDF/QR, офлайн-метаданные, связь с Expense
-│   │   │   ├── expenses.py                      # Мультивалютные расходы (EUR/USD/ILS) с делением и балансом по trip_members
+│   │   │   ├── tickets.py                       # Ticket Vault: CRUD билетов, загрузка/офлайн-раздача PDF/QR, связь с Expense и fixed_time_slot
+│   │   │   ├── expenses.py                      # Мультивалютные расходы (EUR/USD/ILS, payment_date) с делением и балансом по trip_members
 │   │   │   ├── ai.py                            # Чат штурмана и генерация/дополнение гидов
 │   │   │   ├── geo.py                           # GPS-консенсус, Stay-Point детектор, парковки, reverse-geocode
 │   │   │   └── weather.py                       # Почасовой радар Open-Meteo, сводки и настройки Telegram-бота
 │   │   └── services/
 │   │       ├── quota_guard.py                   # Жесткий предохранитель дневных квот GCP (google_api_cache + google_api_usage Hard Cap 429)
 │   │       ├── oauth_crypto.py                  # Шифрование refresh_token (PBKDF2 + HMAC-SHA256) и обмен OAuth code для Gmail/Calendar
-│   │       ├── google_maps_service.py           # Экономичный клиент Places API (New) со строгим X-Goog-FieldMask и 30-дневным кэшем
-│   │       ├── booking_sync_service.py          # [NEW] Чтение Gmail/Calendar + парсинг броней через Gemini + приоритет отелей
-│   │       ├── google_list_sync.py              # [NEW] Неразрушающий дельта-импорт списков сохраненных мест Google Maps
+│   │       ├── google_maps_service.py           # Клиент Places API (New): Search, Details и Autocomplete (sessionToken) с X-Goog-FieldMask
+│   │       ├── booking_sync_service.py          # Чтение Gmail/Calendar/PDF, дедупликация до LLM, расстановка отелей и детектор конфликтов
+│   │       ├── google_list_sync.py              # Неразрушающий дельта-импорт списков сохраненных мест Google Maps и порог массовой загрузки
 │   │       ├── logistics_agent.py               # Скрапинг оф. сайтов + верификация часов, сиесты, last_entry и перекрытий с защитой locked_fields
 │   │       ├── city_timeline_engine.py          # [NEW] Каскадный расчет ETA/ETD по цепочке Stop->Leg->Stop, валидатор конфликтов и генератор замен
-│   │       ├── qr_ticket_service.py             # [NEW] Хранение файлов ваучеров и извлечение/рендер qr_payload
+│   │       ├── qr_ticket_service.py             # Хранение и валидация файлов ваучеров, связка с expenses и синхронизация fixed_time_slot
 │   │       ├── gemini_agent.py                  # Ядро вызовов Gemini / Vertex AI / Groq fallback
 │   │       ├── place_context.py                 # Промпты ИИ-гида (разделение на ai_practical_tips и ai_story)
 │   │       ├── place_metadata.py                # Пакетное обогащение метаданных, цен и WC/Coffee
@@ -521,3 +521,6 @@ trip-navigator/
 - [ ] Зум карты остается неподвижным при кликах по пинам и открытии карточек.
 - [ ] В каждом переходе (`Leg`) независимо переключается `Пешком / Транспорт / Такси`, пересчитывается `ETA` всего дня и подсвечиваются конфликты с выходными, сиестой, `last_entry` и последними рейсами транспорта.
 - [ ] PDF и скриншоты QR-кодов из `Ticket Vault` открываются на телефоне в авиарежиме (PWA Cache).
+
+### Бэклог следующих этапов (`v2.x`)
+- [ ] Динамическое получение официальных курсов валют в реальном времени + сохранение исторического курса на `payment_date` с офлайн-кэшем вместо зашитых констант в конфиге.

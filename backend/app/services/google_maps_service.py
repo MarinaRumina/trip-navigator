@@ -32,6 +32,12 @@ PLACE_DETAILS_FIELD_MASK = (
     "id,displayName,formattedAddress,"
     "location,regularOpeningHours,websiteUri,types"
 )
+PLACES_AUTOCOMPLETE_FIELD_MASK = (
+    "suggestions.placePrediction.placeId,"
+    "suggestions.placePrediction.text,"
+    "suggestions.placePrediction.structuredFormat,"
+    "suggestions.placePrediction.types"
+)
 
 # В Places API (New) индекс дня недели: 0 = Sunday, 1 = Monday ... 6 = Saturday
 _GOOGLE_DAY_INDEX_TO_CODE: dict[int, str] = {
@@ -310,3 +316,110 @@ async def fetch_google_place_details(
         force_refresh=force_refresh,
     )
     return data if isinstance(data, dict) and data else None
+
+
+async def autocomplete_google_places(
+    trip_db: Session,
+    input_text: str,
+    session_token: str | None = None,
+    lat_bias: float | None = None,
+    lng_bias: float | None = None,
+    radius_m: float = 15000.0,
+    language_code: str = "ru",
+) -> list[dict[str, Any]]:
+    """Экономичный живой поиск `places:autocomplete` с передачей `sessionToken` и минимальной `X-Goog-FieldMask`.
+
+    Передача одного и того же `session_token` на серию нажатий клавиш пользователя позволяет Google Places API (New)
+    тарифицировать сессию ввода экономно, а локальный кэш `google_api_cache` исключает повторные запросы одинаковых префиксов.
+
+    Args:
+        trip_db (Session): Сессия БД поездки (`trip.db`).
+        input_text (str): Введенный пользователем префикс названия или адреса.
+        session_token (str | None): Клиентский UUID сессии Autocomplete (`sessionToken`).
+        lat_bias (float | None): Широта центра притяжения поиска.
+        lng_bias (float | None): Долгота центра притяжения поиска.
+        radius_m (float): Радиус поиска в метрах.
+        language_code (str): Язык подсказок (`ru` | `he` | `en`).
+
+    Returns:
+        list[dict[str, Any]]: Список подсказок `{google_place_id, main_text, secondary_text, full_text, types}`.
+    """
+    clean_input = (input_text or "").strip()
+    if not clean_input:
+        return []
+
+    bias_sig = (
+        f"{round(lat_bias, 2)},{round(lng_bias, 2)}"
+        if lat_bias is not None and lng_bias is not None
+        else "global"
+    )
+    key_hash = hashlib.sha256(
+        f"{clean_input.lower()}|{bias_sig}|{language_code}".encode("utf-8")
+    ).hexdigest()[:20]
+    cache_key = f"places:autocomplete:{key_hash}"
+
+    api_key = get_google_server_api_key()
+    if not api_key:
+        from app.services.quota_guard import get_cached_google_response
+
+        cached_only = get_cached_google_response(trip_db, cache_key)
+        return cached_only if isinstance(cached_only, list) else []
+
+    async def _do_request() -> list[dict[str, Any]]:
+        headers = {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": api_key,
+            "X-Goog-FieldMask": PLACES_AUTOCOMPLETE_FIELD_MASK,
+        }
+        body: dict[str, Any] = {
+            "input": clean_input,
+            "languageCode": language_code,
+        }
+        if session_token and session_token.strip():
+            body["sessionToken"] = session_token.strip()
+        if lat_bias is not None and lng_bias is not None:
+            body["locationBias"] = {
+                "circle": {
+                    "center": {"latitude": float(lat_bias), "longitude": float(lng_bias)},
+                    "radius": float(radius_m),
+                }
+            }
+        async with httpx.AsyncClient(timeout=6.0) as http_client:
+            resp = await http_client.post(
+                f"{PLACES_API_BASE_URL}/places:autocomplete",
+                headers=headers,
+                json=body,
+            )
+            resp.raise_for_status()
+            raw_suggestions = (resp.json() or {}).get("suggestions") or []
+            suggestions: list[dict[str, Any]] = []
+            for item in raw_suggestions:
+                pred = (item or {}).get("placePrediction") if isinstance(item, dict) else None
+                if not isinstance(pred, dict):
+                    continue
+                struct_fmt = pred.get("structuredFormat") or {}
+                main_t = ((struct_fmt.get("mainText") or {}).get("text") or "").strip()
+                sec_t = ((struct_fmt.get("secondaryText") or {}).get("text") or "").strip()
+                full_t = ((pred.get("text") or {}).get("text") or main_t).strip()
+                place_id = str(pred.get("placeId") or "").strip()
+                if not place_id:
+                    continue
+                suggestions.append(
+                    {
+                        "google_place_id": place_id,
+                        "main_text": main_t or full_t,
+                        "secondary_text": sec_t,
+                        "full_text": full_t,
+                        "types": list(pred.get("types") or []),
+                    }
+                )
+            return suggestions
+
+    data, _from_cache = await execute_with_quota_guard(
+        trip_db=trip_db,
+        api_name="places",
+        cache_key=cache_key,
+        fetcher=_do_request,
+        ttl_seconds=86400 * 7,
+    )
+    return data if isinstance(data, list) else []

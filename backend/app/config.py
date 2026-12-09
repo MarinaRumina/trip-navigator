@@ -7,8 +7,36 @@
 import os
 import re
 from pathlib import Path
+from dotenv import load_dotenv
 
-BASE_PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+BASE_PROJECT_DIR = BACKEND_DIR.parent
+BACKEND_ENV_FILE = BACKEND_DIR / ".env"
+ROOT_ENV_FILE = BASE_PROJECT_DIR / ".env"
+
+
+def load_deterministic_env_files(
+    backend_env_path: Path = BACKEND_ENV_FILE,
+    root_env_path: Path = ROOT_ENV_FILE,
+) -> None:
+    """Детерминированно загружает переменные окружения независимо от текущей рабочей директории запуска.
+
+    Порядок приоритета:
+    1. Локальные секреты бэкенда `backend/.env` загружаются первыми с `override=True`.
+    2. Корневой `.env` загружается вторым как фоллбэк с `override=False` (не перезаписывая ключи из `backend/.env`).
+
+    Args:
+        backend_env_path (Path): Путь к файлу `backend/.env`.
+        root_env_path (Path): Путь к корневому файлу `.env`.
+    """
+    if backend_env_path.exists():
+        load_dotenv(dotenv_path=backend_env_path, override=True)
+    if root_env_path.exists():
+        load_dotenv(dotenv_path=root_env_path, override=False)
+
+
+load_deterministic_env_files()
+
 DEFAULT_DATA_DIR = BASE_PROJECT_DIR / "data" / "trips"
 
 DEFAULT_TRIP_SLUG = os.getenv("DEFAULT_TRIP_SLUG", "slovakia-2026")

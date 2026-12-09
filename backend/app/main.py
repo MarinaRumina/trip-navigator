@@ -19,11 +19,13 @@ from app.models import Place
 from app.routers import (
     ai,
     auth,
+    bookings,
     expenses,
     geo,
     places,
     places_v2,
     routing,
+    tickets,
     trip_members,
     trips,
     weather,
@@ -224,6 +226,8 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(trips.router)
 app.include_router(trip_members.router)
+app.include_router(bookings.router)
+app.include_router(tickets.router)
 app.include_router(places_v2.router)
 app.include_router(places.router)
 app.include_router(places.layers_router)

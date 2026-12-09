@@ -25,7 +25,12 @@ from app.place_logistics_schemas import (
     merge_logistics_respecting_locks,
 )
 from app.schemas import PlaceResponse
-from app.services.google_maps_service import search_google_places_text
+from app.schemas_v2 import GoogleListSyncRequest
+from app.services.google_list_sync import sync_google_saved_list_to_trip
+from app.services.google_maps_service import (
+    autocomplete_google_places,
+    search_google_places_text,
+)
 from app.services.logistics_agent import run_place_enrichment_pipeline
 from app.services.place_layers import sync_place_categories_in_db
 
@@ -212,6 +217,67 @@ async def google_places_search_endpoint(
         max_results=limit,
     )
     return {"query": q, "count": len(results), "results": results}
+
+
+@router.get("/autocomplete")
+async def google_places_autocomplete_endpoint(
+    trip_slug: str,
+    q: str = Query(..., min_length=1, description="Префикс названия или адреса для Autocomplete"),
+    session_token: str | None = Query(None, description="UUID сессии ввода для экономии квоты Google Places"),
+    lat: float | None = Query(None, description="Широта центра поиска"),
+    lng: float | None = Query(None, description="Долгота центра поиска"),
+    lang: str = Query("ru", description="Язык подсказок (ru | he | en)"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Живой поиск `Places Autocomplete` с поддержкой `session_token` и минимальной `X-Goog-FieldMask`."""
+    _ = trip_slug
+    settings = db.query(TripSettings).first()
+    bias_lat = lat if lat is not None else (settings.base_lat if settings else None)
+    bias_lng = lng if lng is not None else (settings.base_lng if settings else None)
+
+    suggestions = await autocomplete_google_places(
+        trip_db=db,
+        input_text=q,
+        session_token=session_token,
+        lat_bias=bias_lat,
+        lng_bias=bias_lng,
+        language_code=lang,
+    )
+    return {
+        "query": q,
+        "session_token": session_token,
+        "count": len(suggestions),
+        "suggestions": suggestions,
+    }
+
+
+@router.post("/sync-google-list")
+async def sync_google_saved_list_endpoint(
+    trip_slug: str,
+    payload: GoogleListSyncRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Дельта-импорт списка сохраненных мест Google Maps без перезаписи существующих `user_notes` и замков."""
+    try:
+        stats = await sync_google_saved_list_to_trip(
+            db=db,
+            trip_slug=trip_slug,
+            list_url=payload.url,
+            raw_override_payload=payload.raw_payload,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Не удалось синхронизировать список Google Maps: {exc}",
+        ) from exc
+
+    log_audit(
+        db,
+        "Google List Sync",
+        "sync_google_list",
+        f"Синхронизация списка Google Maps: добавлено {stats['created_count']}, пропущено существующих {stats['skipped_existing_count']}",
+    )
+    return stats
 
 
 @router.post("/{place_id}/enrich", response_model=PlaceResponse)

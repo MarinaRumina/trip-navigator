@@ -9,7 +9,7 @@
 - Реэкспорт схем логистики, мультикатегорий и `merge_logistics_respecting_locks`.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -215,6 +215,16 @@ class TripDaySchema(BaseModel):
     legs: list[RouteLegSchema] = Field(default_factory=list)
 
 
+class GoogleListSyncRequest(BaseModel):
+    """Запрос на синхронизацию со списком сохраненных мест Google Maps по публичной ссылке."""
+
+    url: str = Field(..., min_length=5, description="Публичный URL папки сохраненных мест Google Maps")
+    raw_payload: Optional[str] = Field(
+        None,
+        description="Опциональное тело списка (для офлайн-импорта или тестирования без сети)",
+    )
+
+
 class TicketCreateRequest(BaseModel):
     """Запрос на сохранение билета или ваучера в `Ticket Vault`."""
 
@@ -224,6 +234,15 @@ class TicketCreateRequest(BaseModel):
     slot_time: Optional[str] = Field(None, pattern=r"^\d{2}:\d{2}$")
     cost_amount: Optional[float] = Field(None, ge=0)
     cost_currency: str = "EUR"
+    sync_to_expenses: bool = Field(
+        False,
+        description="Автоматически создать/обновить связанную запись в таблице expenses при cost_amount > 0",
+    )
+    payment_date: Optional[date] = Field(
+        None,
+        description="Дата покупки билета для записи расхода (YYYY-MM-DD, по умолчанию сегодня)",
+    )
+    paid_by_user_id: Optional[int] = None
     expense_id: Optional[int] = None
     booking_url: Optional[str] = None
     file_path: Optional[str] = None
@@ -239,6 +258,9 @@ class TicketUpdateRequest(BaseModel):
     slot_time: Optional[str] = Field(None, pattern=r"^\d{2}:\d{2}$")
     cost_amount: Optional[float] = Field(None, ge=0)
     cost_currency: Optional[str] = None
+    sync_to_expenses: Optional[bool] = None
+    payment_date: Optional[date] = None
+    paid_by_user_id: Optional[int] = None
     expense_id: Optional[int] = None
     booking_url: Optional[str] = None
     file_path: Optional[str] = None
@@ -246,12 +268,23 @@ class TicketUpdateRequest(BaseModel):
     notes: Optional[str] = None
 
 
-class TicketResponse(TicketCreateRequest):
+class TicketResponse(BaseModel):
     """Сериализованный билет из `Ticket Vault` (`tickets`)."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    place_id: int
+    status: TicketStatusType = "not_required"
+    slot_date: Optional[str] = None
+    slot_time: Optional[str] = None
+    cost_amount: Optional[float] = None
+    cost_currency: str = "EUR"
+    expense_id: Optional[int] = None
+    booking_url: Optional[str] = None
+    file_path: Optional[str] = None
+    qr_payload: Optional[str] = None
+    notes: Optional[str] = None
     created_at: datetime
 
 
@@ -266,6 +299,7 @@ __all__ = [
     "DayStopCreateRequest",
     "DayStopSchema",
     "ForceEnrichRequest",
+    "GoogleListSyncRequest",
     "LegViaPointSchema",
     "MapProviderType",
     "MemberRoleType",

@@ -149,6 +149,7 @@ def _serialize_expense(exp: Expense) -> ExpenseResponse:
         exchange_rate_used=exp.exchange_rate_used,
         paid_by_user_id=getattr(exp, "paid_by_user_id", None),
         split_member_ids=_parse_split_ids(getattr(exp, "split_members_json", "[]")),
+        payment_date=getattr(exp, "payment_date", None),
         created_by=exp.created_by,
         created_at=exp.created_at,
     )
@@ -378,6 +379,7 @@ def create_expense(
         exchange_rate_used=rate_used,
         paid_by_user_id=resolved_payer_id,
         split_members_json=json.dumps(clean_split_ids),
+        payment_date=payload.payment_date,
         created_by=created_by_label,
     )
     db.add(expense)

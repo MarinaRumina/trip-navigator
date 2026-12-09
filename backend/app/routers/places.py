@@ -512,7 +512,8 @@ async def create_place(
             encoding="utf-8",
         )
 
-    if place.elevation_m is None:
+    is_pure_map_pin = (payload.source or "").strip().lower() == "map_pin"
+    if place.elevation_m is None and not is_pure_map_pin:
         background_tasks.add_task(backfill_places_elevations, trip_slug, [place.id])
     if payload.generate_ai_guide:
         background_tasks.add_task(_generate_place_guide_background, trip_slug, place.id)
@@ -522,7 +523,7 @@ async def create_place(
     should_auto_enrich = (
         payload.auto_enrich
         if payload.auto_enrich is not None
-        else (trip_mode_val == "city")
+        else (trip_mode_val == "city" and not is_pure_map_pin)
     )
     if should_auto_enrich:
         assigned_codes = [r.category for r in cat_rows]

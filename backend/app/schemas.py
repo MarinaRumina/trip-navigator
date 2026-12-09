@@ -4,7 +4,7 @@
 OSRM/пешей симуляции с учетом высот, GPS-трекинга, мультивалютных расходов и чата с ИИ.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -391,6 +391,10 @@ class ExpenseCreateRequest(BaseModel):
         default_factory=list,
         description="Список user_id участников поездки, между которыми делится расход (пустой = на всех участников)",
     )
+    payment_date: Optional[date] = Field(
+        None,
+        description="Опциональная дата фактической оплаты расхода (YYYY-MM-DD)",
+    )
     created_by: str = "Марина"
 
 
@@ -410,6 +414,7 @@ class ExpenseResponse(BaseModel):
     exchange_rate_used: float
     paid_by_user_id: Optional[int] = None
     split_member_ids: list[int] = Field(default_factory=list)
+    payment_date: Optional[date] = None
     created_by: str
     created_at: datetime
 

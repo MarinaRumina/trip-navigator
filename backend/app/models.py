@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     Boolean,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -223,6 +224,7 @@ class Expense(TripBase):
     exchange_rate_used = Column(Float, nullable=False, default=1.0)
     paid_by_user_id = Column(Integer, nullable=True)
     split_members_json = Column(Text, nullable=False, default="[]")
+    payment_date = Column(Date, nullable=True)
     created_by = Column(String, nullable=False, default="Марина")
     created_at = Column(DateTime, nullable=False, default=utc_now)
 

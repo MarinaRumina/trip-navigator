@@ -377,7 +377,7 @@ def migrate_trip_db(
                 if col_name not in place_cols:
                     conn.execute(text(ddl))
 
-        # 4. Расширение expenses, device_locations и gps_pings под user_id
+        # 4. Расширение expenses, device_locations и gps_pings под user_id и payment_date
         exp_cols = _table_columns(conn, "expenses")
         if exp_cols:
             if "paid_by_user_id" not in exp_cols:
@@ -386,6 +386,8 @@ def migrate_trip_db(
                 conn.execute(
                     text("ALTER TABLE expenses ADD COLUMN split_members_json TEXT NOT NULL DEFAULT '[]';")
                 )
+            if "payment_date" not in exp_cols:
+                conn.execute(text("ALTER TABLE expenses ADD COLUMN payment_date DATE;"))
 
         dev_cols = _table_columns(conn, "device_locations")
         if dev_cols and "user_id" not in dev_cols:

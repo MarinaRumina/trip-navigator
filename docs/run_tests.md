@@ -1,7 +1,7 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 52 модульных и интеграционных теста (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Backend:** 56 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 14 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
@@ -115,6 +115,14 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 50. [`test_economical_field_mask_excludes_expensive_skus_and_parses_siesta`](../backend/tests/test_places_multicategory_ai.py) — проверяет отсутствие дорогих полей (`reviews`, `editorialSummary`, `atmosphere`) в `X-Goog-FieldMask` и парсинг двойных интервалов сиесты из `regularOpeningHours`.
 51. [`test_google_places_search_fieldmask_cache_and_quota_guard`](../backend/tests/test_places_multicategory_ai.py) — проверяет передачу `X-Goog-FieldMask` в `GET /places/google-search`, 30-дневное кэширование в `google_api_cache` и блокировку `HTTP 429` при исчерпании дневного лимита `Quota Guard`.
 52. [`test_multicategories_user_notes_isolation_locked_fields_and_force_enrich`](../backend/tests/test_places_multicategory_ai.py) — проверяет мультикатегорийный CRUD с синхронизацией `layer_category`, экономию ИИ при создании `via` / `transport`, неприкосновенность `user_notes` и `locked_fields_json` при повторном обогащении и работу `POST /places/{id}/enrich` на станции фуникулера и транзитной `via`-точке.
+
+### 2.11. [`backend/tests/test_bookings_and_imports.py`](../backend/tests/test_bookings_and_imports.py) (3 теста `.env`, импорта броней Gmail/Calendar/PDF и списков Google Maps)
+53. [`test_deterministic_dotenv_priority_and_expense_payment_date`](../backend/tests/test_bookings_and_imports.py) — проверяет приоритет `backend/.env` (`override=True`) над корневым `.env` (`override=False`) и сохранение `payment_date` в таблице `expenses`.
+54. [`test_booking_sync_dedup_apartment_changeover_and_draft_conflicts`](../backend/tests/test_bookings_and_imports.py) — проверяет импорт броней из Gmail, Google Calendar и PDF-ваучеров, дедупликацию `(source, source_message_id)` до обращения к LLM, расстановку `start_booking_id` / `end_booking_id` в день смены апартаментов и детекцию конфликта с черновым отелем.
+55. [`test_google_saved_list_delta_sync_bulk_defer_autocomplete_and_map_pin`](../backend/tests/test_bookings_and_imports.py) — проверяет дельта-синхронизацию списка Google Maps без перезаписи `user_notes` и `locked_fields`, отложенное обогащение при импорте `> 10` точек, `Autocomplete` с `session_token` и создание `map_pin` за 0 внешних запросов.
+
+### 2.12. [`backend/tests/test_tickets_vault.py`](../backend/tests/test_tickets_vault.py) (1 комплексный тест Ticket Vault)
+56. [`test_ticket_vault_expense_sync_fixed_time_slot_and_offline_file`](../backend/tests/test_tickets_vault.py) — проверяет CRUD билета в `Ticket Vault`, авто-создание/обновление связанного расхода в `expenses` с `payment_date`, синхронизацию `day_stops.fixed_time_slot`, валидацию форматов и раздачу PDF с заголовками кэширования для PWA Offline Mode.
 
 ---
 
