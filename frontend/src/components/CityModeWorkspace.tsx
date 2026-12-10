@@ -17,6 +17,7 @@ import {
   deleteCityDayStop,
   fetchCityDayContext,
   fetchCityTripDays,
+  fetchGoogleNativePoiDetails,
   fetchLegLiveNavigationLink,
   fetchPlacesAutocomplete,
   fetchPublicClientConfig,
@@ -42,8 +43,10 @@ import {
   CityTripDaySummary,
   DayContextResponse,
   MapProviderId,
+  PlaceCategoryCode,
   PublicClientConfig,
 } from "../types/cityMode";
+import { extractApiErrorMessage } from "../utils/apiError";
 import {
   DEFAULT_ENABLED_CITY_LAYERS,
   ResolvedCityMapPin,
@@ -54,6 +57,7 @@ import { CityDayTopBar } from "./itinerary/CityDayTopBar";
 import { OptionsPoolTab } from "./itinerary/OptionsPoolTab";
 import { TripImportsAndMembersModal } from "./itinerary/TripImportsAndMembersModal";
 import { CityCameraFocusRequest } from "./map/LeafletCityMapAdapter";
+import { MapQuickSelectionState } from "./map/MapQuickAddPlaceCard";
 import { MapViewport } from "./map/MapViewport";
 import { PlaceDetailSheet } from "./place/PlaceDetailSheet";
 import { NearbyFreeHourModal } from "./walkmode/NearbyFreeHourModal";
@@ -123,8 +127,8 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
 
   const [selectedPlaceId, setSelectedPlaceId] = useState<number | null>(null);
   const [detailPlaceId, setDetailPlaceId] = useState<number | null>(null);
-  const [quickOptionPin, setQuickOptionPin] =
-    useState<ResolvedCityMapPin | null>(null);
+  const [quickMapSelection, setQuickMapSelection] =
+    useState<MapQuickSelectionState | null>(null);
   const [isCalculatingExact, setIsCalculatingExact] = useState(false);
   const [isAutoGrouping, setIsAutoGrouping] = useState(false);
   const [isMapPinPlacementMode, setIsMapPinPlacementMode] = useState(false);
@@ -139,7 +143,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   useEffect(() => {
     setMapProvider(trip.map_provider || "google");
     setActiveDayNumber(initialDayNumber);
-    setQuickOptionPin(null);
+    setQuickMapSelection(null);
   }, [trip.slug, trip.map_provider, initialDayNumber]);
 
   useEffect(() => {
@@ -257,17 +261,65 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     setFocusRequest({ lat, lng, source, seq: focusSeqRef.current });
   };
 
-  // Клик по маркеру на карте: НЕ меняет зум; для пина опции открывает быстрый выбор дня +Д1..ДK, для точки плана — детали
+  // Клик по ЛЮБОМУ нашему маркеру на карте (любого слоя и категории): НЕ меняет зум, открывает плашку + В Д1..ДK и Детали
   const handleSelectPinOnMap = (pin: ResolvedCityMapPin) => {
     triggerFocus(pin.lat, pin.lng, "pin");
     if (pin.placeId) {
       setSelectedPlaceId(pin.placeId);
-      if (pin.kind === "active_option" || pin.kind === "category") {
-        setQuickOptionPin(pin);
-      } else {
-        setQuickOptionPin(null);
-        setDetailPlaceId(pin.placeId);
+      setQuickMapSelection({ mode: "existing_pin", pin });
+    }
+  };
+
+  // Клик по нативному объекту POI на подложке Google Maps (event.placeId)
+  const handleSelectNativePoiOnMap = async (
+    googlePlaceId: string,
+    lat: number,
+    lng: number
+  ) => {
+    setIsMapPinPlacementMode(false);
+    setQuickMapSelection({
+      mode: "native_poi",
+      googlePlaceId,
+      lat,
+      lng,
+      isLoading: true,
+      details: null,
+    });
+    try {
+      const details = await fetchGoogleNativePoiDetails(
+        trip.slug,
+        googlePlaceId,
+        { lat, lng },
+        locale
+      );
+      setQuickMapSelection((prev) =>
+        prev && prev.mode === "native_poi" && prev.googlePlaceId === googlePlaceId
+          ? { ...prev, isLoading: false, details }
+          : prev
+      );
+      if (details.existing_place_id) {
+        setSelectedPlaceId(details.existing_place_id);
       }
+    } catch {
+      setQuickMapSelection((prev) =>
+        prev && prev.mode === "native_poi" && prev.googlePlaceId === googlePlaceId
+          ? {
+              ...prev,
+              isLoading: false,
+              details: {
+                google_place_id: googlePlaceId,
+                name: `Объект на карте (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                address: null,
+                lat,
+                lng,
+                official_website: null,
+                types: [],
+                suggested_category: "sight",
+                existing_place_id: null,
+              },
+            }
+          : prev
+      );
     }
   };
 
@@ -316,7 +368,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       const res = await addStopToCityDay(trip.slug, targetDay, {
         place_id: placeId,
       });
-      setQuickOptionPin(null);
+      setQuickMapSelection(null);
       if (targetDay === activeDayNumber) {
         setDayContext(res);
       } else {
@@ -444,24 +496,66 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     }
   };
 
-  const handleMapPinDrop = async (lat: number, lng: number) => {
+  // Клик в режиме «+ Точка» или правый клик (contextmenu) на карте: открывает карточку ввода названия, категории и выбора дня/опций
+  const handleMapPinDrop = (lat: number, lng: number) => {
     setIsMapPinPlacementMode(false);
+    setQuickMapSelection({
+      mode: "custom_coords",
+      lat,
+      lng,
+    });
+  };
+
+  const handleCreatePlaceFromMapCard = async (params: {
+    name: string;
+    lat: number;
+    lng: number;
+    category: PlaceCategoryCode;
+    googlePlaceId?: string | null;
+    address?: string | null;
+    officialWebsite?: string | null;
+    source: "google_poi" | "map_pin";
+    targetDayNumber: number | null;
+  }) => {
     try {
       const created = await createCityPlace(trip.slug, {
-        name: `Точка на карте (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-        lat,
-        lng,
-        source: "map_pin",
-        categories: ["sight"],
-        primary_category: "sight",
+        name: params.name,
+        lat: params.lat,
+        lng: params.lng,
+        google_place_id: params.googlePlaceId || undefined,
+        address: params.address || undefined,
+        source: params.source,
+        categories: [params.category],
+        primary_category: params.category,
       });
-      await onRefreshPlacesAndTrips();
-      await loadDayContext();
+      setQuickMapSelection(null);
       setSelectedPlaceId(created.id);
-      setDetailPlaceId(created.id);
-      onNotify("Произвольная точка создана на карте без расхода квот API");
+
+      if (params.targetDayNumber !== null) {
+        const nextCtx = await addStopToCityDay(
+          trip.slug,
+          params.targetDayNumber,
+          { place_id: created.id }
+        );
+        if (params.targetDayNumber === activeDayNumber) {
+          setDayContext(nextCtx);
+          setActivePlannerTab("timeline");
+        }
+        await onRefreshPlacesAndTrips();
+        await loadDaysAndBookings();
+        if (params.targetDayNumber !== activeDayNumber) {
+          await loadDayContext();
+        }
+        onNotify(
+          `«${created.name}» добавлено в День ${params.targetDayNumber} (черновой режим • 0 Routes API)`
+        );
+      } else {
+        await onRefreshPlacesAndTrips();
+        await loadDayContext();
+        onNotify(`«${created.name}» сохранено в пул опций`);
+      }
     } catch (e) {
-      onNotify(`Ошибка создания точки: ${(e as Error).message}`);
+      onNotify(`Не удалось сохранить точку с карты: ${extractApiErrorMessage(e)}`);
     }
   };
 
@@ -509,7 +603,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
         onSelectDay={(d) => {
           setActiveDayNumber(d);
           setSelectedPlaceId(null);
-          setQuickOptionPin(null);
+          setQuickMapSelection(null);
         }}
         weatherAndDaylight={dayContext?.weather_and_daylight || null}
         isAccommodationChangeDay={Boolean(
@@ -702,6 +796,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
         <div className="order-1 lg:order-2 flex-1 relative min-h-[220px]">
           <MapViewport
             dayKey={`${trip.slug}-day-${activeDayNumber}`}
+            activeDayNumber={activeDayNumber}
             defaultCenter={defaultCenter}
             preferredProvider={mapProvider}
             publicConfig={publicConfig}
@@ -720,18 +815,26 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
             fitDayTrigger={fitDayTrigger}
             onFitEntireDay={() => setFitDayTrigger((c) => c + 1)}
             isMapPinPlacementMode={isMapPinPlacementMode}
+            onToggleMapPinMode={() => {
+              setQuickMapSelection(null);
+              setIsMapPinPlacementMode((v) => !v);
+            }}
             onCancelMapPinMode={() => setIsMapPinPlacementMode(false)}
             onSelectPin={handleSelectPinOnMap}
             onMapPinDrop={handleMapPinDrop}
-            quickAssignOptionPin={quickOptionPin}
+            onSelectNativePoi={(gpid, lat, lng) =>
+              void handleSelectNativePoiOnMap(gpid, lat, lng)
+            }
+            quickMapSelection={quickMapSelection}
             plannedDaysByPlaceId={dayContext?.planned_days_by_place_id || {}}
             allDayNumbers={allDayNumbers}
             onQuickAddOptionToDay={handleAddOptionToTargetDay}
+            onCreatePlaceFromMap={handleCreatePlaceFromMapCard}
             onOpenOptionDetails={(pid) => {
-              setQuickOptionPin(null);
+              setQuickMapSelection(null);
               setDetailPlaceId(pid);
             }}
-            onDismissQuickOption={() => setQuickOptionPin(null)}
+            onDismissQuickOption={() => setQuickMapSelection(null)}
             isWalkMode={isWalkMode}
             locale={locale}
           />

@@ -144,6 +144,10 @@ export const TripImportsAndMembersModal: React.FC<
   const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [lastFeedback, setLastFeedback] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
   const [syncedListInSession, setSyncedListInSession] = useState(false);
   const [syncedBookingsInSession, setSyncedBookingsInSession] = useState(false);
 
@@ -154,6 +158,7 @@ export const TripImportsAndMembersModal: React.FC<
   useEffect(() => {
     if (!isOpen) return;
     setStatusMessage(null);
+    setLastFeedback(null);
     fetchTripMembersList(tripSlug)
       .then(setMembers)
       .catch(() => setMembers([]));
@@ -189,10 +194,13 @@ export const TripImportsAndMembersModal: React.FC<
         res.created_count > 0
           ? `Список загружен: новых мест ${res.created_count}, уже были в поездке ${res.skipped_existing_count}`
           : `Новых мест нет: все точки из списка (${res.skipped_existing_count}) уже есть в поездке`;
+      setLastFeedback({ tone: "success", text: msg });
       onNotify(msg);
       await onDataSynced();
     } catch (e) {
-      onNotify(`Не удалось загрузить список: ${extractApiErrorMessage(e)}`);
+      const errText = `Не удалось загрузить список: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
     } finally {
       setBusyKey(null);
       setStatusMessage(null);
@@ -233,10 +241,13 @@ export const TripImportsAndMembersModal: React.FC<
           : res.skipped_duplicates > 0
           ? `Новых броней нет (ранее загружено/склеено: ${res.skipped_duplicates})`
           : "Новых писем или событий бронирования на даты поездки не найдено";
+      setLastFeedback({ tone: "success", text: msg });
       onNotify(msg);
       await onDataSynced();
     } catch (e) {
-      onNotify(`Ошибка загрузки броней: ${extractApiErrorMessage(e)}`);
+      const errText = `Ошибка загрузки броней: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
     } finally {
       setBusyKey(null);
       setStatusMessage(null);
@@ -252,10 +263,13 @@ export const TripImportsAndMembersModal: React.FC<
         res.merged_duplicates_count > 0
           ? `Склеено дублей броней: ${res.merged_duplicates_count}`
           : "Дубликатов среди броней не обнаружено (жилье и узлы синхронизированы с картой)";
+      setLastFeedback({ tone: "success", text: msg });
       onNotify(msg);
       await onDataSynced();
     } catch (e) {
-      onNotify(`Не удалось очистить дубли броней: ${extractApiErrorMessage(e)}`);
+      const errText = `Не удалось очистить дубли броней: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
     } finally {
       setBusyKey(null);
       setStatusMessage(null);
@@ -273,10 +287,16 @@ export const TripImportsAndMembersModal: React.FC<
       });
       setVoucherFile(null);
       setVoucherText("");
-      onNotify(`Бронь «${res.booking.title}» сохранена и привязана к дням`);
+      const okMsg = res.ticket_ingested
+        ? `Входной билет «${res.booking.title}» сохранен в Ticket Vault, добавлен в расходы и поставлен в слот нужного дня`
+        : `Бронь «${res.booking.title}» сохранена и привязана к дням`;
+      setLastFeedback({ tone: "success", text: okMsg });
+      onNotify(okMsg);
       await onDataSynced();
     } catch (e) {
-      onNotify(`Ошибка разбора ваучера: ${extractApiErrorMessage(e)}`);
+      const errText = `Ошибка разбора ваучера: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
     } finally {
       setBusyKey(null);
       setStatusMessage(null);
@@ -404,6 +424,37 @@ export const TripImportsAndMembersModal: React.FC<
           </div>
         )}
 
+        {lastFeedback && !statusMessage && (
+          <div
+            data-testid="imports-inline-feedback-block"
+            data-tone={lastFeedback.tone}
+            className={`p-3 rounded-xl border flex items-start justify-between gap-2 ${
+              lastFeedback.tone === "error"
+                ? "bg-red-500/10 border-red-500/50 text-foreground"
+                : "bg-surface border-primary/50 text-foreground"
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              {lastFeedback.tone === "error" ? (
+                <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+              )}
+              <div className="whitespace-pre-wrap break-words leading-relaxed font-medium">
+                {lastFeedback.text}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Скрыть сообщение импорта"
+              onClick={() => setLastFeedback(null)}
+              className="p-0.5 text-muted-foreground hover:text-foreground shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* 1. Провайдер карты поездки */}
         <section className="p-3 rounded-xl bg-surface border border-border space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -486,12 +537,14 @@ export const TripImportsAndMembersModal: React.FC<
                     activeUserName
                   );
                   setKmlFile(null);
-                  onNotify(
-                    `KML/KMZ импортирован в пул опций: новых ${res.created}, обновлено ${res.updated}`
-                  );
+                  const okMsg = `KML/KMZ импортирован в пул опций: новых ${res.created}, обновлено ${res.updated}`;
+                  setLastFeedback({ tone: "success", text: okMsg });
+                  onNotify(okMsg);
                   await onDataSynced();
                 } catch (err) {
-                  onNotify(`Ошибка KML/KMZ: ${extractApiErrorMessage(err)}`);
+                  const errText = `Ошибка KML/KMZ: ${extractApiErrorMessage(err)}`;
+                  setLastFeedback({ tone: "error", text: errText });
+                  onNotify(errText);
                 } finally {
                   setBusyKey(null);
                   setStatusMessage(null);

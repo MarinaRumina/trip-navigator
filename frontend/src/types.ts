@@ -331,11 +331,12 @@ export interface InsertionCandidate {
   label: string;
 }
 
-/** Элемент всплывающего Toast-уведомления о действии пользователя (живет 4 сек или до закрытия при persistent=true). */
+/** Элемент всплывающего Toast-уведомления о действии пользователя (ошибки удерживаются 15 сек и поддерживают копирование). */
 export interface ActionToastItem {
   id: string;
   message: string;
   createdAtMs: number;
+  tone?: "info" | "success" | "error";
   persistent?: boolean;
   onUndo?: () => void;
   actionLabel?: string;

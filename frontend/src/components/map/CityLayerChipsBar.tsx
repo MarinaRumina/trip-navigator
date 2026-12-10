@@ -13,7 +13,9 @@ import {
   ListOrdered,
   Luggage,
   Map as MapIcon,
+  MapPin,
   Maximize2,
+  Plus,
   Route,
   ShoppingBag,
   Sparkles,
@@ -30,6 +32,8 @@ export interface CityLayerChipsBarProps {
   hasGoogleMapsKey: boolean;
   onChangeMapProvider: (provider: MapProviderId) => void;
   onFitEntireDay: () => void;
+  isMapPinPlacementMode?: boolean;
+  onToggleMapPinMode?: () => void;
   locale?: SupportedLocale;
 }
 
@@ -119,6 +123,8 @@ export const CityLayerChipsBar: React.FC<CityLayerChipsBarProps> = ({
   hasGoogleMapsKey,
   onChangeMapProvider,
   onFitEntireDay,
+  isMapPinPlacementMode = false,
+  onToggleMapPinMode,
   locale = "ru",
 }) => {
   return (
@@ -151,8 +157,34 @@ export const CityLayerChipsBar: React.FC<CityLayerChipsBarProps> = ({
         })}
       </div>
 
-      {/* Кнопка «Показать весь день» и переключатель провайдера карты (Google / OSM) */}
+      {/* Кнопки «+ Точка», «Весь день» и переключатель провайдера карты (Google / OSM) */}
       <div className="flex items-center gap-1.5 shrink-0 pointer-events-auto">
+        {onToggleMapPinMode && (
+          <button
+            type="button"
+            data-testid="city-map-add-point-btn"
+            aria-pressed={isMapPinPlacementMode}
+            onClick={onToggleMapPinMode}
+            title={
+              locale === "he"
+                ? "הוסף נקודה בלחיצה על המפה"
+                : "Поставить точку кликом на карте (или правой кнопкой мыши)"
+            }
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold border shadow-sm transition-colors ${
+              isMapPinPlacementMode
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-card hover:bg-surface text-foreground border-border"
+            }`}
+          >
+            {isMapPinPlacementMode ? (
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Plus className="w-3.5 h-3.5 text-primary shrink-0" />
+            )}
+            <span>{locale === "he" ? "נקודה" : "Точка"}</span>
+          </button>
+        )}
+
         <button
           type="button"
           data-testid="city-fit-day-btn"

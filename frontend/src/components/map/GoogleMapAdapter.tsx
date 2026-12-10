@@ -59,6 +59,36 @@ function loadGoogleMapsJsSingleton(apiKey: string): Promise<void> {
   return googleMapsScriptPromise;
 }
 
+/** Обрабатывает событие клика по карте Google Maps: перехватывает нативный `event.placeId` (`event.stop()`) или режим `+ Точка`. */
+export function handleGoogleMapClickEvent(
+  ev: {
+    placeId?: string;
+    latLng?: { lat: () => number; lng: () => number };
+    stop?: () => void;
+  } | null,
+  options: {
+    isPinPlacementMode: boolean;
+    onMapPinDrop: (lat: number, lng: number) => void;
+    onSelectNativePoi?: (googlePlaceId: string, lat: number, lng: number) => void;
+  }
+): void {
+  if (!ev?.latLng) return;
+  const lat = ev.latLng.lat();
+  const lng = ev.latLng.lng();
+
+  if (options.isPinPlacementMode) {
+    if (typeof ev.stop === "function") ev.stop();
+    options.onMapPinDrop(lat, lng);
+    return;
+  }
+
+  if (ev.placeId && options.onSelectNativePoi) {
+    // Подавляем стандартный баббл Google Maps без наших кнопок и открываем нашу карточку добавления
+    if (typeof ev.stop === "function") ev.stop();
+    options.onSelectNativePoi(String(ev.placeId), lat, lng);
+  }
+}
+
 /**
  * Рендерит постоянно смонтированную векторную карту Google Maps без скачков зума.
  */
@@ -76,6 +106,7 @@ export const GoogleMapAdapter: React.FC<GoogleMapAdapterProps> = ({
   isMapPinPlacementMode,
   onSelectPin,
   onMapPinDrop,
+  onSelectNativePoi,
   onScriptLoadError,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -89,6 +120,10 @@ export const GoogleMapAdapter: React.FC<GoogleMapAdapterProps> = ({
   const lastFocusSeqRef = useRef<number>(0);
   const pinDropModeRef = useRef(isMapPinPlacementMode);
   pinDropModeRef.current = isMapPinPlacementMode;
+  const onMapPinDropRef = useRef(onMapPinDrop);
+  onMapPinDropRef.current = onMapPinDrop;
+  const onSelectNativePoiRef = useRef(onSelectNativePoi);
+  onSelectNativePoiRef.current = onSelectNativePoi;
 
   const fitPoints = useMemo<[number, number][]>(() => {
     const planPts = pins
@@ -124,8 +159,16 @@ export const GoogleMapAdapter: React.FC<GoogleMapAdapterProps> = ({
           clickableIcons: true,
         });
         mapInstance.addListener("click", (ev: any) => {
-          if (pinDropModeRef.current && ev?.latLng) {
-            onMapPinDrop(ev.latLng.lat(), ev.latLng.lng());
+          handleGoogleMapClickEvent(ev, {
+            isPinPlacementMode: pinDropModeRef.current,
+            onMapPinDrop: (lat, lng) => onMapPinDropRef.current(lat, lng),
+            onSelectNativePoi: (pid, lat, lng) =>
+              onSelectNativePoiRef.current?.(pid, lat, lng),
+          });
+        });
+        mapInstance.addListener("contextmenu", (ev: any) => {
+          if (ev?.latLng) {
+            onMapPinDropRef.current(ev.latLng.lat(), ev.latLng.lng());
           }
         });
         mapInstanceRef.current = mapInstance;

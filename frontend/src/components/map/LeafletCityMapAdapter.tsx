@@ -47,6 +47,7 @@ export interface CityMapAdapterCommonProps {
   isMapPinPlacementMode: boolean;
   onSelectPin: (pin: ResolvedCityMapPin) => void;
   onMapPinDrop: (lat: number, lng: number) => void;
+  onSelectNativePoi?: (googlePlaceId: string, lat: number, lng: number) => void;
 }
 
 const LeafletStrictZoomController: React.FC<{
@@ -76,6 +77,9 @@ const LeafletStrictZoomController: React.FC<{
       if (isMapPinPlacementMode) {
         onMapPinDrop(e.latlng.lat, e.latlng.lng);
       }
+    },
+    contextmenu(e) {
+      onMapPinDrop(e.latlng.lat, e.latlng.lng);
     },
   });
 

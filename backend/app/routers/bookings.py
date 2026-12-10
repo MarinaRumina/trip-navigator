@@ -350,12 +350,14 @@ async def sync_bookings_from_google(
             skipped_duplicates += 1
             continue
 
+        item_pdf_bytes = item.get("pdf_bytes") if isinstance(item.get("pdf_bytes"), (bytes, bytearray)) else None
         try:
             parsed = await parse_booking_via_ai(
                 item["raw_text"],
                 trip_dir,
                 start_date_str=start_date_str,
                 end_date_str=end_date_str,
+                pdf_bytes=item_pdf_bytes,
             )
         except TypeError:
             parsed = await parse_booking_via_ai(item["raw_text"], trip_dir)
@@ -415,12 +417,19 @@ async def import_booking_from_text_or_pdf(
     raw_text: Optional[str] = Form(None),
     source: str = Form("telegram"),
     file: Optional[UploadFile] = File(None),
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
+    global_db: Session = Depends(get_global_db),
 ) -> dict[str, Any]:
-    """Импортирует бронь из пересланного текста письма или PDF-ваучера (со второго аккаунта или Telegram)."""
+    """Импортирует бронь или многостраничный PDF-билет (с автосохранением в `Ticket Vault`, `expenses` и слот `day_stops`)."""
     trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
     extracted_parts: list[str] = []
     saved_rel_path: str | None = None
+    uploaded_pdf_bytes: bytes | None = None
+    attachment_tuple: tuple[str, str, bytes] | None = None
     hasher = hashlib.sha256()
 
     if raw_text and raw_text.strip():
@@ -435,23 +444,36 @@ async def import_booking_from_text_or_pdf(
             raise HTTPException(status_code=413, detail="Размер файла превышает 15 МБ")
         hasher.update(file_bytes)
 
-        fname = (file.filename or "voucher.pdf").lower()
+        orig_fname = file.filename or "voucher.pdf"
+        fname = orig_fname.lower()
         ext = fname.rsplit(".", 1)[-1] if "." in fname else "pdf"
-        if ext not in ("pdf", "txt", "eml", "html"):
+        if ext not in ("pdf", "txt", "eml", "html", "png", "jpg", "jpeg", "webp"):
             ext = "pdf"
         safe_filename = f"booking_{int(time.time() * 1000)}.{ext}"
-        target_path = trip_dir / "tickets" / safe_filename
+        tickets_dir = trip_dir / "tickets"
+        tickets_dir.mkdir(parents=True, exist_ok=True)
+        target_path = tickets_dir / safe_filename
         target_path.write_bytes(file_bytes)
         saved_rel_path = f"tickets/{safe_filename}"
 
-        if ext == "pdf" or file_bytes.startswith(b"%PDF"):
-            extracted_parts.append(extract_text_from_pdf_bytes(file_bytes))
-        else:
-            extracted_parts.append(file_bytes.decode("utf-8", errors="ignore")[:8000])
+        is_pdf = ext == "pdf" or file_bytes.startswith(b"%PDF")
+        mime_val = file.content_type or ("application/pdf" if is_pdf else f"image/{ext}")
+        attachment_tuple = (orig_fname, mime_val, file_bytes)
+
+        if is_pdf:
+            uploaded_pdf_bytes = file_bytes
+            pdf_text = extract_text_from_pdf_bytes(file_bytes)
+            if pdf_text:
+                extracted_parts.append(pdf_text)
+        elif ext in ("txt", "eml", "html"):
+            extracted_parts.append(file_bytes.decode("utf-8", errors="ignore")[:10000])
 
     combined_text = "\n\n".join(p for p in extracted_parts if p).strip()
-    if not combined_text:
-        raise HTTPException(status_code=400, detail="Не передан текст или читаемый PDF-документ бронирования")
+    if not combined_text and uploaded_pdf_bytes is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Не передан текст или PDF-документ бронирования",
+        )
 
     doc_hash_id = f"doc:{hasher.hexdigest()[:24]}"
     norm_source = (source or "manual").strip().lower()
@@ -465,13 +487,28 @@ async def import_booking_from_text_or_pdf(
         return {
             "booking": BookingResponse.model_validate(existing),
             "deduplicated": True,
+            "ticket_ingested": False,
             "day_anchors": _day_anchors_snapshot(db),
             "conflicts": conflicts,
         }
 
-    parsed = await parse_booking_via_ai(combined_text, trip_dir)
+    try:
+        parsed = await parse_booking_via_ai(
+            combined_text,
+            trip_dir,
+            pdf_bytes=uploaded_pdf_bytes,
+        )
+    except TypeError:
+        parsed = await parse_booking_via_ai(combined_text, trip_dir)
+
     if not parsed:
-        raise HTTPException(status_code=422, detail="В документе не удалось распознать подтвержденную бронь")
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Не удалось распознать подтвержденную бронь или входной билет в документе. "
+                "Проверьте, что PDF содержит читаемые данные заказа или дату и время визита."
+            ),
+        )
 
     booking, was_merged = _upsert_or_merge_parsed_booking(
         db=db,
@@ -480,6 +517,29 @@ async def import_booking_from_text_or_pdf(
         source_message_id=doc_hash_id,
         attachment_path=saved_rel_path,
     )
+
+    b_type_val = str(parsed.get("booking_type") or "other").strip().lower()
+    ticket_id_out: Optional[int] = None
+    if b_type_val == "event_ticket" or parsed.get("slot_time"):
+        current_user = resolve_current_user(
+            global_db,
+            x_user_id=x_user_id,
+            x_user_email=x_user_email,
+            authorization=authorization,
+            session_cookie=session_cookie,
+        )
+        ticket_obj = await ingest_event_ticket_into_vault_and_day(
+            db=db,
+            global_db=global_db,
+            trip_slug=trip_slug,
+            trip_dir=trip_dir,
+            parsed=parsed,
+            payment_date_val=date.today(),
+            attachment_file=attachment_tuple,
+            paid_by_user_id=current_user.id if current_user else None,
+        )
+        ticket_id_out = ticket_obj.id
+
     db.commit()
     db.refresh(booking)
     await sync_confirmed_bookings_to_places(db)
@@ -487,6 +547,8 @@ async def import_booking_from_text_or_pdf(
     return {
         "booking": BookingResponse.model_validate(booking),
         "deduplicated": was_merged,
+        "ticket_ingested": ticket_id_out is not None,
+        "ticket_id": ticket_id_out,
         "day_anchors": _day_anchors_snapshot(db),
         "conflicts": conflicts,
     }

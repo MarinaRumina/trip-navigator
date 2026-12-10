@@ -10,6 +10,7 @@
 import base64
 from datetime import date, datetime, timedelta
 import html
+import io
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ import re
 from typing import Any
 import zlib
 import httpx
+from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
 from app.models import Booking, Place, TripDay, utc_now
@@ -44,11 +46,15 @@ BOOKING_GMAIL_PROVIDERS_QUERY = (
     'OR subject:booking OR subject:confirmation OR subject:reservation OR subject:itinerary '
     'OR subject:voucher OR subject:"e-ticket" OR subject:"boarding pass" OR subject:"check-in" '
     'OR ticket OR tickets OR entrance OR admission OR tour OR museum OR gallery OR order '
+    'OR prenotazione OR conferma OR biglietteria OR ingresso OR ordine '
+    'OR reserva OR entrada OR réservation OR billet OR buchung '
     'OR biglietto OR biglietti OR כרטיס OR כרטיסים OR билет OR билеты '
     'OR subject:"бронирование" OR subject:"подтверждение" OR subject:"маршрутная квитанция" '
     'OR subject:"הזמנה" OR subject:"אישור הזמנה" OR subject:"כרטיס טיסה" '
     'OR subject:prenotazione OR subject:buchung OR subject:réservation OR subject:reserva)'
 )
+
+MAX_PDF_INLINE_PARSE_BYTES = 5 * 1024 * 1024
 
 
 def _extract_iso_date(dt_str: str | None) -> date | None:
@@ -80,13 +86,71 @@ def is_booking_already_imported(
     return found is not None
 
 
-def extract_text_from_pdf_bytes(pdf_bytes: bytes, max_chars: int = 8000) -> str:
-    """Безопасно извлекает читаемый текст из байтов PDF-ваучера без тяжелых внешних бинарных библиотек."""
+def normalize_flexible_date_str(raw_val: str | None) -> str | None:
+    """Нормализует дату из ISO (`YYYY-MM-DD`) или европейского формата (`DD/MM/YYYY`, `DD.MM.YYYY`, `DD-MM-YYYY`) в `YYYY-MM-DD`."""
+    if not raw_val:
+        return None
+    val = str(raw_val).strip()
+    m_iso = re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", val)
+    if m_iso:
+        try:
+            return date(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))).isoformat()
+        except ValueError:
+            pass
+    m_eu = re.search(r"\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b", val)
+    if m_eu:
+        try:
+            return date(int(m_eu.group(3)), int(m_eu.group(2)), int(m_eu.group(1))).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def normalize_flexible_datetime_str(
+    raw_dt: str | None,
+    fallback_date: str | None = None,
+    fallback_time: str | None = None,
+) -> str | None:
+    """Приводит произвольную строку даты-времени (`DD/MM/YYYY - HH:MM`, `YYYY-MM-DDTHH:MM` и др.) к `YYYY-MM-DDTHH:MM`."""
+    d_part = normalize_flexible_date_str(raw_dt) or normalize_flexible_date_str(fallback_date)
+    if not d_part:
+        return None
+
+    t_part: str | None = None
+    for src in (raw_dt, fallback_time):
+        if not src:
+            continue
+        m_t = re.search(r"(?:T|\s|-\s*|^)(\d{1,2}):(\d{2})\b", str(src).strip())
+        if m_t:
+            hh, mm = int(m_t.group(1)), int(m_t.group(2))
+            if 0 <= hh <= 23 and 0 <= mm <= 59:
+                t_part = f"{hh:02d}:{mm:02d}"
+                break
+    return f"{d_part}T{t_part or '00:00'}"
+
+
+def extract_text_from_pdf_bytes(pdf_bytes: bytes, max_chars: int = 10000) -> str:
+    """Извлекает полный постраничный текст из PDF через `pypdf` (с низкоуровневым резервом по потокам)."""
     if not pdf_bytes:
         return ""
 
+    page_blocks: list[str] = []
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        for idx, page in enumerate(reader.pages, start=1):
+            try:
+                page_txt = (page.extract_text() or "").strip()
+            except Exception:
+                page_txt = ""
+            if page_txt:
+                page_blocks.append(f"--- PAGE {idx} ---\n{page_txt}")
+    except Exception:
+        page_blocks = []
+
+    if page_blocks:
+        return "\n\n".join(page_blocks)[:max_chars]
+
     chunks: list[str] = []
-    # Распаковываем сжатые потоки FlateDecode и собираем текстовые литералы PDF (...)
     for match in re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, flags=re.DOTALL):
         raw_stream = match.group(1)
         decoded_stream = raw_stream
@@ -101,7 +165,6 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes, max_chars: int = 8000) -> str:
                 continue
 
     if not chunks:
-        # Резерв: извлекаем печатаемые ASCII/UTF-8 последовательности из незашифрованного PDF
         plain = pdf_bytes.decode("utf-8", errors="ignore")
         printable = re.findall(r"[A-Za-zА-Яа-яЁё0-9:/.,@+\-# ]{4,}", plain)
         chunks.extend(printable)
@@ -259,18 +322,25 @@ async def fetch_gmail_candidate_items(
             snippet = str(msg_json.get("snippet") or "")
             body_text = _decode_gmail_body(payload) or snippet
 
-            # Проверяем и скачиваем вложенный PDF или изображение QR-билета (при наличии)
+            # Проверяем и скачиваем вложенный PDF или изображение QR-билета (при наличии <= 5 МБ читаем полный PDF для парсера)
             att_descriptors = collect_gmail_attachment_descriptors(payload)
             attachment_file: tuple[str, str, bytes] | None = None
+            pdf_bytes_for_ai: bytes | None = None
             pdf_extracted_hint = ""
-            for desc in att_descriptors[:2]:
+            for desc in att_descriptors[:3]:
                 raw_bytes = await download_gmail_attachment_bytes(access_token, msg_id, desc)
                 if not raw_bytes:
                     continue
                 if attachment_file is None:
                     attachment_file = (desc["filename"], desc["mime_type"], raw_bytes)
-                if desc["filename"].lower().endswith(".pdf") or raw_bytes.startswith(b"%PDF"):
-                    pdf_extracted_hint = extract_text_from_pdf_bytes(raw_bytes, max_chars=3000)
+                is_pdf_att = (
+                    desc["filename"].lower().endswith(".pdf")
+                    or "pdf" in desc["mime_type"].lower()
+                    or raw_bytes.startswith(b"%PDF")
+                )
+                if is_pdf_att and len(raw_bytes) <= MAX_PDF_INLINE_PARSE_BYTES:
+                    pdf_bytes_for_ai = raw_bytes
+                    pdf_extracted_hint = extract_text_from_pdf_bytes(raw_bytes, max_chars=8000)
                     break
 
             full_raw_text = f"EMAIL From: {sender}\nDate: {date_hdr}\nSubject: {subject}\nBody:\n{body_text}"
@@ -283,6 +353,7 @@ async def fetch_gmail_candidate_items(
                     "source_message_id": msg_id,
                     "payment_date": parse_email_payment_date(date_hdr),
                     "attachment_file": attachment_file,
+                    "pdf_bytes": pdf_bytes_for_ai,
                     "raw_text": full_raw_text,
                 }
             )
@@ -294,47 +365,65 @@ async def parse_booking_via_ai(
     trip_dir: Path,
     start_date_str: str | None = None,
     end_date_str: str | None = None,
+    pdf_bytes: bytes | None = None,
 ) -> dict[str, Any] | None:
-    """Извлекает структурированный JSON подтвержденной брони или входного билета через Gemini."""
+    """Извлекает структурированный JSON подтвержденной брони или многостраничного PDF-билета через Gemini."""
     date_window_hint = (
         f"Даты текущей поездки: {start_date_str} .. {end_date_str}. "
-        "Если бронь/билет явно относится к совершенно другим датам вне окна поездки (±2 дня), верни `{\"is_booking\": false}`.\n"
+        "Если бронь/билет явно относится к совершенно другим датам ВИЗИТА вне окна поездки (±2 дня), верни `{\"is_booking\": false}` "
+        "(внимание: дата ПОКУПКИ билета `payment_date` может быть за недели или месяцы до поездки — не путай дату покупки с датой визита!).\n"
         if start_date_str and end_date_str
         else ""
     )
     prompt = (
-        "Проанализируй текст письма/события/ваучера и извлеки подтвержденную туристическую бронь или купленный входной билет.\n"
+        "Проанализируй документ (письмо, событие календаря или многостраничный PDF-билет/ваучер) и извлеки подтвержденную туристическую бронь или купленный входной билет.\n"
         f"{date_window_hint}"
-        "Если текст НЕ содержит брони жилья, перелета, поезда, парома или купленного входного билета (музей/галерея/тур/шоу), верни `{\"is_booking\": false}`.\n"
+        "ВАЖНЫЕ ПРАВИЛА ДЛЯ PDF-БИЛЕТОВ И ВАУЧЕРОВ:\n"
+        "1. Названия музеев/галерей/достопримечательностей в шапке или логотипе PDF часто разбиты по слогам или строкам — собери их в единое грамотное название объекта (`place_name` и `title`).\n"
+        "2. Распознавай европейские форматы дат `DD/MM/YYYY`, `DD.MM.YYYY`, `DD/MM/YYYY - HH:MM` и переводи их строго в ISO `YYYY-MM-DD` и `YYYY-MM-DDTHH:MM` (где первое число — день, второе — месяц!).\n"
+        "3. Если в одном PDF-файле несколько страниц с отдельными билетами ОДНОГО заказа на один и тот же визит/слот (например, 2 страницы по 12.00 EUR с разными кодами билетов) — верни ОДИН объединенный объект с суммарной стоимостью всех билетов заказа (`price_amount = сумма по всем страницам`, `quantity = число билетов`, `ticket_codes = список кодов всех билетов`).\n"
+        "4. Если на билете указана дата покупки/транзакции — верни её в `payment_date` (`YYYY-MM-DD`).\n"
+        "5. Если на билете указаны важные правила входа (например, жесткий лимит опоздания к слоту, обязательный документ, вход через конкретные ворота, запрет багажа) — обязательно вынеси их кратко на русском языке в поле `entry_rules`.\n"
+        "Если документ НЕ содержит брони жилья, перелета, поезда, парома или купленного входного билета (музей/галерея/достопримечательность/тур/шоу), верни `{\"is_booking\": false}`.\n"
         "Иначе верни СТРОГО JSON:\n"
         "{\n"
         '  "is_booking": true,\n'
         '  "booking_type": "accommodation" | "flight" | "train" | "ferry" | "event_ticket" | "other",\n'
         '  "status": "confirmed" | "draft" | "cancelled",\n'
-        '  "title": "Точное название отеля/апартаментов, номер рейса/поезда или название музея/экскурсии",\n'
-        '  "place_name": "Для event_ticket: чистое название музея/объекта без слов Ticket/Order",\n'
-        '  "local_name": "Опциональное оригинальное название объекта на местном языке",\n'
-        '  "confirmation_code": "PNR, номер заказа или QR-код",\n'
-        '  "provider_name": "Провайдер / авиакомпания / касса музея",\n'
-        '  "address": "Точный адрес объекта или аэропорт/вокзал отправления",\n'
+        '  "title": "Точное название отеля, номер рейса/поезда или название музея/объекта",\n'
+        '  "place_name": "Для event_ticket: чистое название музея/объекта без слов Ticket/Order/Prenotazione",\n'
+        '  "local_name": "Опциональное оригинальное название объекта на языке страны",\n'
+        '  "confirmation_code": "Номер заказа / PNR",\n'
+        '  "ticket_codes": ["Код билета 1", "Код билета 2"],\n'
+        '  "quantity": 1,\n'
+        '  "provider_name": "Провайдер / авиакомпания / официальная касса",\n'
+        '  "address": "Точный адрес объекта или аэропорт/вокзал",\n'
         '  "lat": null,\n'
         '  "lng": null,\n'
         '  "start_datetime": "YYYY-MM-DDTHH:MM",\n'
         '  "end_datetime": "YYYY-MM-DDTHH:MM",\n'
-        '  "slot_date": "YYYY-MM-DD (для входного билета event_ticket)",\n'
-        '  "slot_time": "HH:MM (точное время слота входа для event_ticket, если указано)",\n'
-        '  "price_amount": 25.0,\n'
+        '  "slot_date": "YYYY-MM-DD (дата визита для event_ticket)",\n'
+        '  "slot_time": "HH:MM (точное время слота входа для event_ticket)",\n'
+        '  "payment_date": "YYYY-MM-DD (дата покупки/оплаты билета, если есть)",\n'
+        '  "price_amount": 24.0,\n'
         '  "price_currency": "EUR",\n'
-        '  "notes": "Краткие детали (терминал, код двери, сектор/вход)"\n'
+        '  "entry_rules": "Важные правила входа с билета (например: Вход действителен не позднее 10 минут после времени слота)",\n'
+        '  "notes": "Краткие детали (сектор, номер места, терминал, код двери)"\n'
         "}\n\n"
-        f"ИСХОДНЫЙ ТЕКСТ:\n{raw_text[:6800]}"
+        f"ИЗВЛЕЧЕННЫЙ ТЕКСТ ДОКУМЕНТА:\n{(raw_text or '')[:8500]}"
     )
     sys_ctx = load_trip_context(trip_dir)
+    inline_doc = (
+        ("application/pdf", pdf_bytes)
+        if pdf_bytes and len(pdf_bytes) <= MAX_PDF_INLINE_PARSE_BYTES
+        else None
+    )
     ai_res = await ask_ai_navigator_with_meta(
         prompt=prompt,
         system_context=sys_ctx,
         use_google_search=False,
         expect_json=True,
+        inline_document=inline_doc,
     )
     if ai_res.is_error or ai_res.text.strip().startswith(ERROR_PREFIX):
         return None
@@ -342,6 +431,35 @@ async def parse_booking_via_ai(
     parsed = extract_json_object(ai_res.text)
     if not parsed or parsed.get("is_booking") is False:
         return None
+
+    # Нормализуем возможные европейские даты DD/MM/YYYY в строгий ISO формат
+    norm_slot_date = normalize_flexible_date_str(parsed.get("slot_date"))
+    if norm_slot_date:
+        parsed["slot_date"] = norm_slot_date
+    norm_payment_date = normalize_flexible_date_str(parsed.get("payment_date"))
+    if norm_payment_date:
+        parsed["payment_date"] = norm_payment_date
+
+    norm_start = normalize_flexible_datetime_str(
+        parsed.get("start_datetime"),
+        fallback_date=parsed.get("slot_date"),
+        fallback_time=parsed.get("slot_time"),
+    )
+    if norm_start:
+        parsed["start_datetime"] = norm_start
+        if not parsed.get("slot_date") and str(parsed.get("booking_type") or "") == "event_ticket":
+            parsed["slot_date"] = norm_start[:10]
+        if not parsed.get("slot_time") and "T" in norm_start and norm_start[11:16] != "00:00":
+            if str(parsed.get("booking_type") or "") == "event_ticket":
+                parsed["slot_time"] = norm_start[11:16]
+
+    norm_end = normalize_flexible_datetime_str(parsed.get("end_datetime"))
+    if norm_end:
+        parsed["end_datetime"] = norm_end
+
+    if not parsed.get("title") and parsed.get("place_name"):
+        parsed["title"] = str(parsed["place_name"]).strip()
+
     if not parsed.get("title") or not parsed.get("start_datetime"):
         return None
     return parsed

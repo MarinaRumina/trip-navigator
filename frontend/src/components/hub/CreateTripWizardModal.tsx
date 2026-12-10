@@ -106,12 +106,14 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
   const [hasLoadedBookingsInWizard, setHasLoadedBookingsInWizard] =
     useState(false);
   const [importLog, setImportLog] = useState<string[]>([]);
+  const [wizardErrorText, setWizardErrorText] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setStep(1);
     setCreatedTrip(null);
     setImportLog([]);
+    setWizardErrorText(null);
     setDuplicateConflictTrip(null);
     setDuplicateConflictMessage("");
     setHasLoadedListInWizard(false);
@@ -188,7 +190,9 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
         setDuplicateConflictMessage(err.message);
         return;
       }
-      onNotify(`Ошибка создания поездки: ${extractApiErrorMessage(err)}`);
+      const errMsg = `Ошибка создания поездки: ${extractApiErrorMessage(err)}`;
+      setWizardErrorText(errMsg);
+      onNotify(errMsg);
     } finally {
       setIsCreating(false);
     }
@@ -212,11 +216,14 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
         res.created_count > 0
           ? `Список Google Maps: добавлено ${res.created_count} мест (пропущено существующих: ${res.skipped_existing_count})`
           : `Все места из списка (${res.skipped_existing_count}) уже присутствуют в поездке`;
+      setWizardErrorText(null);
       setImportLog((prev) => [...prev, summary]);
       onNotify(summary);
       setGoogleListUrl("");
     } catch (err) {
-      onNotify(`Не удалось загрузить список: ${extractApiErrorMessage(err)}`);
+      const errMsg = `Не удалось загрузить список: ${extractApiErrorMessage(err)}`;
+      setWizardErrorText(errMsg);
+      onNotify(errMsg);
     } finally {
       setImportBusyStatus(null);
     }
@@ -232,11 +239,14 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
         activeUserName
       );
       const summary = `Файл ${kmlFile.name}: добавлено ${res.created} новых и обновлено ${res.updated} точек (0 платных вызовов)`;
+      setWizardErrorText(null);
       setImportLog((prev) => [...prev, summary]);
       onNotify(summary);
       setKmlFile(null);
     } catch (err) {
-      onNotify(`Ошибка импорта KML/KMZ: ${extractApiErrorMessage(err)}`);
+      const errMsg = `Ошибка импорта KML/KMZ: ${extractApiErrorMessage(err)}`;
+      setWizardErrorText(errMsg);
+      onNotify(errMsg);
     } finally {
       setImportBusyStatus(null);
     }
@@ -272,10 +282,13 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
           : res.skipped_duplicates > 0
           ? `Новых броней нет (ранее загружено: ${res.skipped_duplicates})`
           : "Подтвержденных писем или событий бронирования на даты поездки не найдено";
+      setWizardErrorText(null);
       setImportLog((prev) => [...prev, summary]);
       onNotify(summary);
     } catch (err) {
-      onNotify(`Ошибка загрузки броней: ${extractApiErrorMessage(err)}`);
+      const errMsg = `Ошибка загрузки броней: ${extractApiErrorMessage(err)}`;
+      setWizardErrorText(errMsg);
+      onNotify(errMsg);
     } finally {
       setImportBusyStatus(null);
     }
@@ -289,13 +302,18 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
         file: voucherFile,
         rawText: voucherText,
       });
-      const summary = `Ваучер «${res.booking.title}» сохранен и привязан к календарю дней`;
+      const summary = res.ticket_ingested
+        ? `Входной билет «${res.booking.title}» сохранен в Ticket Vault, добавлен в расходы и поставлен в слот дня`
+        : `Ваучер «${res.booking.title}» сохранен и привязан к календарю дней`;
+      setWizardErrorText(null);
       setImportLog((prev) => [...prev, summary]);
       onNotify(summary);
       setVoucherFile(null);
       setVoucherText("");
     } catch (err) {
-      onNotify(`Ошибка разбора ваучера: ${extractApiErrorMessage(err)}`);
+      const errMsg = `Ошибка разбора ваучера: ${extractApiErrorMessage(err)}`;
+      setWizardErrorText(errMsg);
+      onNotify(errMsg);
     } finally {
       setImportBusyStatus(null);
     }
@@ -742,6 +760,28 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                     </button>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {wizardErrorText && !importBusyStatus && (
+              <div
+                data-testid="wizard-inline-error-block"
+                className="p-3 rounded-xl bg-red-500/10 border border-red-500/50 text-foreground flex items-start justify-between gap-2"
+              >
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                  <div className="whitespace-pre-wrap break-words leading-relaxed font-medium">
+                    {wizardErrorText}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Скрыть ошибку импорта"
+                  onClick={() => setWizardErrorText(null)}
+                  className="p-0.5 text-muted-foreground hover:text-foreground shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
 

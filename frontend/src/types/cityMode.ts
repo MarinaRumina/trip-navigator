@@ -308,6 +308,19 @@ export interface AutocompleteSuggestion {
   types: string[];
 }
 
+/** Детали нативного объекта POI на подложке Google Maps (`GET /places/google-details`). */
+export interface NativeMapPoiDetails {
+  google_place_id: string;
+  name: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  official_website: string | null;
+  types: string[];
+  suggested_category: PlaceCategoryCode;
+  existing_place_id: number | null;
+}
+
 /** Результат радара «Свободный час / Что открыто рядом сейчас». */
 export interface NearbyOpenItem {
   place: Place;

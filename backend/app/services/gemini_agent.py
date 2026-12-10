@@ -11,6 +11,7 @@
 - Возврат `AIResponse(text, model_used, is_error)` с диагностической сводкой причины пропуска Gemini.
 """
 
+import base64
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -199,11 +200,23 @@ def _run_sdk_client_chain(
     use_google_search: bool,
     expect_json: bool,
     errors_log: list[str],
+    inline_document: tuple[str, bytes] | None = None,
 ) -> AIResponse | None:
-    """Пробует сгенерировать ответ через переданный экземпляр `genai.Client` с кэшированием рабочей модели."""
+    """Пробует сгенерировать ответ через переданный экземпляр `genai.Client` (с поддержкой inline PDF/изображений)."""
     global _LAST_WORKING_GEMINI_MODEL
     candidates = resolve_candidate_models(active_client, preferred_model, errors_log)
     search_modes = [True, False] if (use_google_search and not expect_json) else [False]
+
+    sdk_contents: Any = prompt
+    if inline_document is not None:
+        doc_mime, doc_bytes = inline_document
+        try:
+            sdk_contents = [
+                types.Part.from_bytes(data=doc_bytes, mime_type=doc_mime),
+                prompt,
+            ]
+        except Exception:
+            sdk_contents = prompt
 
     for model_name in candidates:
         for idx_mode, with_search in enumerate(search_modes):
@@ -211,7 +224,7 @@ def _run_sdk_client_chain(
                 config = types.GenerateContentConfig(
                     system_instruction=system_context,
                     temperature=0.3 if expect_json else 0.7,
-                    max_output_tokens=1200,
+                    max_output_tokens=1600 if inline_document else 1200,
                     thinking_config=types.ThinkingConfig(thinking_budget=0),
                 )
                 if with_search:
@@ -222,7 +235,7 @@ def _run_sdk_client_chain(
                 try:
                     response = active_client.models.generate_content(
                         model=model_name,
-                        contents=prompt,
+                        contents=sdk_contents,
                         config=config,
                     )
                 except Exception as inner_err:
@@ -230,7 +243,7 @@ def _run_sdk_client_chain(
                         config.thinking_config = None
                         response = active_client.models.generate_content(
                             model=model_name,
-                            contents=prompt,
+                            contents=sdk_contents,
                             config=config,
                         )
                     else:
@@ -271,8 +284,9 @@ async def _try_vertex_rest_with_aq_key(
     system_context: str,
     expect_json: bool,
     errors_log: list[str],
+    inline_document: tuple[str, bytes] | None = None,
 ) -> AIResponse | None:
-    """Прямой REST-запрос к Vertex AI с `Authorization: Bearer` для ключей `AQ....`."""
+    """Прямой REST-запрос к Vertex AI с `Authorization: Bearer` для ключей `AQ....` (с поддержкой `inlineData`)."""
     global _LAST_WORKING_GEMINI_MODEL
     unique_models = list(
         dict.fromkeys(
@@ -285,15 +299,28 @@ async def _try_vertex_rest_with_aq_key(
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
-    async with httpx.AsyncClient(timeout=15.0) as http_client:
+    user_parts: list[dict[str, Any]] = []
+    if inline_document is not None:
+        doc_mime, doc_bytes = inline_document
+        user_parts.append(
+            {
+                "inlineData": {
+                    "mimeType": doc_mime,
+                    "data": base64.b64encode(doc_bytes).decode("ascii"),
+                }
+            }
+        )
+    user_parts.append({"text": prompt})
+
+    async with httpx.AsyncClient(timeout=20.0) as http_client:
         for m in unique_models:
             url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{m}:generateContent"
             payload: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": system_context}]},
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "contents": [{"role": "user", "parts": user_parts}],
                 "generationConfig": {
                     "temperature": 0.3 if expect_json else 0.7,
-                    "maxOutputTokens": 1200,
+                    "maxOutputTokens": 1600 if inline_document else 1200,
                 },
             }
             if expect_json:
@@ -381,8 +408,9 @@ async def ask_ai_navigator_with_meta(
     system_context: str,
     use_google_search: bool = True,
     expect_json: bool = False,
+    inline_document: tuple[str, bytes] | None = None,
 ) -> AIResponse:
-    """Вызывает Gemini (`AQ....` Vertex AI Express / Standard) или живые модели Groq с метаданными."""
+    """Вызывает Gemini (`AQ....` Vertex AI Express / Standard, опционально с PDF/изображением `inline_document`) или модели Groq."""
     api_key, preferred_model, backup_key, backup_url, backup_model = (
         reload_env_variables()
     )
@@ -398,6 +426,7 @@ async def ask_ai_navigator_with_meta(
             use_google_search,
             expect_json,
             errors_log,
+            inline_document=inline_document,
         )
         if res is not None:
             return res
@@ -414,6 +443,7 @@ async def ask_ai_navigator_with_meta(
                     use_google_search,
                     expect_json,
                     errors_log,
+                    inline_document=inline_document,
                 )
                 if res is not None:
                     return res
@@ -421,7 +451,13 @@ async def ask_ai_navigator_with_meta(
                 errors_log.append(f"[Gemini VertexAI Init] {type(ve).__name__}: {ve}")
 
             res_rest = await _try_vertex_rest_with_aq_key(
-                api_key, preferred_model, prompt, system_context, expect_json, errors_log
+                api_key,
+                preferred_model,
+                prompt,
+                system_context,
+                expect_json,
+                errors_log,
+                inline_document=inline_document,
             )
             if res_rest is not None:
                 return res_rest
@@ -437,6 +473,7 @@ async def ask_ai_navigator_with_meta(
                 use_google_search,
                 expect_json,
                 errors_log,
+                inline_document=inline_document,
             )
             if res is not None:
                 return res

@@ -13,6 +13,7 @@ import {
   CityTripDaySummary,
   DayContextResponse,
   MapProviderId,
+  NativeMapPoiDetails,
   NearbyOpenItem,
   PublicClientConfig,
 } from "../types/cityMode";
@@ -260,6 +261,26 @@ export async function fetchPlacesAutocomplete(
     `/api/trips/${tripSlug}/places/autocomplete?${params.toString()}`
   );
   return res.suggestions || [];
+}
+
+/** Получает детали нативного POI по клику на подложке Google Maps (`Quota Guard` + 30-дневный кэш). */
+export async function fetchGoogleNativePoiDetails(
+  tripSlug: string,
+  googlePlaceId: string,
+  coords?: { lat: number; lng: number } | null,
+  lang = "ru"
+): Promise<NativeMapPoiDetails> {
+  const params = new URLSearchParams({
+    google_place_id: googlePlaceId,
+    lang,
+  });
+  if (coords) {
+    params.set("lat", String(coords.lat));
+    params.set("lng", String(coords.lng));
+  }
+  return requestCityJson<NativeMapPoiDetails>(
+    `/api/trips/${tripSlug}/places/google-details?${params.toString()}`
+  );
 }
 
 /** Создает новую точку в поездке (из Autocomplete или клика на карте `source='map_pin'`). */

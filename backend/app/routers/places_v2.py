@@ -29,6 +29,7 @@ from app.schemas_v2 import GoogleListSyncRequest
 from app.services.google_list_sync import sync_google_saved_list_to_trip
 from app.services.google_maps_service import (
     autocomplete_google_places,
+    fetch_google_place_details,
     search_google_places_text,
 )
 from app.services.logistics_agent import run_place_enrichment_pipeline
@@ -225,6 +226,98 @@ async def google_places_search_endpoint(
         max_results=limit,
     )
     return {"query": q, "count": len(results), "results": results}
+
+
+def _infer_v2_category_from_google_types(types_list: list[str]) -> str:
+    """Определяет рекомендуемую категорию v2 по массиву `types` из Google Places API."""
+    tset = {str(t).lower() for t in (types_list or [])}
+    if tset & {"lodging", "hotel", "hostel", "guest_house", "resort_hotel"}:
+        return "accommodation"
+    if tset & {"cafe", "bakery", "ice_cream_shop", "coffee_shop", "bar"}:
+        return "food_snack"
+    if tset & {"restaurant", "meal_takeaway", "meal_delivery", "food"}:
+        return "food_meal"
+    if tset & {
+        "train_station",
+        "subway_station",
+        "transit_station",
+        "bus_station",
+        "airport",
+        "ferry_terminal",
+        "light_rail_station",
+        "parking",
+    }:
+        return "transport"
+    if tset & {"shopping_mall", "store", "clothing_store", "supermarket", "market", "book_store"}:
+        return "shopping"
+    if tset & {"amusement_park", "night_club", "movie_theater", "spa", "performing_arts_theater"}:
+        return "entertainment"
+    return "sight"
+
+
+@router.get("/google-details")
+async def google_place_details_endpoint(
+    trip_slug: str,
+    google_place_id: str = Query(..., min_length=2, description="Идентификатор Google Place ID (с клика по POI на карте)"),
+    lat: float | None = Query(None, description="Координата клика на карте (резерв, если серверный ключ не задан)"),
+    lng: float | None = Query(None, description="Долгота клика на карте"),
+    lang: str = Query("ru", description="Язык ответа (ru | he | en)"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Возвращает базовые детали нативного объекта Google Maps (`Quota Guard` + 30-дневный кэш + проверка наличия в поездке)."""
+    _ = trip_slug
+    clean_pid = google_place_id.strip()
+
+    existing = (
+        db.query(Place)
+        .filter(Place.google_place_id == clean_pid)
+        .first()
+    )
+    if existing is not None:
+        from app.routers.places import serialize_place
+
+        ser = serialize_place(existing, db=db)
+        primary_cat = next(
+            (c.category for c in (ser.categories or []) if c.is_primary),
+            (ser.categories[0].category if ser.categories else "sight"),
+        )
+        return {
+            "google_place_id": clean_pid,
+            "name": existing.name,
+            "address": existing.address,
+            "lat": existing.lat,
+            "lng": existing.lng,
+            "official_website": existing.official_website,
+            "types": [],
+            "suggested_category": primary_cat,
+            "existing_place_id": existing.id,
+        }
+
+    details = await fetch_google_place_details(
+        trip_db=db,
+        google_place_id=clean_pid,
+        language_code=lang,
+    )
+    if details:
+        return {
+            **details,
+            "lat": details.get("lat") if details.get("lat") is not None else lat,
+            "lng": details.get("lng") if details.get("lng") is not None else lng,
+            "suggested_category": _infer_v2_category_from_google_types(details.get("types") or []),
+            "existing_place_id": None,
+        }
+
+    return {
+        "google_place_id": clean_pid,
+        "name": f"Объект карты ({lat:.4f}, {lng:.4f})" if (lat is not None and lng is not None) else "Объект Google Maps",
+        "address": None,
+        "lat": lat,
+        "lng": lng,
+        "official_website": None,
+        "types": [],
+        "suggested_category": "sight",
+        "existing_place_id": None,
+    }
 
 
 @router.get("/autocomplete")

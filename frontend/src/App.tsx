@@ -44,7 +44,7 @@ import {
   AiEnrichProgressModal,
   AiEnrichProgressState,
 } from "./components/AiEnrichProgressModal";
-import { AiToastBanner } from "./components/AiToastBanner";
+import { AiToastBanner, isErrorToastMessage } from "./components/AiToastBanner";
 import { AuthGateOverlay } from "./components/auth/AuthGateOverlay";
 import { CityModeWorkspace } from "./components/CityModeWorkspace";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
@@ -167,6 +167,7 @@ export const App: React.FC = () => {
     (
       message: string,
       options?: {
+        tone?: "info" | "success" | "error";
         persistent?: boolean;
         onUndo?: () => void;
         actionLabel?: string;
@@ -174,6 +175,11 @@ export const App: React.FC = () => {
       }
     ) => {
       const id = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const isErr = isErrorToastMessage(
+        message,
+        options?.tone,
+        options?.persistent
+      );
       const isPersistent = Boolean(options?.persistent);
       setActionToasts((prev) => [
         ...prev,
@@ -181,6 +187,7 @@ export const App: React.FC = () => {
           id,
           message,
           createdAtMs: Date.now(),
+          tone: options?.tone || (isErr ? "error" : "info"),
           persistent: isPersistent,
           onUndo: options?.onUndo,
           actionLabel: options?.actionLabel,
@@ -188,9 +195,10 @@ export const App: React.FC = () => {
         },
       ]);
       if (!isPersistent) {
+        const durationMs = isErr ? 15000 : 5000;
         window.setTimeout(() => {
           dismissActionToast(id);
-        }, 4500);
+        }, durationMs);
       }
     },
     [dismissActionToast]

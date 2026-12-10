@@ -188,13 +188,15 @@ export async function deduplicateTripBookings(tripSlug: string): Promise<{
   });
 }
 
-/** Импортирует бронь из загруженного PDF-ваучера или пересланного текста письма. */
+/** Импортирует бронь или входной PDF-билет из загруженного файла или текста письма. */
 export async function importTripBookingDocument(
   tripSlug: string,
   params: { file?: File | null; rawText?: string }
 ): Promise<{
   booking: BookingItem;
   deduplicated: boolean;
+  ticket_ingested?: boolean;
+  ticket_id?: number | null;
   conflicts: BookingConflictItem[];
 }> {
   const form = new FormData();

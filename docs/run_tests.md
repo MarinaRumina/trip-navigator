@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 71 модульный и интеграционный тест (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 36 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 74 модульных и интеграционных теста (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 39 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -147,6 +147,11 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 70. [`test_semantic_booking_dedup_places_sync_and_gmail_ticket_pipeline`](../backend/tests/test_stage7_finetuning.py) — проверяет семантическую склейку дублей между Gmail и Google Calendar (по PNR, номеру рейса и близости координат жилья), автосинхронизацию подтвержденного жилья и аэропортов в `places` на карте, а также скачивание PDF-билета из вложения Gmail в `Ticket Vault`, синхронизацию цены в `expenses` (`payment_date`) и автовставку точки в `day_stops` нужного дня со слотом `fixed_time_slot`.
 71. [`test_flexible_day_backward_deadlines_flight_bounds_and_unlimited_place_reuse`](../backend/tests/test_stage7_finetuning.py) — проверяет свободный график без обязательных часов (`day_start_time = None`, `planned_duration_min = None`), обратный дедлайн `latest_exit_time` до жесткого слота и до выезда в аэропорт в последний день, предупреждение `cannot_fit_before_slot` и трехкратное добавление одного жилья в маршрут одного дня с картой `planned_days_by_place_id`.
 
+### 2.17. [`backend/tests/test_stage8_pdf_and_map_poi.py`](../backend/tests/test_stage8_pdf_and_map_poi.py) (3 теста Этапа 8: разбор многостраничных PDF-билетов через `pypdf` + inline PDF в Gemini, общеевропейский поиск Gmail и детали нативных POI карты)
+72. [`test_european_date_normalization_and_multilingual_gmail_query`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет конвертацию европейских дат `DD/MM/YYYY - HH:MM` и наличие общеевропейских ключевых слов бронирований (`prenotazione`, `conferma`, `biglietteria`, `ingresso`, `ordine`, `reserva`, `entrada`, `billet`) в фильтре Gmail.
+73. [`test_import_two_page_pdf_ticket_creates_single_day_stop_vault_ticket_and_summed_expense`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет разбор реального двухстраничного сжатого PDF-билета со слоговым переносом названия, датой `14/12/2026 - 17:30` и двумя билетами по `12.00 EUR`: передачу `inline_document=("application/pdf", ...)` в Gemini, создание **одной** остановки `DayStop` в день `2026-12-14` с `fixed_time_slot = "17:30"`, сохранение PDF и кодов билетов в `Ticket Vault`, правила входа в `ai_practical_tips` и запись суммарного расхода `24.00 EUR` с `payment_date = 2026-12-10`.
+74. [`test_google_native_poi_details_endpoint_uses_cache_and_infers_category`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет `GET /places/google-details` для клика по нативному POI на подложке Google Maps с автоопределением категории по `types`.
+
 ---
 
 ## 3. Полный каталог тестов Фронтенда (`frontend/src/__tests__/`)
@@ -194,3 +199,8 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 34. `рендерит свободный график дня, обратный дедлайн до жесткого слота и повторное использование жилья в одном дне` — проверяет бейдж «Свободный график», границы рейсов прилета/вылета, плашку «Выйти не позже HH:MM, чтобы успеть к слоту ...», окно «после HH:MM» и уникальные ключи `stop.id` при повторном добавлении жилья.
 35. `сохраняет запланированные места в Пуле опций с бейджем В плане: Д1, Д3 и фильтрует их по кнопке Скрыть уже в плане` — проверяет сохранение точек в пуле для многократного использования и работу переключателя фильтрации.
 36. `использует 100% непрозрачные семантические токены чипсов слоев и лаконичные подписи кнопок` — проверяет отсутствие полупрозрачности (`bg-card`, `bg-primary text-primary-foreground`) и лаконичные подписи (`Багаж`, `Опции`, `Закрытые`, `Еда`, `Кофе`, `Досуг`, `Импорт`).
+
+### 3.8. [`frontend/src/__tests__/stage8_toasts_and_map_add.test.tsx`](../frontend/src/__tests__/stage8_toasts_and_map_add.test.tsx) (3 теста Этапа 8: многострочные тосты без `truncate`, клик по нативному POI Google Maps и быстрое добавление любых пинов с карты)
+37. `рендерит длинный многострочный текст ошибки в AiToastBanner без truncate и поддерживает копирование` — проверяет `whitespace-pre-wrap break-words`, `max-h-48 overflow-y-auto` и кнопку копирования текста ошибки.
+38. `перехватывает клик по нативному event.placeId на карте Google Maps (вызывает event.stop) и рендерит карточку + В ДN / + В опции` — проверяет подавление стандартного баббла Google и добавление нативного POI в активный день или пул опций.
+39. `показывает кнопки + В Д{N} для наших пинов ЛЮБЫХ категорий (жилье, еда, транспорт, точки плана) и кнопку + Точка в панели слоев` — проверяет карточку `MapQuickAddPlaceCard` для всех слоев/категорий и кнопку `+ Точка`.

@@ -158,11 +158,18 @@ async def match_or_create_place_for_ticket(
             if haversine_meters(pl.lat, pl.lng, cand_lat, cand_lng) <= 90.0:
                 return pl
 
-        candidates_names = [pl.name, getattr(pl, "local_name", None)]
-        for target_n in (venue_name, local_alt_name):
-            if not target_n:
+        candidates_names = [
+            pl.name,
+            getattr(pl, "local_name", None),
+            getattr(pl, "address", None),
+        ]
+        target_names = [venue_name, local_alt_name, str(parsed.get("address") or "").strip()]
+        for target_n in target_names:
+            if not target_n or len(target_n) < 4:
                 continue
             for existing_n in candidates_names:
+                if not existing_n:
+                    continue
                 sim = _fuzzy_similarity(existing_n, target_n)
                 if sim > best_score:
                     best_score = sim
@@ -342,8 +349,51 @@ async def ingest_event_ticket_into_vault_and_day(
             cost_val = None
     curr_val = str(parsed.get("price_currency") or "EUR").strip().upper()
     code_note = str(parsed.get("confirmation_code") or "").strip()
+    raw_ticket_codes = parsed.get("ticket_codes")
+    ticket_codes_list = (
+        [str(c).strip() for c in raw_ticket_codes if str(c).strip()]
+        if isinstance(raw_ticket_codes, list)
+        else []
+    )
+    qty_val: Optional[int] = None
+    if parsed.get("quantity") is not None:
+        try:
+            q_num = int(parsed["quantity"])
+            if q_num > 1:
+                qty_val = q_num
+        except (TypeError, ValueError):
+            qty_val = None
+
+    entry_rules = str(parsed.get("entry_rules") or "").strip()
     notes_raw = str(parsed.get("notes") or "").strip()
-    full_notes = " • ".join(p for p in (f"Код: {code_note}" if code_note else "", notes_raw) if p) or None
+    note_parts: list[str] = []
+    if code_note:
+        note_parts.append(f"Заказ: {code_note}")
+    if qty_val:
+        note_parts.append(f"Билетов: {qty_val}")
+    if ticket_codes_list:
+        note_parts.append(f"Коды: {', '.join(ticket_codes_list)}")
+    if entry_rules:
+        note_parts.append(entry_rules)
+    if notes_raw and notes_raw not in entry_rules:
+        note_parts.append(notes_raw)
+    full_notes = " • ".join(note_parts) or None
+    qr_val = ", ".join(ticket_codes_list) if ticket_codes_list else (code_note or None)
+
+    # Сохраняем важные правила входа с билета в ai_practical_tips объекта (не трогая user_notes!)
+    if entry_rules:
+        existing_tips = (getattr(place, "ai_practical_tips", None) or "").strip()
+        if entry_rules.lower() not in existing_tips.lower():
+            bullet = f"- Правило билета: {entry_rules}"
+            place.ai_practical_tips = f"{bullet}\n{existing_tips}".strip() if existing_tips else bullet
+
+    # Если в заказе было также извлечено явное поле payment_date с самого PDF — оно точнее даты пересылки
+    raw_pay_dt = str(parsed.get("payment_date") or "").strip()
+    if len(raw_pay_dt) >= 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", raw_pay_dt[:10]):
+        try:
+            payment_date_val = date.fromisoformat(raw_pay_dt[:10])
+        except ValueError:
+            pass
 
     # Дедупликация билета в Ticket Vault по (place_id, slot_date, slot_time)
     existing_ticket = (
@@ -358,10 +408,12 @@ async def ingest_event_ticket_into_vault_and_day(
     if existing_ticket is not None:
         ticket = existing_ticket
         ticket.status = "purchased"
-        if cost_val and not ticket.cost_amount:
+        if cost_val and (not ticket.cost_amount or cost_val > ticket.cost_amount):
             ticket.cost_amount = cost_val
             ticket.cost_currency = curr_val
-        if full_notes and not ticket.notes:
+        if qr_val and not ticket.qr_payload:
+            ticket.qr_payload = qr_val
+        if full_notes:
             ticket.notes = full_notes
     else:
         ticket = Ticket(
@@ -371,7 +423,7 @@ async def ingest_event_ticket_into_vault_and_day(
             slot_time=slot_time,
             cost_amount=cost_val,
             cost_currency=curr_val,
-            qr_payload=code_note or None,
+            qr_payload=qr_val,
             notes=full_notes,
         )
         db.add(ticket)
