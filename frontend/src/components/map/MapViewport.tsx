@@ -77,6 +77,7 @@ export interface MapViewportProps {
   }) => Promise<void>;
   onOpenOptionDetails?: (placeId: number) => void;
   onDismissQuickOption?: () => void;
+  isDetailSheetOpen?: boolean;
   isWalkMode?: boolean;
   locale?: SupportedLocale;
 }
@@ -111,9 +112,11 @@ export const MapViewport: React.FC<MapViewportProps> = ({
   onCreatePlaceFromMap,
   onOpenOptionDetails,
   onDismissQuickOption,
+  isDetailSheetOpen = false,
   isWalkMode = false,
   locale = "ru",
 }) => {
+  const isRtl = locale === "he";
   const [googleScriptFailed, setGoogleScriptFailed] = useState(false);
   const googleKey = (publicConfig?.google_maps_frontend_api_key || "").trim();
   const hasGoogleKey = Boolean(googleKey) && !googleScriptFailed;
@@ -200,6 +203,8 @@ export const MapViewport: React.FC<MapViewportProps> = ({
           focusRequest={focusRequest}
           fitDayTrigger={fitDayTrigger}
           isMapPinPlacementMode={isMapPinPlacementMode}
+          isDetailSheetOpen={isDetailSheetOpen}
+          isRtl={isRtl}
           onSelectPin={onSelectPin}
           onMapPinDrop={onMapPinDrop}
           onSelectNativePoi={onSelectNativePoi}
@@ -216,6 +221,8 @@ export const MapViewport: React.FC<MapViewportProps> = ({
           focusRequest={focusRequest}
           fitDayTrigger={fitDayTrigger}
           isMapPinPlacementMode={isMapPinPlacementMode}
+          isDetailSheetOpen={isDetailSheetOpen}
+          isRtl={isRtl}
           onSelectPin={onSelectPin}
           onMapPinDrop={onMapPinDrop}
           onSelectNativePoi={onSelectNativePoi}

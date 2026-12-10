@@ -19,6 +19,11 @@ import {
   DEFAULT_ENABLED_CITY_LAYERS,
   resolveVisibleCityMapPins,
 } from "../utils/cityLayerFilters";
+import {
+  PLACE_DETAIL_SHEET_MAX_WIDTH_PX,
+  computeVisibleMapCameraShiftPx,
+  offsetLatLngByPixels,
+} from "../utils/visibleMapCenter";
 
 function makeMockPlace(overrides: Partial<Place> & { id: number; name: string }): Place {
   return {
@@ -99,6 +104,66 @@ describe("Фикс зума карты (useMapZoomLock)", () => {
     expect(
       shouldTriggerExplicitFitBounds(prevState, "naples-2026-day-1", 1, 5)
     ).toBe(true);
+  });
+
+  it("центрирует выбранную точку относительно видимого поля карты при открытой правой панели описания (PlaceDetailSheet)", () => {
+    // 1. Панель закрыта -> сдвиг 0 px
+    expect(
+      computeVisibleMapCameraShiftPx({
+        isDetailSheetOpen: false,
+        mapContainerWidthPx: 1020,
+        viewportWidthPx: 1440,
+        isRtl: false,
+      })
+    ).toBe(0);
+
+    // 2. Панель открыта на десктопе в LTR (ширина карты 1020px, правая панель max-w-lg = 512px):
+    // видимая область карты = 508px слева, центр видимой области смещен на -256px от центра контейнера,
+    // значит камеру нужно сместить на +256px вправо (на восток), чтобы пин оказался точно в центре открытого окна карты!
+    const shiftLtr = computeVisibleMapCameraShiftPx({
+      isDetailSheetOpen: true,
+      mapContainerWidthPx: 1020,
+      viewportWidthPx: 1440,
+      isRtl: false,
+    });
+    expect(shiftLtr).toBe(PLACE_DETAIL_SHEET_MAX_WIDTH_PX / 2); // +256 px
+
+    const [latAdjLtr, lngAdjLtr] = offsetLatLngByPixels(
+      40.84485,
+      14.25051,
+      shiftLtr,
+      0,
+      15
+    );
+    expect(latAdjLtr).toBeCloseTo(40.84485, 5);
+    expect(lngAdjLtr).toBeGreaterThan(14.25051); // центр камеры сдвинут восточнее, пин виден левее правой панели!
+
+    // 3. В RTL (иврит) панель end-0 перекрывает карту слева -> камера сдвигается на -256px (на запад)
+    const shiftRtl = computeVisibleMapCameraShiftPx({
+      isDetailSheetOpen: true,
+      mapContainerWidthPx: 1020,
+      viewportWidthPx: 1440,
+      isRtl: true,
+    });
+    expect(shiftRtl).toBe(-256);
+    const [, lngAdjRtl] = offsetLatLngByPixels(
+      40.84485,
+      14.25051,
+      shiftRtl,
+      0,
+      15
+    );
+    expect(lngAdjRtl).toBeLessThan(14.25051);
+
+    // 4. На узком мобильном экране (390px), где карточка занимает всю ширину, сдвиг отключается (0 px)
+    expect(
+      computeVisibleMapCameraShiftPx({
+        isDetailSheetOpen: true,
+        mapContainerWidthPx: 390,
+        viewportWidthPx: 390,
+        isRtl: false,
+      })
+    ).toBe(0);
   });
 });
 

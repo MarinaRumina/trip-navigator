@@ -26,6 +26,11 @@ import {
 import { CityRouteLeg } from "../../types/cityMode";
 import { ResolvedCityMapPin } from "../../utils/cityLayerFilters";
 import { decodeGooglePolyline } from "../../utils/polylineCodec";
+import {
+  PLACE_DETAIL_SHEET_MAX_WIDTH_PX,
+  computeVisibleMapCameraShiftPx,
+  offsetLatLngByPixels,
+} from "../../utils/visibleMapCenter";
 import { buildCityPinHtml } from "./CategoryIconBadge";
 
 export interface CityCameraFocusRequest {
@@ -45,6 +50,8 @@ export interface CityMapAdapterCommonProps {
   focusRequest: CityCameraFocusRequest | null;
   fitDayTrigger: number;
   isMapPinPlacementMode: boolean;
+  isDetailSheetOpen?: boolean;
+  isRtl?: boolean;
   onSelectPin: (pin: ResolvedCityMapPin) => void;
   onMapPinDrop: (lat: number, lng: number) => void;
   onSelectNativePoi?: (googlePlaceId: string, lat: number, lng: number) => void;
@@ -56,6 +63,8 @@ const LeafletStrictZoomController: React.FC<{
   fitDayTrigger: number;
   focusRequest: CityCameraFocusRequest | null;
   isMapPinPlacementMode: boolean;
+  isDetailSheetOpen?: boolean;
+  isRtl?: boolean;
   onMapPinDrop: (lat: number, lng: number) => void;
 }> = ({
   dayKey,
@@ -63,6 +72,8 @@ const LeafletStrictZoomController: React.FC<{
   fitDayTrigger,
   focusRequest,
   isMapPinPlacementMode,
+  isDetailSheetOpen = false,
+  isRtl = false,
   onMapPinDrop,
 }) => {
   const map = useMap();
@@ -98,28 +109,69 @@ const LeafletStrictZoomController: React.FC<{
     }
     fitStateRef.current = { dayKey, fitTrigger: fitDayTrigger };
     try {
-      map.fitBounds(fitPoints, { padding: [44, 44], maxZoom: 15 });
+      const containerW =
+        typeof map.getSize === "function" ? map.getSize().x : 0;
+      const viewportW =
+        typeof window !== "undefined" ? window.innerWidth : containerW;
+      const extraEndPad =
+        isDetailSheetOpen &&
+        containerW - Math.min(PLACE_DETAIL_SHEET_MAX_WIDTH_PX, viewportW) >= 80
+          ? Math.min(PLACE_DETAIL_SHEET_MAX_WIDTH_PX, viewportW)
+          : 0;
+      const padLeft = isRtl ? 44 + extraEndPad : 44;
+      const padRight = isRtl ? 44 : 44 + extraEndPad;
+      map.fitBounds(fitPoints, {
+        paddingTopLeft: [padLeft, 44],
+        paddingBottomRight: [padRight, 44],
+        maxZoom: 15,
+      });
     } catch {
       /* безопасно в JSDOM */
     }
-  }, [map, dayKey, fitDayTrigger, fitPoints]);
+  }, [map, dayKey, fitDayTrigger, fitPoints, isDetailSheetOpen, isRtl]);
 
-  // Фокус без скачков зума: 'pin' -> 0 движений зума, 'list' -> panTo (zoom 15 только если < 14)
+  // Фокус без скачков зума с учетом видимого (не перекрытого правой панелью описания) поля карты
   useEffect(() => {
     if (!map || !focusRequest || focusRequest.seq === lastFocusSeqRef.current) {
       return;
     }
     lastFocusSeqRef.current = focusRequest.seq;
     try {
+      const containerW =
+        typeof map.getSize === "function" ? map.getSize().x : 0;
+      const viewportW =
+        typeof window !== "undefined" ? window.innerWidth : containerW;
+      const shiftXPx = computeVisibleMapCameraShiftPx({
+        isDetailSheetOpen,
+        mapContainerWidthPx: containerW,
+        viewportWidthPx: viewportW,
+        isRtl,
+      });
+
       applyStableFocusCameraRule(
         {
           getZoom: () => (typeof map.getZoom === "function" ? map.getZoom() : 15),
           panTo: (lat, lng) => {
-            if (typeof map.panTo === "function") map.panTo([lat, lng]);
+            const z = typeof map.getZoom === "function" ? map.getZoom() : 15;
+            const [adjLat, adjLng] = offsetLatLngByPixels(
+              lat,
+              lng,
+              shiftXPx,
+              0,
+              z
+            );
+            if (typeof map.panTo === "function") map.panTo([adjLat, adjLng]);
           },
           panAndZoomTo: (lat, lng, targetZoom) => {
+            const [adjLat, adjLng] = offsetLatLngByPixels(
+              lat,
+              lng,
+              shiftXPx,
+              0,
+              targetZoom
+            );
             if (typeof map.flyTo === "function") {
-              map.flyTo([lat, lng], targetZoom, { duration: 0.45 });
+              map.flyTo([adjLat, adjLng], targetZoom, { duration: 0.45 });
             }
           },
           fitBounds: () => {},
@@ -131,7 +183,7 @@ const LeafletStrictZoomController: React.FC<{
     } catch {
       /* безопасно в JSDOM */
     }
-  }, [map, focusRequest]);
+  }, [map, focusRequest, isDetailSheetOpen, isRtl]);
 
   return null;
 };
@@ -149,6 +201,8 @@ export const LeafletCityMapAdapter: React.FC<CityMapAdapterCommonProps> = ({
   focusRequest,
   fitDayTrigger,
   isMapPinPlacementMode,
+  isDetailSheetOpen = false,
+  isRtl = false,
   onSelectPin,
   onMapPinDrop,
 }) => {
@@ -197,6 +251,8 @@ export const LeafletCityMapAdapter: React.FC<CityMapAdapterCommonProps> = ({
           fitDayTrigger={fitDayTrigger}
           focusRequest={focusRequest}
           isMapPinPlacementMode={isMapPinPlacementMode}
+          isDetailSheetOpen={isDetailSheetOpen}
+          isRtl={isRtl}
           onMapPinDrop={onMapPinDrop}
         />
 

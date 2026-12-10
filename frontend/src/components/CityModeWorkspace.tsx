@@ -267,13 +267,20 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     setFocusRequest({ lat, lng, source, seq: focusSeqRef.current });
   };
 
-  // Клик по ЛЮБОМУ нашему маркеру на карте (любого слоя и категории): НЕ меняет зум, открывает плашку + В Д1..ДK и Детали
+  // Клик по ЛЮБОМУ нашему маркеру на карте (любого слоя и категории):
+  // - если правая панель с описанием закрыта: НЕ меняет зум и положение камеры, открывает плашку + В Д1..ДK и Детали;
+  // - если правая панель с описанием уже открыта: переключает описание на этот пин и центрирует его в видимом поле карты!
   const handleSelectPinOnMap = (pin: ResolvedCityMapPin) => {
-    triggerFocus(pin.lat, pin.lng, "pin");
     if (pin.placeId) {
       setSelectedPlaceId(pin.placeId);
       setQuickMapSelection({ mode: "existing_pin", pin });
+      if (detailPlaceId !== null) {
+        setDetailPlaceId(pin.placeId);
+        triggerFocus(pin.lat, pin.lng, "list");
+        return;
+      }
     }
+    triggerFocus(pin.lat, pin.lng, "pin");
   };
 
   // Клик по нативному объекту POI на подложке Google Maps (event.placeId):
@@ -480,9 +487,21 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     }
   };
 
-  // Клик по карточке в списке: мягкий panTo (зум до 15 только если был мелким < 14)
+  const openDetailAndCenterOnVisibleMap = (placeId: number) => {
+    setDetailPlaceId(placeId);
+    setSelectedPlaceId(placeId);
+    const pl = placesById[placeId];
+    if (pl) {
+      triggerFocus(pl.lat, pl.lng, "list");
+    }
+  };
+
+  // Клик по карточке в списке: мягкий panTo относительно видимого поля карты (зум до 15 только если был мелким < 14)
   const handleSelectStopFromList = (stop: CityDayStop) => {
-    if (stop.place_id) setSelectedPlaceId(stop.place_id);
+    if (stop.place_id) {
+      setSelectedPlaceId(stop.place_id);
+      setDetailPlaceId(stop.place_id);
+    }
     triggerFocus(stop.lat, stop.lng, "list");
   };
 
@@ -649,12 +668,14 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
           await onRefreshPlacesAndTrips();
           await loadDayContext();
           setDetailPlaceId(enriched.id);
+          triggerFocus(enriched.lat, enriched.lng, "list");
           onNotify(`Справка и расписание для «${enriched.name}» обновлены ИИ`);
           return;
         } catch (aiErr) {
           await onRefreshPlacesAndTrips();
           await loadDayContext();
           setDetailPlaceId(created.id);
+          triggerFocus(created.lat, created.lng, "list");
           onNotify(
             `Точка сохранена, но ИИ-справку получить не удалось: ${extractApiErrorMessage(
               aiErr
@@ -879,7 +900,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                     onNotify(`Точка перенесена в День ${targetDay} (0 API)`);
                   }}
                   onSelectStopFromList={handleSelectStopFromList}
-                  onOpenPlaceDetail={(pid) => setDetailPlaceId(pid)}
+                  onOpenPlaceDetail={(pid) => openDetailAndCenterOnVisibleMap(pid)}
                   onReorderStops={async (ids) => {
                     const next = await reorderCityDayStops(
                       trip.slug,
@@ -1057,9 +1078,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
             onCreatePlaceFromMap={handleCreatePlaceFromMapCard}
             onOpenOptionDetails={(pid) => {
               setQuickMapSelection(null);
-              setDetailPlaceId(pid);
+              openDetailAndCenterOnVisibleMap(pid);
             }}
             onDismissQuickOption={() => setQuickMapSelection(null)}
+            isDetailSheetOpen={Boolean(detailPlace)}
             isWalkMode={isWalkMode}
             locale={locale}
           />
@@ -1083,7 +1105,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                 await onRefreshPlacesAndTrips();
                 onNotify("Точка отмечена как посещенная");
               }}
-              onOpenPlaceDetail={(pid) => setDetailPlaceId(pid)}
+              onOpenPlaceDetail={(pid) => openDetailAndCenterOnVisibleMap(pid)}
               onOpenNearbyRadar={() => setIsNearbyModalOpen(true)}
             />
           )}

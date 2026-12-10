@@ -14,6 +14,11 @@ import {
   shouldTriggerExplicitFitBounds,
 } from "../../hooks/useMapZoomLock";
 import { decodeGooglePolyline } from "../../utils/polylineCodec";
+import {
+  PLACE_DETAIL_SHEET_MAX_WIDTH_PX,
+  computeVisibleMapCameraShiftPx,
+  offsetLatLngByPixels,
+} from "../../utils/visibleMapCenter";
 import { buildCityPinHtml } from "./CategoryIconBadge";
 import { CityMapAdapterCommonProps } from "./LeafletCityMapAdapter";
 
@@ -104,6 +109,8 @@ export const GoogleMapAdapter: React.FC<GoogleMapAdapterProps> = ({
   focusRequest,
   fitDayTrigger,
   isMapPinPlacementMode,
+  isDetailSheetOpen = false,
+  isRtl = false,
   onSelectPin,
   onMapPinDrop,
   onSelectNativePoi,
@@ -278,23 +285,68 @@ export const GoogleMapAdapter: React.FC<GoogleMapAdapterProps> = ({
     fitStateRef.current = { dayKey, fitTrigger: fitDayTrigger };
     const bounds = new gmaps.LatLngBounds();
     fitPoints.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
-    map.fitBounds(bounds, 48);
-  }, [dayKey, fitDayTrigger, fitPoints]);
+    const containerW = containerRef.current?.clientWidth ?? 0;
+    const viewportW =
+      typeof window !== "undefined" ? window.innerWidth : containerW;
+    const extraEndPad =
+      isDetailSheetOpen &&
+      containerW - Math.min(PLACE_DETAIL_SHEET_MAX_WIDTH_PX, viewportW) >= 80
+        ? Math.min(PLACE_DETAIL_SHEET_MAX_WIDTH_PX, viewportW)
+        : 0;
+    if (extraEndPad > 0) {
+      map.fitBounds(bounds, {
+        top: 48,
+        bottom: 48,
+        left: isRtl ? 48 + extraEndPad : 48,
+        right: isRtl ? 48 : 48 + extraEndPad,
+      });
+    } else {
+      map.fitBounds(bounds, 48);
+    }
+  }, [dayKey, fitDayTrigger, fitPoints, isDetailSheetOpen, isRtl]);
 
-  // 5. Мягкий фокус без скачков зума
+  // 5. Мягкий фокус без скачков зума, центрирующий точку строго по видимому (не закрытому панелью описания) полю карты
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !focusRequest || focusRequest.seq === lastFocusSeqRef.current) {
       return;
     }
     lastFocusSeqRef.current = focusRequest.seq;
+
+    const containerW = containerRef.current?.clientWidth ?? 0;
+    const viewportW =
+      typeof window !== "undefined" ? window.innerWidth : containerW;
+    const shiftXPx = computeVisibleMapCameraShiftPx({
+      isDetailSheetOpen,
+      mapContainerWidthPx: containerW,
+      viewportWidthPx: viewportW,
+      isRtl,
+    });
+
     applyStableFocusCameraRule(
       {
         getZoom: () => map.getZoom?.() ?? 15,
-        panTo: (lat, lng) => map.panTo?.({ lat, lng }),
+        panTo: (lat, lng) => {
+          const z = map.getZoom?.() ?? 15;
+          const [adjLat, adjLng] = offsetLatLngByPixels(
+            lat,
+            lng,
+            shiftXPx,
+            0,
+            z
+          );
+          map.panTo?.({ lat: adjLat, lng: adjLng });
+        },
         panAndZoomTo: (lat, lng, targetZoom) => {
-          map.panTo?.({ lat, lng });
+          const [adjLat, adjLng] = offsetLatLngByPixels(
+            lat,
+            lng,
+            shiftXPx,
+            0,
+            targetZoom
+          );
           map.setZoom?.(targetZoom);
+          map.panTo?.({ lat: adjLat, lng: adjLng });
         },
         fitBounds: () => {},
       },
@@ -302,7 +354,7 @@ export const GoogleMapAdapter: React.FC<GoogleMapAdapterProps> = ({
       focusRequest.lng,
       focusRequest.source
     );
-  }, [focusRequest]);
+  }, [focusRequest, isDetailSheetOpen, isRtl]);
 
   return (
     <div
