@@ -40,6 +40,7 @@ export interface HeaderBarProps {
   onCreateTrip: (name: string) => Promise<void>;
   onOpenCreateTripWizard?: () => void;
   onOpenTripHub?: () => void;
+  onOpenCityImportsModal?: () => void;
   onImportKml: (file: File) => Promise<void>;
   onEnrichPlacesAi?: () => Promise<void>;
   activeUser?: ParticipantName;
@@ -88,6 +89,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onCreateTrip,
   onOpenCreateTripWizard,
   onOpenTripHub,
+  onOpenCityImportsModal,
   onImportKml,
   onEnrichPlacesAi,
   userAccount = null,
@@ -414,6 +416,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               }
             }}
             onOpenTripHub={onOpenTripHub}
+            onOpenCityImportsModal={onOpenCityImportsModal}
             onTriggerKmlUpload={() => fileInputRef.current?.click()}
             onEnrichPlacesAi={onEnrichPlacesAi}
             enrichProgress={enrichProgress}

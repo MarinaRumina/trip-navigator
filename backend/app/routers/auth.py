@@ -18,6 +18,7 @@ import json
 import os
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import DEFAULT_TRIP_SLUG, get_allowed_emails, sanitize_trip_slug
@@ -58,23 +59,21 @@ def _serialize_user_account(user: UserAccount) -> UserAccountResponse:
 
 
 def _enforce_email_approval(email: str, existing_user: Optional[UserAccount]) -> None:
-    """Проверяет допуск пользователя по белому списку `ALLOWED_EMAILS` и флагу `is_approved`.
+    """Проверяет допуск пользователя по флагу `is_approved` и белому списку `ALLOWED_EMAILS`.
 
-    Если `ALLOWED_EMAILS` не задана (пуста), разрешает вход в режиме dev/test, если только
-    уже существующий аккаунт не был явно заблокирован администратором (`is_approved == False`).
-
-    Args:
-        email (str): Email пользователя в нижнем регистре.
-        existing_user (Optional[UserAccount]): Найденная запись аккаунта в БД (если есть).
-
-    Raises:
-        HTTPException: Статус 403 Forbidden, если аккаунт не входит в `ALLOWED_EMAILS` или отключен.
+    - Если аккаунт уже существует в `users.db` и администратор отключил его (`is_approved == False`) -> `403`.
+    - Если аккаунт уже пред-одобрен в `users.db` (`is_approved == True`, включая приглашенных владельцем поездки
+      участников с `google_sub = 'pending:...'`) -> вход разрешен.
+    - Для новых аккаунтов проверяется вхождение в `ALLOWED_EMAILS` (если переменная задана).
     """
-    if existing_user is not None and getattr(existing_user, "is_approved", True) is False:
-        raise HTTPException(
-            status_code=403,
-            detail="Доступ для данного аккаунта отключен администратором (is_approved=false)",
-        )
+    if existing_user is not None:
+        if getattr(existing_user, "is_approved", True) is False:
+            raise HTTPException(
+                status_code=403,
+                detail="Доступ для данного аккаунта отключен администратором (is_approved=false)",
+            )
+        if getattr(existing_user, "is_approved", False) is True:
+            return
 
     allowed_set = get_allowed_emails()
     if allowed_set and email.strip().lower() not in allowed_set:
@@ -146,7 +145,7 @@ def resolve_current_user(
     if target_email:
         found = (
             db.query(UserAccount)
-            .filter(UserAccount.email == target_email)
+            .filter(func.lower(UserAccount.email) == target_email)
             .first()
         )
         if found:
@@ -213,7 +212,7 @@ def google_login(
         db.query(UserAccount)
         .filter(
             (UserAccount.google_sub == raw_sub)
-            | (UserAccount.email == raw_email)
+            | (func.lower(UserAccount.email) == raw_email)
         )
         .first()
     )

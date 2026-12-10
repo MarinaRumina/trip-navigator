@@ -28,6 +28,7 @@ export interface TripActionsMenuProps {
   onSelectTrip: (slug: string) => void;
   onOpenNewTrip: () => void;
   onOpenTripHub?: () => void;
+  onOpenCityImportsModal?: () => void;
   onTriggerKmlUpload: () => void;
   onEnrichPlacesAi?: () => Promise<void>;
   enrichProgress?: {
@@ -55,6 +56,7 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
   onSelectTrip,
   onOpenNewTrip,
   onOpenTripHub,
+  onOpenCityImportsModal,
   onTriggerKmlUpload,
   onEnrichPlacesAi,
   enrichProgress,
@@ -182,19 +184,34 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
                 <span>{t.newTrip}</span>
               </button>
 
-              {/* 1. Импорт KML / KMZ */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsOpen(false);
-                  onTriggerKmlUpload();
-                }}
-                data-testid="trip-menu-import-kml"
-                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-muted text-foreground font-semibold transition-colors text-start"
-              >
-                <Upload className="w-4 h-4 text-primary shrink-0" />
-                <span>{t.importKml}</span>
-              </button>
+              {/* 1. Универсальный импорт (Google List + KML/KMZ + Брони) для City Mode или KML для Roadtrip */}
+              {activeTrip.trip_mode === "city" && onOpenCityImportsModal ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    onOpenCityImportsModal();
+                  }}
+                  data-testid="trip-menu-open-city-imports"
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-muted text-foreground font-semibold transition-colors text-start"
+                >
+                  <Upload className="w-4 h-4 text-primary shrink-0" />
+                  <span>Импорт мест и броней</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    onTriggerKmlUpload();
+                  }}
+                  data-testid="trip-menu-import-kml"
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-muted text-foreground font-semibold transition-colors text-start"
+                >
+                  <Upload className="w-4 h-4 text-primary shrink-0" />
+                  <span>{t.importKml}</span>
+                </button>
+              )}
 
               {/* 2. ИИ-данные */}
               {onEnrichPlacesAi && (

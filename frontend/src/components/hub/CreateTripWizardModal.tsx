@@ -26,7 +26,6 @@ import {
 import { createNewTrip, importKmlFile } from "../../api";
 import { fetchCityPresets } from "../../services/cityModeApi";
 import {
-  addTripMemberByEmail,
   importTripBookingDocument,
   syncGoogleMapsSavedList,
   syncTripBookingsFromGoogle,
@@ -38,6 +37,7 @@ import { getLocalTodayIso } from "../../utils/tripSelection";
 export interface CreateTripWizardModalProps {
   isOpen: boolean;
   activeUserName: string;
+  activeUserEmail?: string | null;
   onClose: () => void;
   onTripCreatedAndReady: (created: TripSettings) => Promise<void>;
   onNotify: (msg: string) => void;
@@ -55,6 +55,7 @@ function addDaysIso(baseIso: string, addDays: number): string {
 export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
   isOpen,
   activeUserName,
+  activeUserEmail,
   onClose,
   onTripCreatedAndReady,
   onNotify,
@@ -125,6 +126,11 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
     if (!name.trim()) return;
     setIsCreating(true);
     try {
+      const emails = memberEmailsRaw
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.includes("@"));
+
       const created = await createNewTrip({
         name: name.trim(),
         trip_mode: tripMode,
@@ -138,19 +144,9 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
         base_currency: currency,
         start_date: startDate,
         end_date: endDate < startDate ? startDate : endDate,
+        creator_email: activeUserEmail || null,
+        member_emails: emails,
       });
-
-      const emails = memberEmailsRaw
-        .split(",")
-        .map((s) => s.trim())
-        .filter((s) => s.includes("@"));
-      for (const email of emails) {
-        try {
-          await addTripMemberByEmail(created.slug, email, "editor");
-        } catch {
-          /* пользователь еще не зарегистрирован — можно добавить позже */
-        }
-      }
 
       setCreatedTrip(created);
       setStep(2);

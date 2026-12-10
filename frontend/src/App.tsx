@@ -106,6 +106,7 @@ export const App: React.FC = () => {
   const [activeTripSlug, setActiveTripSlug] = useState("");
   const [isTripHubOpen, setIsTripHubOpen] = useState(false);
   const [isCreateWizardOpen, setIsCreateWizardOpen] = useState(false);
+  const [cityImportsSignal, setCityImportsSignal] = useState(0);
   const [showArchivedGpsMarkers, setShowArchivedGpsMarkers] = useState(false);
   const hasResolvedEntryRef = useRef(false);
   const [activeUser, setActiveUser] = useState<ParticipantName>("Марина");
@@ -1441,6 +1442,7 @@ export const App: React.FC = () => {
         onCreateTrip={handleCreateTrip}
         onOpenCreateTripWizard={() => setIsCreateWizardOpen(true)}
         onOpenTripHub={() => setIsTripHubOpen(true)}
+        onOpenCityImportsModal={() => setCityImportsSignal((c) => c + 1)}
         onImportKml={handleImportKml}
         onEnrichPlacesAi={handleEnrichPlacesAi}
         activeUser={activeUser}
@@ -1549,6 +1551,7 @@ export const App: React.FC = () => {
           <CityModeWorkspace
             trip={activeTripObj}
             initialDayNumber={activeDay ?? 1}
+            openImportsSignal={cityImportsSignal}
             places={places}
             locale={locale}
             onRefreshPlacesAndTrips={refreshTripData}
@@ -1801,6 +1804,7 @@ export const App: React.FC = () => {
       <CreateTripWizardModal
         isOpen={isCreateWizardOpen}
         activeUserName={activeUser}
+        activeUserEmail={userAccount?.email || null}
         onClose={() => setIsCreateWizardOpen(false)}
         onTripCreatedAndReady={async (created) => {
           setTrips((prev) =>

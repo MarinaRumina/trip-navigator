@@ -34,6 +34,11 @@ class TripCreateRequest(BaseModel):
     end_date: str = Field("2026-10-31", description="Дата окончания YYYY-MM-DD")
     google_saved_list_url: Optional[str] = Field(None, description="Ссылка на список сохраненных мест Google Maps")
     context_md: Optional[str] = Field(None, description="Начальный текст context.md")
+    creator_email: Optional[str] = Field(None, description="Email создателя поездки (опционально)")
+    member_emails: list[str] = Field(
+        default_factory=list,
+        description="Список email участников для добавления или пред-одобрения при создании поездки",
+    )
 
 
 class TripSettingsResponse(BaseModel):

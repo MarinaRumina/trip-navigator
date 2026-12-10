@@ -321,3 +321,100 @@ async def test_draft_leg_mode_zero_google_calls_on_mutations_and_exact_route_on_
         assert cached_ctx["draft_legs_count"] == 0
         assert cached_ctx["legs"][0]["estimation_source"] == "google_routes"
         assert len(google_routes_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_cyrillic_naples_trip_with_owner_duplicate_and_pending_member_oauth_link(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Регрессионный тест создания поездки 'Неаполь 12-2026' с кириллическим названием, дубликатом email владельца
+    и пред-одобрением еще не логинившегося второго участника с последующим входом через Google OAuth.
+    """
+    monkeypatch.setenv("ALLOWED_EMAILS", "aniramrum@gmail.com")
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Владелец входит через Google
+        owner_login = await client.post(
+            "/api/auth/google",
+            json={
+                "email": "aniramrum@gmail.com",
+                "name": "Marina",
+                "google_sub": "google-owner-aniramrum",
+            },
+        )
+        assert owner_login.status_code == 200
+        owner_id = owner_login.json()["id"]
+
+        # 2. Создаем поездку ровно с параметрами из браузерного Визарда
+        create_resp = await client.post(
+            "/api/trips",
+            headers={"X-User-Id": str(owner_id)},
+            json={
+                "name": "Неаполь 12-2026",
+                "trip_mode": "city",
+                "map_provider": "google",
+                "base_city_name": "Неаполь",
+                "base_lat": 40.8518,
+                "base_lng": 14.2681,
+                "timezone": "Europe/Rome",
+                "base_currency": "EUR",
+                "start_date": "2026-12-12",
+                "end_date": "2026-12-17",
+                "member_emails": ["aniramrum@gmail.com", "dmitry.treyvus@gmail.com"],
+            },
+        )
+        assert create_resp.status_code == 200
+        trip_data = create_resp.json()
+        assert trip_data["slug"] == "neapol-12-2026"
+        assert trip_data["trip_mode"] == "city"
+
+        # Чисто кириллическое название без цифр также транслитерируется без HTTP 500
+        pure_cyr_resp = await client.post(
+            "/api/trips",
+            headers={"X-User-Id": str(owner_id)},
+            json={
+                "name": "Неаполь",
+                "trip_mode": "city",
+                "start_date": "2026-12-12",
+                "end_date": "2026-12-13",
+            },
+        )
+        assert pure_cyr_resp.status_code == 200
+        assert pure_cyr_resp.json()["slug"] == "neapol"
+
+        # 3. Проверяем автогенерацию 6 дней (12..17 декабря) и состав участников поездки
+        days = (await client.get("/api/trips/neapol-12-2026/days")).json()
+        assert len(days) == 6
+        assert days[0]["trip_date"] == "2026-12-12"
+        assert days[-1]["trip_date"] == "2026-12-17"
+
+        members_before = (await client.get("/api/trips/neapol-12-2026/members")).json()
+        assert len(members_before) == 2
+        by_email_before = {m["email"]: m for m in members_before}
+        assert by_email_before["aniramrum@gmail.com"]["role"] == "owner"
+        assert by_email_before["dmitry.treyvus@gmail.com"]["role"] == "editor"
+        pending_dmitry_user_id = by_email_before["dmitry.treyvus@gmail.com"]["user_id"]
+
+        # 4. Второй участник впервые заходит через Google OAuth -> привязывается к существующему user_id и trip_members
+        dmitry_login = await client.post(
+            "/api/auth/google",
+            json={
+                "email": "Dmitry.Treyvus@gmail.com",
+                "name": "Dmitry Treyvus",
+                "google_sub": "google-real-sub-dmitry-777",
+                "picture_url": "https://lh3.googleusercontent.com/a/dmitry",
+            },
+        )
+        assert dmitry_login.status_code == 200
+        dmitry_acc = dmitry_login.json()
+        assert dmitry_acc["id"] == pending_dmitry_user_id
+        assert dmitry_acc["google_sub"] == "google-real-sub-dmitry-777"
+        assert dmitry_acc["name"] == "Dmitry Treyvus"
+
+        members_after = (await client.get("/api/trips/neapol-12-2026/members")).json()
+        by_email_after = {m["email"]: m for m in members_after}
+        assert by_email_after["dmitry.treyvus@gmail.com"]["user_id"] == pending_dmitry_user_id
+        assert by_email_after["dmitry.treyvus@gmail.com"]["name"] == "Dmitry Treyvus"
+        assert by_email_after["dmitry.treyvus@gmail.com"]["role"] == "editor"
+

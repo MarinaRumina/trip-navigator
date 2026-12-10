@@ -46,6 +46,18 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const errText = await res.text();
+    try {
+      const parsed = JSON.parse(errText);
+      if (parsed && typeof parsed.detail === "string") {
+        throw new Error(parsed.detail);
+      }
+    } catch (parseErr) {
+      if (parseErr instanceof Error && parseErr.message !== errText && !errText.startsWith("{")) {
+        /* ignore JSON parse error for plain text */
+      } else if (parseErr instanceof Error && !errText.includes(parseErr.message) && parseErr.name !== "SyntaxError") {
+        throw parseErr;
+      }
+    }
     throw new Error(errText || `HTTP error ${res.status}`);
   }
   return res.json() as Promise<T>;
@@ -70,6 +82,8 @@ export async function createNewTrip(payload: {
   start_date?: string;
   end_date?: string;
   google_saved_list_url?: string | null;
+  creator_email?: string | null;
+  member_emails?: string[];
 }): Promise<TripSettings> {
   return requestJson<TripSettings>("/api/trips", {
     method: "POST",

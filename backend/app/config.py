@@ -6,6 +6,7 @@
 
 import os
 import re
+import time
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -158,6 +159,68 @@ def get_data_root() -> Path:
         root = DEFAULT_DATA_DIR
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+_CYRILLIC_TO_LATIN_MAP: dict[str, str] = {
+    "а": "a",
+    "б": "b",
+    "в": "v",
+    "г": "g",
+    "д": "d",
+    "е": "e",
+    "ё": "yo",
+    "ж": "zh",
+    "з": "z",
+    "и": "i",
+    "й": "y",
+    "к": "k",
+    "л": "l",
+    "м": "m",
+    "н": "n",
+    "о": "o",
+    "п": "p",
+    "р": "r",
+    "с": "s",
+    "т": "t",
+    "у": "u",
+    "ф": "f",
+    "х": "kh",
+    "ц": "ts",
+    "ч": "ch",
+    "ш": "sh",
+    "щ": "shch",
+    "ъ": "",
+    "ы": "y",
+    "ь": "",
+    "э": "e",
+    "ю": "yu",
+    "я": "ya",
+}
+
+
+def transliterate_to_slug(raw_text: str) -> str:
+    """Транслитерирует произвольное название (включая кириллицу) в безопасный читаемый ASCII-slug.
+
+    Примеры:
+    - `'Неаполь 12-2026'` -> `'neapol-12-2026'`
+    - `'Неаполь'` -> `'neapol'`
+
+    Если строка не содержит ни кириллицы, ни латиницы/цифр, возвращает резервный `trip-<timestamp>`,
+    чтобы генерация идентификатора поездки никогда не завершалась ошибкой `ValueError`.
+    """
+    lowered = (raw_text or "").strip().lower()
+    pieces: list[str] = []
+    for ch in lowered:
+        if ch in _CYRILLIC_TO_LATIN_MAP:
+            pieces.append(_CYRILLIC_TO_LATIN_MAP[ch])
+        elif ("a" <= ch <= "z") or ("0" <= ch <= "9"):
+            pieces.append(ch)
+        elif ch in (" ", "-", "_", ".", "/", "\\"):
+            pieces.append("-")
+    candidate = re.sub(r"-{2,}", "-", "".join(pieces)).strip("-_")[:64]
+    if not candidate:
+        candidate = f"trip-{int(time.time())}"
+    return sanitize_trip_slug(candidate)
 
 
 def sanitize_trip_slug(trip_slug: str) -> str:

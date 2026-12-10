@@ -64,6 +64,7 @@ export type MobileSheetSnapLevel = 20 | 50 | 90;
 export interface CityModeWorkspaceProps {
   trip: TripSettings;
   initialDayNumber?: number;
+  openImportsSignal?: number;
   places: Place[];
   locale: SupportedLocale;
   onRefreshPlacesAndTrips: () => Promise<void>;
@@ -83,6 +84,7 @@ const SNAP_HEIGHT_CLASS: Record<MobileSheetSnapLevel, string> = {
 export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   trip,
   initialDayNumber = 1,
+  openImportsSignal = 0,
   places,
   locale,
   onRefreshPlacesAndTrips,
@@ -133,6 +135,12 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     setActiveDayNumber(initialDayNumber);
     setQuickOptionPin(null);
   }, [trip.slug, trip.map_provider, initialDayNumber]);
+
+  useEffect(() => {
+    if (openImportsSignal > 0) {
+      setIsImportsModalOpen(true);
+    }
+  }, [openImportsSignal]);
 
   useEffect(() => {
     fetchPublicClientConfig()

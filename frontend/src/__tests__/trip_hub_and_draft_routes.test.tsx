@@ -10,6 +10,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MapToolbar } from "../components/MapToolbar";
+import { TripActionsMenu } from "../components/TripActionsMenu";
 import { CreateTripWizardModal } from "../components/hub/CreateTripWizardModal";
 import { TripHubView } from "../components/hub/TripHubView";
 import { CityDayTimelineTab } from "../components/itinerary/CityDayTimelineTab";
@@ -367,5 +368,38 @@ describe("Визард создания поездки и UI чернового/
 
     fireEvent.click(screen.getByTestId("run-draft-auto-group-btn"));
     expect(onAutoGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it("в режиме city открывает из меню шапки универсальную модалку Импорт мест и броней вместо старого KML", () => {
+    const onOpenCityImports = vi.fn();
+    const onTriggerKml = vi.fn();
+
+    const cityTrip: TripSettings = {
+      ...ARCHIVED_SLOVAKIA,
+      slug: "neapol-12-2026",
+      name: "Неаполь 12-2026",
+      trip_mode: "city",
+    };
+
+    render(
+      <TripActionsMenu
+        trips={[cityTrip]}
+        activeTripSlug="neapol-12-2026"
+        onSelectTrip={vi.fn()}
+        onOpenNewTrip={vi.fn()}
+        onOpenCityImportsModal={onOpenCityImports}
+        onTriggerKmlUpload={onTriggerKml}
+        onOpenStats={vi.fn()}
+        t={TRANSLATIONS.ru}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId("trip-actions-menu-btn"));
+    expect(screen.queryByTestId("trip-menu-import-kml")).toBeNull();
+    const cityImpBtn = screen.getByTestId("trip-menu-open-city-imports");
+    expect(cityImpBtn).toHaveTextContent("Импорт мест и броней");
+    fireEvent.click(cityImpBtn);
+    expect(onOpenCityImports).toHaveBeenCalledTimes(1);
+    expect(onTriggerKml).not.toHaveBeenCalled();
   });
 });

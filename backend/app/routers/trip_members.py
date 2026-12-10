@@ -16,6 +16,7 @@ import os
 import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import sanitize_trip_slug
@@ -186,29 +187,55 @@ def list_trip_members(
     return [_serialize_member(member, user) for member, user in rows]
 
 
-@router.post("", response_model=TripMemberDetailSchema)
-def add_trip_member_by_email(
-    trip_slug: str,
-    payload: TripMemberInviteRequest,
-    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
-    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
-    authorization: Optional[str] = Header(None, alias="Authorization"),
-    db: Session = Depends(get_global_db),
-) -> TripMemberDetailSchema:
-    """Добавляет существующего пользователя в поездку по email или обновляет его роль (доступно только `owner`)."""
-    safe_slug = sanitize_trip_slug(trip_slug)
-    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
-    _require_trip_owner(db, safe_slug, actor)
+def ensure_or_invite_trip_member_by_email(
+    db: Session,
+    safe_slug: str,
+    raw_email: str,
+    role: str = "editor",
+    display_name_alias: Optional[str] = None,
+) -> tuple[TripMember, UserAccount]:
+    """Добавляет участника по email в `trip_members`, при необходимости создавая пред-одобренный `pending:` аккаунт.
 
-    target_email = payload.email.strip().lower()
+    Гарантии безопасности:
+    1. Если пользователь еще не входил в систему — создает запись `UserAccount(google_sub='pending:<email>', is_approved=True)`,
+       которая при первом реальном Google OAuth входе этого человека обновит `google_sub`, сохранив `user_id` и членство.
+    2. Если указанный email уже является владельцем (`role == 'owner'`) данной поездки — сохраняет роль `owner`
+       без дублирования записи и без `IntegrityError`.
+    """
+    target_email = (raw_email or "").strip().lower()
+    if not target_email or "@" not in target_email:
+        raise ValueError(f"Некорректный email участника: '{raw_email}'")
+
+    role_clean = role if role in ("owner", "editor", "viewer") else "editor"
+    alias_val = (
+        display_name_alias.strip()
+        if display_name_alias and display_name_alias.strip()
+        else None
+    )
+
     target_user = (
-        db.query(UserAccount).filter(UserAccount.email == target_email).first()
+        db.query(UserAccount)
+        .filter(func.lower(UserAccount.email) == target_email)
+        .first()
     )
     if not target_user:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Пользователь с email '{target_email}' еще не зарегистрирован в системе",
+        derived_name = (
+            alias_val
+            or target_email.split("@")[0].replace(".", " ").replace("_", " ").title()
+            or target_email
         )
+        target_user = UserAccount(
+            google_sub=f"pending:{target_email}",
+            email=target_email,
+            name=derived_name,
+            picture_url="",
+            active_trip_slug=safe_slug,
+            preferred_lang="ru",
+            preferred_theme="light",
+            is_approved=True,
+        )
+        db.add(target_user)
+        db.flush()
 
     member = (
         db.query(TripMember)
@@ -218,23 +245,49 @@ def add_trip_member_by_email(
         )
         .first()
     )
-    alias_val = (
-        payload.display_name_alias.strip()
-        if payload.display_name_alias and payload.display_name_alias.strip()
-        else None
-    )
     if member:
-        member.role = payload.role
+        # Никогда не понижаем существующего владельца (owner), если его email передан повторно в списке участников
+        if member.role != "owner":
+            member.role = role_clean
         if alias_val is not None:
             member.display_name_alias = alias_val
     else:
         member = TripMember(
             trip_slug=safe_slug,
             user_id=target_user.id,
-            role=payload.role,
+            role=role_clean,
             display_name_alias=alias_val,
         )
         db.add(member)
+        db.flush()
+
+    return member, target_user
+
+
+@router.post("", response_model=TripMemberDetailSchema)
+def add_trip_member_by_email(
+    trip_slug: str,
+    payload: TripMemberInviteRequest,
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    db: Session = Depends(get_global_db),
+) -> TripMemberDetailSchema:
+    """Добавляет или пред-одобряет пользователя в поездке по email (доступно только `owner`)."""
+    safe_slug = sanitize_trip_slug(trip_slug)
+    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
+    _require_trip_owner(db, safe_slug, actor)
+
+    try:
+        member, target_user = ensure_or_invite_trip_member_by_email(
+            db=db,
+            safe_slug=safe_slug,
+            raw_email=payload.email,
+            role=payload.role,
+            display_name_alias=payload.display_name_alias,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     db.commit()
     db.refresh(member)

@@ -46,10 +46,16 @@ if pid2 > 0:
     os._exit(0)
 
 os.chdir(workdir)
+clean_env = dict(os.environ)
+for proxy_key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+    clean_env.pop(proxy_key, None)
+clean_env["NO_PROXY"] = "localhost,127.0.0.1,::1"
+clean_env["no_proxy"] = "localhost,127.0.0.1,::1"
 with open(log_file, "ab", buffering=0) as lf:
     proc = subprocess.Popen(
         cmd,
         cwd=workdir,
+        env=clean_env,
         stdin=subprocess.DEVNULL,
         stdout=lf,
         stderr=subprocess.STDOUT,

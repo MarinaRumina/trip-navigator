@@ -31,6 +31,7 @@ from app.config import (
     get_data_root,
     get_trip_dir,
     sanitize_trip_slug,
+    transliterate_to_slug,
 )
 from app.database import (
     create_global_session,
@@ -40,6 +41,7 @@ from app.database import (
 )
 from app.models import AuditLog, Expense, Place, TripMember, TripSettings
 from app.routers.auth import resolve_current_user
+from app.routers.trip_members import ensure_or_invite_trip_member_by_email
 from app.schemas import TripCreateRequest, TripSettingsResponse
 from app.services.city_presets import search_city_presets
 from app.services.elevation_walking import backfill_places_elevations
@@ -124,94 +126,146 @@ def create_trip(
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ) -> TripSettingsResponse:
-    """Создает новую изолированную поездку с собственной БД `trip.db`, файлом `context.md` и ролью `owner` для создателя.
-
-    Args:
-        payload (TripCreateRequest): Параметры новой поездки (название, режим, даты, базовая валюта).
-        x_user_id (Optional[str]): Заголовок `X-User-Id` создателя.
-        x_user_email (Optional[str]): Заголовок `X-User-Email` создателя.
-        authorization (Optional[str]): Заголовок `Authorization` создателя.
-
-    Returns:
-        TripSettingsResponse: Настройки созданной поездки.
+    """Создает новую изолированную поездку с транслитерацией кириллицы в `slug`, собственной БД `trip.db`,
+    автогенерацией `trip_days` и безопасным пред-одобрением участников `member_emails`.
     """
-    raw_slug = payload.slug or slugify(payload.name).replace("_", "-")
-    safe_slug = sanitize_trip_slug(raw_slug)
+    if payload.slug and payload.slug.strip():
+        safe_slug = transliterate_to_slug(payload.slug)
+    else:
+        base_slug = transliterate_to_slug(payload.name)
+        safe_slug = base_slug
+        data_root = get_data_root()
+        suffix = 2
+        while (data_root / safe_slug / "trip.db").exists():
+            safe_slug = sanitize_trip_slug(f"{base_slug[:56]}-{suffix}")
+            suffix += 1
+
     trip_dir = get_trip_dir(safe_slug, create_if_missing=True)
 
     creator_user_id: Optional[int] = None
-    with create_global_session() as g_db:
-        creator = resolve_current_user(
-            g_db,
-            x_user_id=x_user_id,
-            x_user_email=x_user_email,
-            authorization=authorization,
-        )
-        if creator:
-            creator_user_id = creator.id
-            existing_member = (
-                g_db.query(TripMember)
-                .filter(
-                    TripMember.trip_slug == safe_slug,
-                    TripMember.user_id == creator.id,
-                )
-                .first()
+    try:
+        with create_global_session() as g_db:
+            creator = resolve_current_user(
+                g_db,
+                email=payload.creator_email,
+                x_user_id=x_user_id,
+                x_user_email=x_user_email,
+                authorization=authorization,
             )
-            if not existing_member:
-                g_db.add(
-                    TripMember(
-                        trip_slug=safe_slug,
-                        user_id=creator.id,
-                        role="owner",
-                        display_name_alias=creator.name,
+            if creator:
+                creator_user_id = creator.id
+                existing_member = (
+                    g_db.query(TripMember)
+                    .filter(
+                        TripMember.trip_slug == safe_slug,
+                        TripMember.user_id == creator.id,
                     )
+                    .first()
                 )
-            else:
-                existing_member.role = "owner"
-            g_db.commit()
+                if not existing_member:
+                    g_db.add(
+                        TripMember(
+                            trip_slug=safe_slug,
+                            user_id=creator.id,
+                            role="owner",
+                            display_name_alias=creator.name,
+                        )
+                    )
+                else:
+                    existing_member.role = "owner"
+                g_db.flush()
 
-    context_path = trip_dir / "context.md"
-    if payload.context_md:
-        context_path.write_text(payload.context_md, encoding="utf-8")
-    elif not context_path.exists():
-        context_path.write_text(
-            f"# Поездка: {payload.name}\n\nДаты: {payload.start_date} — {payload.end_date}\n",
-            encoding="utf-8",
-        )
+            raw_emails = [
+                e.strip().lower()
+                for e in (payload.member_emails or [])
+                if isinstance(e, str) and "@" in e.strip()
+            ]
+            seen_emails: set[str] = set()
+            for idx, em in enumerate(raw_emails):
+                if em in seen_emails:
+                    continue
+                seen_emails.add(em)
+                try:
+                    # Если еще нет owner (неавторизованный старт), первый валидный email становится owner
+                    target_role = "owner" if (creator_user_id is None and idx == 0) else "editor"
+                    _member, user_obj = ensure_or_invite_trip_member_by_email(
+                        db=g_db,
+                        safe_slug=safe_slug,
+                        raw_email=em,
+                        role=target_role,
+                    )
+                    if creator_user_id is None and target_role == "owner":
+                        creator_user_id = user_obj.id
+                except Exception:
+                    continue
+
+            g_db.commit()
+    except Exception:
+        # Ошибки вторичных глобальных привязок не должны ронять создание самой поездки с HTTP 500
+        pass
+
+    try:
+        context_path = trip_dir / "context.md"
+        if payload.context_md:
+            context_path.write_text(payload.context_md, encoding="utf-8")
+        elif not context_path.exists():
+            context_path.write_text(
+                f"# Поездка: {payload.name}\n\nДаты: {payload.start_date} — {payload.end_date}\n",
+                encoding="utf-8",
+            )
+    except Exception:
+        pass
 
     with create_session_for_trip(safe_slug) as db:
         settings = db.query(TripSettings).first()
-        if settings:
-            mode_val = payload.trip_mode if payload.trip_mode in ("city", "roadtrip") else "city"
-            provider_val = payload.map_provider if payload.map_provider in ("google", "leaflet") else "google"
-            settings.name = payload.name
-            settings.slug = safe_slug
-            settings.trip_mode = mode_val
-            settings.map_provider = provider_val
-            settings.base_city_name = payload.base_city_name
-            settings.base_lat = payload.base_lat
-            settings.base_lng = payload.base_lng
-            settings.timezone = payload.timezone or ("Europe/Rome" if mode_val == "city" else "Europe/Bratislava")
-            settings.base_currency = payload.base_currency
-            settings.start_date = payload.start_date
-            settings.end_date = payload.end_date
-            settings.google_saved_list_url = payload.google_saved_list_url
-            if creator_user_id is not None:
-                settings.created_by_user_id = creator_user_id
-            db.commit()
-            db.refresh(settings)
+        if not settings:
+            settings = TripSettings(
+                name=payload.name,
+                slug=safe_slug,
+                base_currency=payload.base_currency or "EUR",
+                start_date=payload.start_date,
+                end_date=payload.end_date,
+                fx_rates_json=json.dumps(DEFAULT_FX_RATES, ensure_ascii=False),
+            )
+            db.add(settings)
+            db.flush()
 
-            # Синхронизируем календарь trip_days под фактические даты созданной поездки
-            from sqlalchemy import text as sql_text
-            from app.migrations_v2 import _backfill_trip_days_from_settings
+        mode_val = payload.trip_mode if payload.trip_mode in ("city", "roadtrip") else "city"
+        provider_val = payload.map_provider if payload.map_provider in ("google", "leaflet") else "google"
+        start_val = (payload.start_date or "").strip() or "2026-12-12"
+        end_val = (payload.end_date or "").strip() or start_val
+        if end_val < start_val:
+            end_val = start_val
 
+        settings.name = payload.name.strip()
+        settings.slug = safe_slug
+        settings.trip_mode = mode_val
+        settings.map_provider = provider_val
+        settings.base_city_name = payload.base_city_name
+        settings.base_lat = float(payload.base_lat) if payload.base_lat is not None else None
+        settings.base_lng = float(payload.base_lng) if payload.base_lng is not None else None
+        settings.timezone = payload.timezone or ("Europe/Rome" if mode_val == "city" else "Europe/Bratislava")
+        settings.base_currency = (payload.base_currency or "EUR").strip().upper()
+        settings.start_date = start_val
+        settings.end_date = end_val
+        settings.google_saved_list_url = payload.google_saved_list_url
+        if creator_user_id is not None:
+            settings.created_by_user_id = creator_user_id
+        db.commit()
+        db.refresh(settings)
+
+        # Безопасно синхронизируем календарь trip_days под фактические даты созданной поездки
+        from sqlalchemy import text as sql_text
+        from app.migrations_v2 import _backfill_trip_days_from_settings
+
+        stops_count_row = db.execute(sql_text("SELECT COUNT(*) FROM day_stops;")).fetchone()
+        if not stops_count_row or int(stops_count_row[0] or 0) == 0:
             db.execute(sql_text("DELETE FROM trip_days;"))
             db.commit()
-            with db.get_bind().begin() as conn:
-                _backfill_trip_days_from_settings(conn)
+        with db.get_bind().begin() as conn:
+            _backfill_trip_days_from_settings(conn)
 
-            return _serialize_settings(settings)
-    raise HTTPException(status_code=500, detail="Не удалось инициализировать поездку")
+        return _serialize_settings(settings)
 
 
 @router.get("/{trip_slug}")
