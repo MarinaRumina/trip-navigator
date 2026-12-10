@@ -671,6 +671,14 @@ async def recalculate_city_day_timeline(
         for lg in serialized_legs
         if lg.get("estimation_source") in ("draft_haversine", "haversine_fallback")
     )
+    raw_sched_warns = getattr(trip_day, "schedule_warnings_json", None) or "[]"
+    try:
+        parsed_sched_warns = json.loads(raw_sched_warns)
+        if not isinstance(parsed_sched_warns, list):
+            parsed_sched_warns = []
+    except Exception:
+        parsed_sched_warns = []
+
     return {
         "day": {
             "id": trip_day.id,
@@ -683,6 +691,7 @@ async def recalculate_city_day_timeline(
             "is_accommodation_change_day": is_change_day,
             "suggest_luggage_layer": is_change_day,
             "transport_bounds": transport_bounds,
+            "schedule_warnings": parsed_sched_warns,
         },
         "weather_and_daylight": city_weather,
         "stops": serialized_stops,

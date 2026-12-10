@@ -19,6 +19,7 @@ import {
   fetchCityTripDays,
   fetchGoogleNativePoiDetails,
   fetchLegLiveNavigationLink,
+  fetchOsmPoiFallbackDetails,
   fetchPlacesAutocomplete,
   fetchPublicClientConfig,
   forceEnrichCityPlace,
@@ -30,7 +31,10 @@ import {
   reorderCityDayStops,
   runDraftAutoGroupingByDays,
 } from "../services/cityModeApi";
-import { fetchTripBookings } from "../services/ticketsAndImportsApi";
+import {
+  dismissDayScheduleWarning,
+  fetchTripBookings,
+} from "../services/ticketsAndImportsApi";
 import { Place, SupportedLocale, TripSettings, UserAccount } from "../types";
 import {
   AutocompleteSuggestion,
@@ -272,9 +276,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   };
 
   // Клик по нативному объекту POI на подложке Google Maps (event.placeId):
-  // 1) пробуем серверный Quota Guard + 30-дневный кэш;
-  // 2) если серверный ключ ограничен по IP/не задан — мгновенно запрашиваем детали через браузерный Google Maps Places SDK;
-  // 3) если оба недоступны — выводим честную причину ошибки вместо заглушки с координатами.
+  // 1) серверный Quota Guard + 30-дневный кэш (IPv4);
+  // 2) при 403 / 502 / 503 серверного ключа — браузерный SDK (google.maps.places.Place / PlacesService) без красного баннера;
+  // 3) при отказе браузерного SDK — бесплатный резервный фоллбэк OpenStreetMap (Overpass 30 м + Nominatim с кэшем в SQLite);
+  // 4) красный баннер ошибки выводится ТОЛЬКО если все 3 источника не смогли вернуть данные объекта.
   const handleSelectNativePoiOnMap = async (
     googlePlaceId: string,
     lat: number,
@@ -290,6 +295,23 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       details: null,
       errorMessage: null,
     });
+
+    const attachExistingId = (cand: typeof quickMapSelection extends never ? never : NonNullable<Extract<MapQuickSelectionState, { mode: "native_poi" }>["details"]>) => {
+      if (cand.existing_place_id) return cand;
+      const existingMatch = Object.values(placesById).find(
+        (p) =>
+          (googlePlaceId && p.google_place_id === googlePlaceId) ||
+          (cand.lat !== null &&
+            cand.lng !== null &&
+            Math.abs(p.lat - cand.lat) < 0.00025 &&
+            Math.abs(p.lng - cand.lng) < 0.00025 &&
+            p.name.trim().toLowerCase() === cand.name.trim().toLowerCase())
+      );
+      return existingMatch
+        ? { ...cand, existing_place_id: existingMatch.id }
+        : cand;
+    };
+
     try {
       const details = await fetchGoogleNativePoiDetails(
         trip.slug,
@@ -297,26 +319,24 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
         { lat, lng },
         locale
       );
+      const resolved = attachExistingId(details);
       setQuickMapSelection((prev) =>
         prev && prev.mode === "native_poi" && prev.googlePlaceId === googlePlaceId
-          ? { ...prev, isLoading: false, details, errorMessage: null }
+          ? { ...prev, isLoading: false, details: resolved, errorMessage: null }
           : prev
       );
-      if (details.existing_place_id) {
-        setSelectedPlaceId(details.existing_place_id);
+      if (resolved.existing_place_id) {
+        setSelectedPlaceId(resolved.existing_place_id);
       }
+      return;
     } catch (serverErr) {
+      // Шаг 2: Браузерный Google Maps Places SDK (ключ карты авторизован для localhost / домена)
       const browserDetails = await fetchNativePoiViaBrowserGoogleSdk(
         googlePlaceId,
         { lat, lng }
       );
-      if (browserDetails) {
-        const existingMatch = Object.values(placesById).find(
-          (p) => p.google_place_id === googlePlaceId
-        );
-        const mergedBrowserDetails = existingMatch
-          ? { ...browserDetails, existing_place_id: existingMatch.id }
-          : browserDetails;
+      if (browserDetails && browserDetails.name) {
+        const mergedBrowserDetails = attachExistingId(browserDetails);
         setQuickMapSelection((prev) =>
           prev &&
           prev.mode === "native_poi" &&
@@ -333,6 +353,37 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
           setSelectedPlaceId(mergedBrowserDetails.existing_place_id);
         }
         return;
+      }
+
+      // Шаг 3: Бесплатный резервный фоллбэк OpenStreetMap в радиусе 30 м (с кэшем в SQLite)
+      try {
+        const osmDetails = await fetchOsmPoiFallbackDetails(
+          trip.slug,
+          { lat, lng },
+          googlePlaceId,
+          locale
+        );
+        if (osmDetails && osmDetails.name) {
+          const mergedOsmDetails = attachExistingId(osmDetails);
+          setQuickMapSelection((prev) =>
+            prev &&
+            prev.mode === "native_poi" &&
+            prev.googlePlaceId === googlePlaceId
+              ? {
+                  ...prev,
+                  isLoading: false,
+                  details: mergedOsmDetails,
+                  errorMessage: null,
+                }
+              : prev
+          );
+          if (mergedOsmDetails.existing_place_id) {
+            setSelectedPlaceId(mergedOsmDetails.existing_place_id);
+          }
+          return;
+        }
+      } catch {
+        /* OSM также не нашел именованный объект в 30 м — переходим к честной ошибке */
       }
 
       const reason = extractApiErrorMessage(serverErr);
@@ -522,7 +573,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     }
   };
 
-  // Клик в режиме «+ Точка» или правый клик (contextmenu) на карте: открывает карточку ввода названия, категории и выбора дня/опций
+  // Клик в режиме «+ Точка» или правый клик (contextmenu) на карте: открывает карточку и фоном подтягивает данные ближайшего объекта из OSM (30 м)
   const handleMapPinDrop = (lat: number, lng: number) => {
     setIsMapPinPlacementMode(false);
     setQuickMapSelection({
@@ -530,6 +581,26 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       lat,
       lng,
     });
+    void fetchOsmPoiFallbackDetails(trip.slug, { lat, lng }, null, locale)
+      .then((osm) => {
+        if (!osm?.name) return;
+        setQuickMapSelection((prev) =>
+          prev &&
+          prev.mode === "custom_coords" &&
+          prev.lat === lat &&
+          prev.lng === lng
+            ? {
+                mode: "custom_coords",
+                lat,
+                lng,
+                osmSuggestedDetails: osm,
+              }
+            : prev
+        );
+      })
+      .catch(() => {
+        /* если в 30 м нет объекта OSM — оставляем пустое поле ввода названия */
+      });
   };
 
   const handleCreatePlaceFromMapCard = async (params: {
@@ -775,6 +846,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                   allDayNumbers={allDayNumbers}
                   dayStartTime={dayContext?.day.day_start_time ?? null}
                   transportBounds={dayContext?.day.transport_bounds ?? null}
+                  scheduleWarnings={dayContext?.day.schedule_warnings || []}
                   stops={dayContext?.stops || []}
                   legs={dayContext?.legs || []}
                   draftLegsCount={draftLegsCount}
@@ -851,6 +923,45 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                   }}
                   onOpenLiveNavigation={handleOpenLiveNavigation}
                   onApplySuggestedFix={handleApplySuggestedFix}
+                  onDismissScheduleWarning={async (warningId) => {
+                    try {
+                      const next = await dismissDayScheduleWarning(
+                        trip.slug,
+                        activeDayNumber,
+                        warningId
+                      );
+                      setDayContext(next);
+                      await loadDaysAndBookings();
+                    } catch (e) {
+                      onNotify(
+                        `Не удалось скрыть пометку: ${extractApiErrorMessage(e)}`
+                      );
+                    }
+                  }}
+                  onAddRepeatVisitFromScheduleWarning={async (notice) => {
+                    if (!notice.place_id) return;
+                    try {
+                      await addStopToCityDay(trip.slug, activeDayNumber, {
+                        place_id: notice.place_id,
+                      });
+                      const next = await dismissDayScheduleWarning(
+                        trip.slug,
+                        activeDayNumber,
+                        notice.id
+                      );
+                      setDayContext(next);
+                      await loadDaysAndBookings();
+                      onNotify(
+                        `Повторное посещение «${notice.place_name}» добавлено в День ${activeDayNumber}`
+                      );
+                    } catch (e) {
+                      onNotify(
+                        `Не удалось добавить повторное посещение: ${extractApiErrorMessage(
+                          e
+                        )}`
+                      );
+                    }
+                  }}
                 />
               ) : (
                 <OptionsPoolTab
@@ -1004,6 +1115,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       <TripImportsAndMembersModal
         isOpen={isImportsModalOpen}
         tripSlug={trip.slug}
+        activeDayNumber={activeDayNumber}
         trip={trip}
         userAccount={userAccount}
         activeUserName={activeUserName}

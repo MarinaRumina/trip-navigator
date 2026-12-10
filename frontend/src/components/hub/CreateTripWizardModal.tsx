@@ -13,6 +13,7 @@ import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarCheck,
+  CalendarDays,
   Car,
   CheckCircle2,
   FileUp,
@@ -41,6 +42,7 @@ import {
   resolveBrowserTimezone,
 } from "../../utils/apiError";
 import { getLocalTodayIso } from "../../utils/tripSelection";
+import { ScheduleImportPanel } from "../itinerary/ScheduleImportPanel";
 
 export interface CreateTripWizardModalProps {
   isOpen: boolean;
@@ -95,7 +97,7 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
 
   // Поля Шага 2 (Импорт)
   const [importTab, setImportTab] = useState<
-    "google_list" | "kml" | "bookings"
+    "google_list" | "kml" | "bookings" | "schedule"
   >("google_list");
   const [googleListUrl, setGoogleListUrl] = useState("");
   const [kmlFile, setKmlFile] = useState<File | null>(null);
@@ -572,7 +574,7 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
           </form>
         ) : (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface border border-border font-bold">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-surface border border-border font-bold">
               <button
                 type="button"
                 data-testid="wizard-import-tab-list"
@@ -611,6 +613,19 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
               >
                 <CalendarCheck className="w-3.5 h-3.5 text-primary shrink-0" />
                 <span>Отели и Рейсы</span>
+              </button>
+              <button
+                type="button"
+                data-testid="wizard-import-tab-schedule"
+                onClick={() => setImportTab("schedule")}
+                className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg ${
+                  importTab === "schedule"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <CalendarDays className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span>Расписание</span>
               </button>
             </div>
 
@@ -761,6 +776,23 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                   </div>
                 </div>
               </div>
+            )}
+
+            {importTab === "schedule" && createdTrip && (
+              <ScheduleImportPanel
+                tripSlug={createdTrip.slug}
+                activeDayNumber={1}
+                externalBusy={isBusy}
+                onScheduleApplied={async (summaryText) => {
+                  setWizardErrorText(null);
+                  setImportLog((prev) => [...prev, summaryText]);
+                  onNotify(summaryText);
+                }}
+                onError={(errText) => {
+                  setWizardErrorText(errText);
+                  onNotify(errText);
+                }}
+              />
             )}
 
             {wizardErrorText && !importBusyStatus && (

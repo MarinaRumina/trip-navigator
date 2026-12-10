@@ -51,10 +51,12 @@ import {
   TripMemberItem,
 } from "../../types/cityMode";
 import { extractApiErrorMessage } from "../../utils/apiError";
+import { ScheduleImportPanel } from "./ScheduleImportPanel";
 
 export interface TripImportsAndMembersModalProps {
   isOpen: boolean;
   tripSlug: string;
+  activeDayNumber?: number;
   trip?: TripSettings | null;
   userAccount?: UserAccount | null;
   activeUserName?: string;
@@ -121,6 +123,7 @@ export const TripImportsAndMembersModal: React.FC<
 > = ({
   isOpen,
   tripSlug,
+  activeDayNumber = 1,
   trip,
   userAccount,
   activeUserName = "Путешественник",
@@ -722,6 +725,22 @@ export const TripImportsAndMembersModal: React.FC<
             </div>
           )}
         </section>
+
+        {/* 3.5. Автораспределение расписания по дням (Текст, .txt, .docx, .pdf, Google Docs) с приоритетом броней */}
+        <ScheduleImportPanel
+          tripSlug={tripSlug}
+          activeDayNumber={activeDayNumber}
+          externalBusy={isAnyBusy}
+          onScheduleApplied={async (summaryText) => {
+            setLastFeedback({ tone: "success", text: summaryText });
+            onNotify(summaryText);
+            await onDataSynced();
+          }}
+          onError={(errText) => {
+            setLastFeedback({ tone: "error", text: errText });
+            onNotify(errText);
+          }}
+        />
 
         {/* 4. Участники поездки (trip_members): роли и удаление */}
         <section className="p-3 rounded-xl bg-surface border border-border space-y-2">

@@ -65,6 +65,12 @@ def get_google_server_api_key() -> str:
     return os.getenv("GOOGLE_MAPS_SERVER_API_KEY", "").strip()
 
 
+def _create_google_ipv4_client(timeout: float = 8.0) -> httpx.AsyncClient:
+    """Создает `httpx.AsyncClient` с принудительным IPv4-транспортом (`local_address='0.0.0.0'`), чтобы запросы не отклонялись по IPv6."""
+    transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+    return httpx.AsyncClient(timeout=timeout, transport=transport)
+
+
 def _format_hhmm(hour: Any, minute: Any) -> str:
     """Форматирует целочисленные часы и минуты из `regularOpeningHours` в строку `HH:MM`."""
     h = max(0, min(23, int(hour or 0)))
@@ -276,7 +282,7 @@ async def search_google_places_text(
                     "radius": float(radius_m),
                 }
             }
-        async with httpx.AsyncClient(timeout=8.0) as http_client:
+        async with _create_google_ipv4_client(timeout=8.0) as http_client:
             resp = await http_client.post(
                 f"{PLACES_API_BASE_URL}/places:searchText",
                 headers=headers,
@@ -333,7 +339,7 @@ async def fetch_google_place_details(
             "X-Goog-Api-Key": api_key,
             "X-Goog-FieldMask": mask_to_use,
         }
-        async with httpx.AsyncClient(timeout=8.0) as http_client:
+        async with _create_google_ipv4_client(timeout=8.0) as http_client:
             resp = await http_client.get(
                 f"{PLACES_API_BASE_URL}/places/{clean_id}",
                 headers=headers,
@@ -422,7 +428,7 @@ async def autocomplete_google_places(
                     "radius": float(radius_m),
                 }
             }
-        async with httpx.AsyncClient(timeout=6.0) as http_client:
+        async with _create_google_ipv4_client(timeout=6.0) as http_client:
             resp = await http_client.post(
                 f"{PLACES_API_BASE_URL}/places:autocomplete",
                 headers=headers,

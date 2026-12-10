@@ -58,6 +58,61 @@ export interface CityTripDaySummary {
   end_booking_id: number | null;
   is_accommodation_change_day: boolean;
   stops_count: number;
+  schedule_warnings?: DayScheduleOverrideNotice[];
+}
+
+/** Информационная пометка о приоритете подтвержденной брони или купленного билета над текстовым расписанием. */
+export interface DayScheduleOverrideNotice {
+  id: string;
+  kind: "day_conflict" | "time_locked";
+  place_id: number | null;
+  place_name: string;
+  doc_day_number: number;
+  locked_day_number: number;
+  locked_date: string;
+  locked_slot_time: string | null;
+  message: string;
+}
+
+/** Один пункт разобранного расписания в предпросмотре (`Preview -> Apply`). */
+export interface ScheduleImportPreviewItem {
+  order: number;
+  name: string;
+  display_title: string;
+  local_name: string | null;
+  matched_place_id: number | null;
+  is_new_place: boolean;
+  doc_day_number: number | null;
+  target_day_number: number | null;
+  requested_time: string | null;
+  fixed_time_slot: string | null;
+  is_locked_by_booking: boolean;
+  override_kind: "day_conflict" | "time_locked" | null;
+  override_message: string | null;
+  is_optional: boolean;
+  category: PlaceCategoryCode;
+  notes: string | null;
+}
+
+/** Ответ эндпоинта `POST /api/trips/{slug}/schedule-import/preview`. */
+export interface ScheduleImportPreviewResponse {
+  source_label: string;
+  total_items_count: number;
+  matched_existing_count: number;
+  new_places_to_create_count: number;
+  optional_pool_count: number;
+  booking_overrides_count: number;
+  booking_overrides: DayScheduleOverrideNotice[];
+  days_preview: Array<{
+    day_number: number;
+    trip_date: string;
+    items_count: number;
+    existing_matched_count: number;
+    new_places_count: number;
+    items: ScheduleImportPreviewItem[];
+    notices: DayScheduleOverrideNotice[];
+  }>;
+  items: ScheduleImportPreviewItem[];
 }
 
 /** Точка почасовой ленты погоды базового города или выездной локации. */
@@ -212,6 +267,7 @@ export interface DayContextResponse {
     is_accommodation_change_day: boolean;
     suggest_luggage_layer?: boolean;
     transport_bounds?: CityDayTransportBounds;
+    schedule_warnings?: DayScheduleOverrideNotice[];
   };
   weather_and_daylight: CityDayWeatherAndDaylight;
   stops: CityDayStop[];
@@ -333,6 +389,7 @@ export interface NativeMapPoiDetails {
   } | null;
   types: string[];
   suggested_category: PlaceCategoryCode;
+  data_source?: "google_places" | "browser_google_sdk" | "openstreetmap" | string;
   existing_place_id: number | null;
 }
 

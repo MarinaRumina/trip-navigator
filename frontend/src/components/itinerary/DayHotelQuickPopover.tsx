@@ -7,12 +7,20 @@
  *   («Утро / Выезд: {Отель 1}» и «Вечер / Заселение: {Отель 2}»);
  * - Последний день выезда (`checkOut === D`, нового заселения нет): утренний отель выезда.
  *
- * Действия для каждого отеля в 1 клик:
- * 1. `Навигация в отель` — маршрут Google Maps от текущего GPS телефона до координат/адреса жилья;
- * 2. `На карте / Детали` — центрирует карту на пине отеля и открывает его карточку (или блок реквизитов брони);
- * 3. `В маршрут дня` — вставляет заход в этот отель в таймлайн текущего дня.
+ * Позиционирование (защита от обрезки у левого/правого края экрана):
+ * - Рендерится через `createPortal(..., document.body)` с `position: fixed` и высоким `z-index` поверх панелей карты;
+ * - Горизонтальная координата `left` вычисляется по `getBoundingClientRect()` кнопки-триггера с учетом LTR/RTL
+ *   и жестко зажимается внутри вьюпорта: `Math.max(12, Math.min(desiredLeft, viewportWidth - popoverWidth - 12))`.
  */
-import React, { useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   BedDouble,
   ChevronDown,
@@ -30,6 +38,50 @@ export interface ResolvedDayStayOption {
   roleLabel: string;
   booking: BookingItem;
   matchedPlace: Place | null;
+}
+
+const VIEWPORT_PADDING_PX = 12;
+const TARGET_POPOVER_WIDTH_PX = 320;
+
+/**
+ * Вычисляет безопасные координаты `{ top, left, width }` для `position: fixed` поповера,
+ * гарантируя отсутствие обрезки как у левой, так и у правой границы окна (включая RTL-режим иврита).
+ */
+export function computeClampedPopoverPosition(params: {
+  triggerRect: Pick<DOMRect, "top" | "bottom" | "left" | "right">;
+  viewportWidth: number;
+  viewportHeight?: number;
+  isRtl?: boolean;
+  preferredWidth?: number;
+}): { top: number; left: number; width: number } {
+  const {
+    triggerRect,
+    viewportWidth,
+    isRtl = false,
+    preferredWidth = TARGET_POPOVER_WIDTH_PX,
+  } = params;
+  const safeViewportW = Math.max(200, viewportWidth || 360);
+  const maxAllowedWidth = Math.max(
+    180,
+    safeViewportW - VIEWPORT_PADDING_PX * 2
+  );
+  const popoverWidth = Math.min(preferredWidth, maxAllowedWidth);
+
+  const desiredLeft = isRtl
+    ? triggerRect.right - popoverWidth
+    : triggerRect.left;
+
+  const clampedLeft = Math.max(
+    VIEWPORT_PADDING_PX,
+    Math.min(desiredLeft, safeViewportW - popoverWidth - VIEWPORT_PADDING_PX)
+  );
+  const top = Math.max(VIEWPORT_PADDING_PX, Math.round(triggerRect.bottom + 6));
+
+  return {
+    top,
+    left: Math.round(clampedLeft),
+    width: Math.round(popoverWidth),
+  };
 }
 
 /** Определяет активное жилье (один или два отеля в день смены жилья) строго по календарной дате дня `dayDate`. */
@@ -53,7 +105,8 @@ export function resolveActiveStaysForDay(
     const bkTitleLow = bk.title.trim().toLowerCase();
     for (const pl of places) {
       const cats = extractPlaceCategories(pl);
-      const isAcc = cats.includes("accommodation") || pl.layer_category === "hotel";
+      const isAcc =
+        cats.includes("accommodation") || pl.layer_category === "hotel";
       const plNameLow = pl.name.trim().toLowerCase();
       if (
         isAcc &&
@@ -168,6 +221,9 @@ export interface DayHotelQuickPopoverProps {
   onAddHotelToCurrentDay: (stay: ResolvedDayStayOption) => Promise<void>;
 }
 
+/**
+ * Рендерит кнопку активного отеля дня и фиксированный поповер в `document.body` с защитой от обрезки краями экрана.
+ */
 export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
   activeDay,
   bookings,
@@ -176,11 +232,76 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
   onAddHotelToCurrentDay,
 }) => {
   const [open, setOpen] = useState(false);
+  const triggerGroupRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  }>({
+    top: 56,
+    left: VIEWPORT_PADDING_PX,
+    width: TARGET_POPOVER_WIDTH_PX,
+  });
 
   const stays = useMemo(
     () => resolveActiveStaysForDay(activeDay, bookings, places),
     [activeDay, bookings, places]
   );
+
+  const recalculatePosition = useCallback(() => {
+    if (typeof window === "undefined" || !triggerGroupRef.current) return;
+    const rect = triggerGroupRef.current.getBoundingClientRect();
+    const dirAttr =
+      triggerGroupRef.current.closest("[dir]")?.getAttribute("dir") ||
+      document.documentElement.getAttribute("dir") ||
+      "ltr";
+    const isRtl = dirAttr.toLowerCase() === "rtl";
+    setCoords(
+      computeClampedPopoverPosition({
+        triggerRect: rect,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        isRtl,
+        preferredWidth: TARGET_POPOVER_WIDTH_PX,
+      })
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    recalculatePosition();
+  }, [open, recalculatePosition, stays.length]);
+
+  useEffect(() => {
+    if (!open || typeof window === "undefined") return;
+    const handleViewportChange = () => recalculatePosition();
+    const handlePointerDown = (ev: MouseEvent) => {
+      const target = ev.target as Node | null;
+      if (!target) return;
+      if (
+        triggerGroupRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setOpen(false);
+    };
+
+    window.addEventListener("resize", handleViewportChange);
+    window.addEventListener("scroll", handleViewportChange, true);
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("resize", handleViewportChange);
+      window.removeEventListener("scroll", handleViewportChange, true);
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, recalculatePosition]);
 
   if (stays.length === 0) return null;
 
@@ -192,9 +313,129 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
         primaryStay.matchedPlace?.name || primaryStay.booking.title
       );
 
+  const popoverNode =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={popoverRef}
+            data-testid="day-active-hotel-popover"
+            style={{
+              position: "fixed",
+              top: `${coords.top}px`,
+              left: `${coords.left}px`,
+              width: `${coords.width}px`,
+            }}
+            className="max-w-[calc(100vw-24px)] max-h-[calc(100vh-76px)] overflow-y-auto z-[1300] rounded-2xl bg-card border border-border shadow-2xl p-3 space-y-2.5 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-border pb-1.5">
+              <span className="font-bold text-foreground inline-flex items-center gap-1.5">
+                <BedDouble className="w-3.5 h-3.5 text-primary" />
+                <span>
+                  {isChangeover
+                    ? "Смена жилья в этот день"
+                    : "Активный отель дня"}
+                </span>
+              </span>
+              <button
+                type="button"
+                aria-label="Закрыть поповер отеля"
+                onClick={() => setOpen(false)}
+                className="p-0.5 rounded-md text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {stays.map((st) => {
+                const navUrl = buildHotelDirectNavigationUrl(st);
+                const cinDate = st.booking.start_datetime
+                  ?.slice(0, 16)
+                  .replace("T", " ");
+                const coutDate = st.booking.end_datetime
+                  ?.slice(0, 16)
+                  .replace("T", " ");
+                return (
+                  <div
+                    key={`${st.role}-${st.booking.id}`}
+                    data-testid={`day-hotel-card-${st.role}`}
+                    className="p-2.5 rounded-xl bg-surface border border-border space-y-2"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wide text-primary">
+                        {st.roleLabel}
+                      </div>
+                      <div className="font-bold text-foreground break-words">
+                        {st.booking.title}
+                      </div>
+                      {(st.booking.address || st.matchedPlace?.address) && (
+                        <div className="text-[11px] text-muted-foreground break-words">
+                          {st.booking.address || st.matchedPlace?.address}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-muted-foreground">
+                        Заезд: {cinDate}
+                        {coutDate ? ` • Выезд: ${coutDate}` : ""}
+                        {st.booking.confirmation_code
+                          ? ` • Код: ${st.booking.confirmation_code}`
+                          : ""}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href={navUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`hotel-nav-action-${st.role}`}
+                        onClick={() => setOpen(false)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-[11px]"
+                      >
+                        <Navigation className="w-3 h-3" />
+                        <span>Навигация в отель</span>
+                      </a>
+
+                      <button
+                        type="button"
+                        data-testid={`hotel-focus-map-action-${st.role}`}
+                        onClick={() => {
+                          setOpen(false);
+                          onFocusHotelOnMapAndDetails(st);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border font-semibold text-[11px]"
+                      >
+                        <MapPin className="w-3 h-3 text-primary" />
+                        <span>На карте</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid={`hotel-add-to-day-action-${st.role}`}
+                        onClick={() => {
+                          setOpen(false);
+                          void onAddHotelToCurrentDay(st);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-card hover:bg-muted text-primary border border-border font-semibold text-[11px]"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>В маршрут дня</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
     <div className="relative shrink-0">
-      <div className="inline-flex items-center rounded-xl bg-card border border-border shadow-sm overflow-hidden">
+      <div
+        ref={triggerGroupRef}
+        className="inline-flex items-center rounded-xl bg-card border border-border shadow-sm overflow-hidden"
+      >
         <button
           type="button"
           data-testid="day-active-hotel-btn"
@@ -232,109 +473,7 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
         )}
       </div>
 
-      {open && (
-        <div
-          data-testid="day-active-hotel-popover"
-          className="absolute top-full mt-1.5 end-0 w-80 max-w-[calc(100vw-1.5rem)] z-[920] rounded-2xl bg-card border border-border shadow-2xl p-3 space-y-2.5 text-xs"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-border pb-1.5">
-            <span className="font-bold text-foreground inline-flex items-center gap-1.5">
-              <BedDouble className="w-3.5 h-3.5 text-primary" />
-              <span>
-                {isChangeover
-                  ? "Смена жилья в этот день"
-                  : "Активный отель дня"}
-              </span>
-            </span>
-            <button
-              type="button"
-              aria-label="Закрыть поповер отеля"
-              onClick={() => setOpen(false)}
-              className="p-0.5 rounded-md text-muted-foreground hover:text-foreground"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-            {stays.map((st) => {
-              const navUrl = buildHotelDirectNavigationUrl(st);
-              const cinDate = st.booking.start_datetime?.slice(0, 16).replace("T", " ");
-              const coutDate = st.booking.end_datetime
-                ?.slice(0, 16)
-                .replace("T", " ");
-              return (
-                <div
-                  key={`${st.role}-${st.booking.id}`}
-                  data-testid={`day-hotel-card-${st.role}`}
-                  className="p-2.5 rounded-xl bg-surface border border-border space-y-2"
-                >
-                  <div className="space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wide text-primary">
-                      {st.roleLabel}
-                    </div>
-                    <div className="font-bold text-foreground break-words">
-                      {st.booking.title}
-                    </div>
-                    {(st.booking.address || st.matchedPlace?.address) && (
-                      <div className="text-[11px] text-muted-foreground break-words">
-                        {st.booking.address || st.matchedPlace?.address}
-                      </div>
-                    )}
-                    <div className="text-[11px] text-muted-foreground">
-                      Заезд: {cinDate}
-                      {coutDate ? ` • Выезд: ${coutDate}` : ""}
-                      {st.booking.confirmation_code
-                        ? ` • Код: ${st.booking.confirmation_code}`
-                        : ""}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <a
-                      href={navUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-testid={`hotel-nav-action-${st.role}`}
-                      onClick={() => setOpen(false)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-[11px]"
-                    >
-                      <Navigation className="w-3 h-3" />
-                      <span>Навигация в отель</span>
-                    </a>
-
-                    <button
-                      type="button"
-                      data-testid={`hotel-focus-map-action-${st.role}`}
-                      onClick={() => {
-                        setOpen(false);
-                        onFocusHotelOnMapAndDetails(st);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border font-semibold text-[11px]"
-                    >
-                      <MapPin className="w-3 h-3 text-primary" />
-                      <span>На карте</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid={`hotel-add-to-day-action-${st.role}`}
-                      onClick={() => {
-                        setOpen(false);
-                        void onAddHotelToCurrentDay(st);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-card hover:bg-muted text-primary border border-border font-semibold text-[11px]"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>В маршрут дня</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {popoverNode}
     </div>
   );
 };

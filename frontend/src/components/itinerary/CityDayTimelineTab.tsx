@@ -22,6 +22,7 @@ import {
   Lock,
   MapPin,
   Plane,
+  Plus,
   Route,
   Trash2,
   X,
@@ -34,6 +35,7 @@ import {
   CityRouteLeg,
   CitySuggestedFix,
   CityTransportMode,
+  DayScheduleOverrideNotice,
 } from "../../types/cityMode";
 import { CityConflictActions } from "./CityConflictActions";
 import { RouteLegCard } from "./RouteLegCard";
@@ -43,6 +45,7 @@ export interface CityDayTimelineTabProps {
   allDayNumbers?: number[];
   dayStartTime: string | null;
   transportBounds?: CityDayTransportBounds | null;
+  scheduleWarnings?: DayScheduleOverrideNotice[];
   stops: CityDayStop[];
   legs: CityRouteLeg[];
   draftLegsCount?: number;
@@ -73,6 +76,10 @@ export interface CityDayTimelineTabProps {
   ) => Promise<void>;
   onOpenLiveNavigation: (legId: number) => Promise<void>;
   onApplySuggestedFix: (fix: CitySuggestedFix) => Promise<void>;
+  onDismissScheduleWarning?: (warningId: string) => Promise<void>;
+  onAddRepeatVisitFromScheduleWarning?: (
+    notice: DayScheduleOverrideNotice
+  ) => Promise<void>;
 }
 
 /**
@@ -83,6 +90,7 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
   allDayNumbers = [1],
   dayStartTime,
   transportBounds,
+  scheduleWarnings = [],
   stops,
   legs,
   draftLegsCount = 0,
@@ -103,10 +111,13 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
   onUpdateLegViaPoints,
   onOpenLiveNavigation,
   onApplySuggestedFix,
+  onDismissScheduleWarning,
+  onAddRepeatVisitFromScheduleWarning,
 }) => {
   const [draggedStopId, setDraggedStopId] = useState<number | null>(null);
   const [editingSlotStopId, setEditingSlotStopId] = useState<number | null>(null);
   const [slotDraft, setSlotDraft] = useState<string>("");
+  const [busyWarningId, setBusyWarningId] = useState<string | null>(null);
 
   const legsByFromStopId = new Map<number, CityRouteLeg>();
   legs.forEach((leg) => {
@@ -227,6 +238,75 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
         >
           <Plane className="w-3.5 h-3.5 text-primary shrink-0" />
           <span>{transportBounds.earliest_start_label}</span>
+        </div>
+      )}
+
+      {/* Информационные пометки о приоритете подтвержденных броней и купленных билетов над загруженным расписанием */}
+      {scheduleWarnings.length > 0 && (
+        <div
+          data-testid="day-schedule-warnings-list"
+          className="space-y-2"
+        >
+          {scheduleWarnings.map((notice) => {
+            const isNoticeBusy = busyWarningId === notice.id;
+            return (
+              <div
+                key={notice.id}
+                data-testid={`day-schedule-warning-${notice.id}`}
+                className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-xs space-y-2"
+              >
+                <div className="flex items-start gap-2 text-foreground">
+                  <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                  <span className="leading-snug break-words font-medium">
+                    {notice.message}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onDismissScheduleWarning && (
+                    <button
+                      type="button"
+                      disabled={isNoticeBusy}
+                      data-testid={`dismiss-schedule-warning-${notice.id}`}
+                      onClick={async () => {
+                        setBusyWarningId(notice.id);
+                        try {
+                          await onDismissScheduleWarning(notice.id);
+                        } finally {
+                          setBusyWarningId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border font-semibold text-[11px] disabled:opacity-50"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Скрыть пометку</span>
+                    </button>
+                  )}
+
+                  {notice.kind === "day_conflict" &&
+                    notice.place_id !== null &&
+                    onAddRepeatVisitFromScheduleWarning && (
+                      <button
+                        type="button"
+                        disabled={isNoticeBusy}
+                        data-testid={`repeat-visit-schedule-warning-${notice.id}`}
+                        onClick={async () => {
+                          setBusyWarningId(notice.id);
+                          try {
+                            await onAddRepeatVisitFromScheduleWarning(notice);
+                          } finally {
+                            setBusyWarningId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-primary border border-border font-bold text-[11px] disabled:opacity-50"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Добавить повторное посещение в День {dayNumber}</span>
+                      </button>
+                    )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

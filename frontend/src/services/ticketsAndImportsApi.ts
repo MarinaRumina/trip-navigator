@@ -5,6 +5,9 @@
 import {
   BookingConflictItem,
   BookingItem,
+  DayContextResponse,
+  ScheduleImportPreviewItem,
+  ScheduleImportPreviewResponse,
   TicketItem,
   TripMemberItem,
 } from "../types/cityMode";
@@ -270,4 +273,72 @@ export async function removeTripMemberById(
   return requestVaultJson(`/api/trips/${tripSlug}/members/${targetUserId}`, {
     method: "DELETE",
   });
+}
+
+/** Строит предпросмотр (`Preview`) автораспределения расписания из текста, файла (.txt/.md/.docx/.pdf) или ссылки Google Docs. */
+export async function previewTripScheduleImport(
+  tripSlug: string,
+  params: {
+    rawText?: string;
+    googleDocUrl?: string;
+    file?: File | null;
+  }
+): Promise<ScheduleImportPreviewResponse> {
+  const form = new FormData();
+  if (params.rawText && params.rawText.trim()) {
+    form.append("raw_text", params.rawText.trim());
+  }
+  if (params.googleDocUrl && params.googleDocUrl.trim()) {
+    form.append("google_doc_url", params.googleDocUrl.trim());
+  }
+  if (params.file) {
+    form.append("file", params.file);
+  }
+  const res = await fetch(
+    `${API_BASE}/api/trips/${tripSlug}/schedule-import/preview`,
+    {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    }
+  );
+  if (!res.ok) await throwApiHttpError(res);
+  return res.json() as Promise<ScheduleImportPreviewResponse>;
+}
+
+/** Применяет предпросмотр расписания к дням поездки строго в `Draft Leg Mode` (`0` вызовов Google Routes API). */
+export async function applyTripScheduleImport(
+  tripSlug: string,
+  payload: {
+    items: ScheduleImportPreviewItem[];
+    apply_mode: "append" | "rebuild";
+    active_day_number?: number;
+  }
+): Promise<{
+  apply_mode: "append" | "rebuild";
+  assigned_stops_count: number;
+  created_places_count: number;
+  matched_places_count: number;
+  days_updated: number[];
+  booking_overrides_applied: number;
+  context: DayContextResponse | null;
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/schedule-import/apply`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Скрывает информационную пометку о переносе точки по брони в выбранном дне (`DELETE /days/{day}/schedule-warnings/{id}`). */
+export async function dismissDayScheduleWarning(
+  tripSlug: string,
+  dayNumber: number,
+  warningId: string
+): Promise<DayContextResponse> {
+  return requestVaultJson<DayContextResponse>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/schedule-warnings/${encodeURIComponent(
+      warningId
+    )}`,
+    { method: "DELETE" }
+  );
 }

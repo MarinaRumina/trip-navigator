@@ -251,6 +251,7 @@ export async function fetchNativePoiViaBrowserGoogleSdk(
               : null,
             types: typesArr,
             suggested_category: inferCategoryFromGoogleTypes(typesArr),
+            data_source: "browser_google_sdk",
             existing_place_id: null,
           };
         }
@@ -343,6 +344,7 @@ export async function fetchNativePoiViaBrowserGoogleSdk(
                 : null,
               types: typesArr,
               suggested_category: inferCategoryFromGoogleTypes(typesArr),
+              data_source: "browser_google_sdk",
               existing_place_id: null,
             });
           }

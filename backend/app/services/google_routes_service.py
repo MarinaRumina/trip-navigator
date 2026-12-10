@@ -33,7 +33,10 @@ from app.services.elevation_walking import (
     get_cached_elevation,
     save_cached_elevation,
 )
-from app.services.google_maps_service import get_google_server_api_key
+from app.services.google_maps_service import (
+    _create_google_ipv4_client,
+    get_google_server_api_key,
+)
 from app.services.kml_importer import haversine_meters
 from app.services.quota_guard import (
     QuotaExceededError,
@@ -223,7 +226,7 @@ async def resolve_points_elevations(
     api_key = get_google_server_api_key()
     if api_key:
         async def _fetch_google_elevation() -> list[float]:
-            async with httpx.AsyncClient(timeout=6.0) as http_client:
+            async with _create_google_ipv4_client(timeout=6.0) as http_client:
                 resp = await http_client.get(
                     GOOGLE_ELEVATION_URL,
                     params={"locations": loc_param, "key": api_key},
@@ -407,7 +410,7 @@ async def compute_city_route_leg(
                 except ValueError:
                     pass
 
-            async with httpx.AsyncClient(timeout=8.0) as http_client:
+            async with _create_google_ipv4_client(timeout=8.0) as http_client:
                 resp = await http_client.post(GOOGLE_ROUTES_COMPUTE_URL, headers=headers, json=body)
                 resp.raise_for_status()
                 routes_arr = (resp.json() or {}).get("routes") or []

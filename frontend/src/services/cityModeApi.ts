@@ -283,6 +283,26 @@ export async function fetchGoogleNativePoiDetails(
   );
 }
 
+/** Бесплатный резервный фоллбэк деталей POI через OpenStreetMap (Overpass 30 м + Nominatim с кэшем в SQLite). */
+export async function fetchOsmPoiFallbackDetails(
+  tripSlug: string,
+  coords: { lat: number; lng: number },
+  googlePlaceId?: string | null,
+  lang = "ru"
+): Promise<NativeMapPoiDetails> {
+  const params = new URLSearchParams({
+    lat: String(coords.lat),
+    lng: String(coords.lng),
+    lang,
+  });
+  if (googlePlaceId && googlePlaceId.trim()) {
+    params.set("google_place_id", googlePlaceId.trim());
+  }
+  return requestCityJson<NativeMapPoiDetails>(
+    `/api/trips/${tripSlug}/places/osm-fallback?${params.toString()}`
+  );
+}
+
 /** Создает новую точку в поездке (из Autocomplete, нативного POI или клика на карте `source='map_pin'`). */
 export async function createCityPlace(
   tripSlug: string,

@@ -224,7 +224,7 @@ def _run_sdk_client_chain(
                 config = types.GenerateContentConfig(
                     system_instruction=system_context,
                     temperature=0.3 if expect_json else 0.7,
-                    max_output_tokens=1600 if inline_document else 1200,
+                    max_output_tokens=4096 if (expect_json or inline_document) else 1200,
                     thinking_config=types.ThinkingConfig(thinking_budget=0),
                 )
                 if with_search:
@@ -320,7 +320,7 @@ async def _try_vertex_rest_with_aq_key(
                 "contents": [{"role": "user", "parts": user_parts}],
                 "generationConfig": {
                     "temperature": 0.3 if expect_json else 0.7,
-                    "maxOutputTokens": 1600 if inline_document else 1200,
+                    "maxOutputTokens": 4096 if (expect_json or inline_document) else 1200,
                 },
             }
             if expect_json:

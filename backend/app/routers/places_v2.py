@@ -34,6 +34,7 @@ from app.services.google_maps_service import (
     search_google_places_text,
 )
 from app.services.logistics_agent import run_place_enrichment_pipeline
+from app.services.osm_poi_fallback import fetch_osm_poi_fallback
 from app.services.place_layers import sync_place_categories_in_db
 from app.services.quota_guard import QuotaExceededError
 
@@ -348,6 +349,7 @@ async def google_place_details_endpoint(
             "lat": details.get("lat") if details.get("lat") is not None else lat,
             "lng": details.get("lng") if details.get("lng") is not None else lng,
             "suggested_category": _infer_v2_category_from_google_types(details.get("types") or []),
+            "data_source": "google_places",
             "existing_place_id": None,
         }
 
@@ -355,6 +357,33 @@ async def google_place_details_endpoint(
         status_code=503,
         detail="Серверный ключ GOOGLE_MAPS_SERVER_API_KEY не задан или не вернул данные объекта (используется браузерный Google Maps SDK)",
     )
+
+
+@router.get("/osm-fallback")
+async def osm_poi_fallback_endpoint(
+    trip_slug: str,
+    lat: float = Query(..., description="Широта точки клика на карте"),
+    lng: float = Query(..., description="Долгота точки клика на карте"),
+    google_place_id: str | None = Query(None, description="Опциональный Google Place ID с клика"),
+    lang: str = Query("ru", description="Язык ответа (ru | he | en)"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Бесплатный резервный фоллбэк OpenStreetMap (Overpass 30 м + Nominatim с 30-дневным кэшем в SQLite) при недоступности Google Places."""
+    _ = trip_slug
+    osm_details = await fetch_osm_poi_fallback(
+        trip_db=db,
+        lat=lat,
+        lng=lng,
+        lang=lang,
+        google_place_id=(google_place_id or "").strip() or None,
+        radius_m=30,
+    )
+    if not osm_details or not osm_details.get("name"):
+        raise HTTPException(
+            status_code=404,
+            detail="В радиусе 30 м не найдено именованных объектов OpenStreetMap",
+        )
+    return osm_details
 
 
 @router.get("/autocomplete")

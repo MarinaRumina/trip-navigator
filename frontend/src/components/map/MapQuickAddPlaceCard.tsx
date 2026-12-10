@@ -57,6 +57,7 @@ export type MapQuickSelectionState =
       mode: "custom_coords";
       lat: number;
       lng: number;
+      osmSuggestedDetails?: NativeMapPoiDetails | null;
     };
 
 export interface MapQuickAddPlaceCardProps {
@@ -132,8 +133,15 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
   useEffect(() => {
     setShowWeeklyHours(false);
     if (selection.mode === "custom_coords") {
-      setCustomName("");
-      setSelectedCategory("sight");
+      if (selection.osmSuggestedDetails?.name) {
+        setCustomName((prev) => prev || selection.osmSuggestedDetails?.name || "");
+        setSelectedCategory(
+          selection.osmSuggestedDetails.suggested_category || "sight"
+        );
+      } else {
+        setCustomName("");
+        setSelectedCategory("sight");
+      }
     } else if (selection.mode === "native_poi" && selection.details) {
       setCustomName(selection.details.name || "");
       setSelectedCategory(selection.details.suggested_category || "sight");
@@ -281,11 +289,16 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
     );
   }
 
-  // 2. Новый объект с карты: Нативный POI Google Maps или Произвольная точка
+  // 2. Новый объект с карты: Нативный POI Google Maps или Произвольная точка (с OSM-подсказкой)
   const isNative = selection.mode === "native_poi";
   const isNativeLoading = isNative && selection.isLoading;
-  const nativeDetails = isNative ? selection.details : null;
-  const nativeError = isNative ? selection.errorMessage : null;
+  const nativeDetails = isNative
+    ? selection.details
+    : selection.mode === "custom_coords"
+    ? selection.osmSuggestedDetails || null
+    : null;
+  const nativeError =
+    isNative && !nativeDetails ? selection.errorMessage : null;
 
   const latVal = isNative
     ? nativeDetails?.lat ?? selection.lat
@@ -460,6 +473,15 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
                     <span>
                       В Д{activeDayNumber}: {activeDayHoursStr}
                     </span>
+                  </span>
+                )}
+
+                {nativeDetails.data_source === "openstreetmap" && (
+                  <span
+                    data-testid="native-poi-osm-source-badge"
+                    className="px-2 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-muted-foreground"
+                  >
+                    OpenStreetMap
                   </span>
                 )}
               </div>

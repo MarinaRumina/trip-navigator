@@ -18,9 +18,10 @@
 from datetime import datetime, timezone
 import json
 from typing import Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
+from app.config import get_trip_dir
 from app.database import get_db, log_audit
 from app.models import (
     Booking,
@@ -43,6 +44,12 @@ from app.services.city_weather_and_layers import (
     find_nearby_open_now,
 )
 from app.services.google_routes_service import build_live_step_navigation_url
+from app.services.schedule_doc_importer import (
+    ScheduleSourceError,
+    apply_schedule_import_plan,
+    build_schedule_import_preview,
+    dismiss_day_schedule_warning,
+)
 from app.services.timeline_engine import recalculate_city_day_timeline
 
 router = APIRouter(prefix="/api/trips/{trip_slug}", tags=["City Itinerary V2"])
@@ -103,6 +110,12 @@ def list_trip_days(
             d.start_booking_id and d.end_booking_id and d.start_booking_id != d.end_booking_id
         )
         stops_cnt = db.query(DayStop).filter(DayStop.day_id == d.id).count()
+        try:
+            sched_warns = json.loads(getattr(d, "schedule_warnings_json", None) or "[]")
+            if not isinstance(sched_warns, list):
+                sched_warns = []
+        except Exception:
+            sched_warns = []
         result.append(
             {
                 "id": d.id,
@@ -114,6 +127,7 @@ def list_trip_days(
                 "end_booking_id": d.end_booking_id,
                 "is_accommodation_change_day": is_change,
                 "stops_count": stops_cnt,
+                "schedule_warnings": sched_warns,
             }
         )
     return result
@@ -563,3 +577,102 @@ def get_nearby_open_now_radar(
         "count": len(items),
         "items": items,
     }
+
+
+@router.post("/schedule-import/preview")
+async def preview_schedule_import_endpoint(
+    trip_slug: str,
+    raw_text: Optional[str] = Form(None, description="Произвольный текст расписания по дням"),
+    google_doc_url: Optional[str] = Form(None, description="Публичная ссылка на Google Docs / Drive"),
+    file: Optional[UploadFile] = File(None, description="Файл расписания (.txt, .md, .docx, .pdf)"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Строит предпросмотр (`Preview`) автораспределения расписания по дням с приоритетом подтвержденных броней."""
+    file_bytes: Optional[bytes] = None
+    file_name: Optional[str] = None
+    content_type: Optional[str] = None
+    if file is not None:
+        file_bytes = await file.read()
+        file_name = file.filename
+        content_type = file.content_type
+
+    try:
+        return await build_schedule_import_preview(
+            db=db,
+            trip_dir=get_trip_dir(trip_slug),
+            raw_text=raw_text,
+            google_doc_url=google_doc_url,
+            file_name=file_name,
+            file_bytes=file_bytes,
+            content_type=content_type,
+        )
+    except ScheduleSourceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Не удалось разобрать документ расписания: {exc}",
+        ) from exc
+
+
+@router.post("/schedule-import/apply")
+async def apply_schedule_import_endpoint(
+    trip_slug: str,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Применяет предпросмотр расписания к дням поездки строго в `Draft Leg Mode` (`0` вызовов Google Routes API)."""
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        raise HTTPException(
+            status_code=422,
+            detail="Сначала выполните «Разобрать расписание» — список пунктов для применения пуст.",
+        )
+    apply_mode = str(payload.get("apply_mode") or "append").strip().lower()
+    active_day_num = int(payload.get("active_day_number") or 1)
+
+    try:
+        summary = await apply_schedule_import_plan(
+            db=db,
+            items=items,
+            apply_mode=apply_mode,
+        )
+    except ScheduleSourceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    log_audit(
+        db,
+        "Марина",
+        "schedule_import_apply",
+        (
+            f"Применено расписание по дням ({trip_slug}, режим={apply_mode}): "
+            f"распределено {summary['assigned_stops_count']}, создано мест {summary['created_places_count']}"
+        ),
+    )
+    target_day = (
+        db.query(TripDay).filter(TripDay.day_number == active_day_num).first()
+        or db.query(TripDay).order_by(TripDay.day_number.asc()).first()
+    )
+    context_payload = (
+        await _build_full_day_context_response(db, target_day, allow_external_routes_api=False)
+        if target_day
+        else None
+    )
+    return {
+        **summary,
+        "context": context_payload,
+    }
+
+
+@router.delete("/days/{day_number}/schedule-warnings/{warning_id}")
+async def delete_day_schedule_warning_endpoint(
+    trip_slug: str,
+    day_number: int,
+    warning_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Скрывает информационную пометку о расхождении с загруженным расписанием в Дне N."""
+    _ = trip_slug
+    trip_day = _get_trip_day_or_404(db, day_number)
+    dismiss_day_schedule_warning(db, trip_day, warning_id)
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)

@@ -228,8 +228,9 @@ def _backfill_trip_days_from_settings(conn: Connection) -> None:
         cur_date = (start_dt + timedelta(days=offset)).isoformat()
         conn.execute(
             text(
-                "INSERT OR IGNORE INTO trip_days (day_number, trip_date, title, day_start_time) "
-                "VALUES (:dnum, :tdate, :title, :stime);"
+                "INSERT OR IGNORE INTO trip_days "
+                "(day_number, trip_date, title, day_start_time, schedule_warnings_json) "
+                "VALUES (:dnum, :tdate, :title, :stime, '[]');"
             ),
             {
                 "dnum": day_num,
@@ -245,6 +246,8 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
     td_info = conn.execute(text("PRAGMA table_info(trip_days);")).fetchall()
     # В PRAGMA table_info индекс 3 — это флаг notnull (1 == NOT NULL)
     if any(str(r[1]) == "day_start_time" and int(r[3] or 0) == 1 for r in td_info):
+        has_sched_col = any(str(r[1]) == "schedule_warnings_json" for r in td_info)
+        sched_select_expr = "COALESCE(schedule_warnings_json, '[]')" if has_sched_col else "'[]'"
         conn.execute(text("PRAGMA foreign_keys=OFF;"))
         conn.execute(
             text(
@@ -258,6 +261,7 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
                 "end_booking_id INTEGER REFERENCES bookings(id) ON DELETE SET NULL, "
                 "weather_cache_json TEXT, "
                 "weather_updated_at DATETIME, "
+                "schedule_warnings_json TEXT NOT NULL DEFAULT '[]', "
                 "CONSTRAINT uq_trip_days_day_number UNIQUE (day_number), "
                 "CONSTRAINT uq_trip_days_trip_date UNIQUE (trip_date)"
                 ");"
@@ -266,8 +270,8 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT INTO trip_days_v7_tmp "
-                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at) "
-                "SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at "
+                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, schedule_warnings_json) "
+                f"SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, {sched_select_expr} "
                 "FROM trip_days;"
             )
         )
@@ -466,8 +470,15 @@ def migrate_trip_db(
         if ping_cols and "user_id" not in ping_cols:
             conn.execute(text("ALTER TABLE gps_pings ADD COLUMN user_id INTEGER;"))
 
-        # 5. Снятие NOT NULL с day_start_time / planned_duration_min и бэкфилл дней/мультикатегорий
+        # 5. Снятие NOT NULL с day_start_time / planned_duration_min, добавление schedule_warnings_json и бэкфилл
         _relax_not_null_on_flexible_timeline_columns(conn)
+        td_cols = _table_columns(conn, "trip_days")
+        if td_cols and "schedule_warnings_json" not in td_cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE trip_days ADD COLUMN schedule_warnings_json TEXT NOT NULL DEFAULT '[]';"
+                )
+            )
         _backfill_trip_days_from_settings(conn)
         _backfill_places_categories_and_stories(conn, trip_dir)
 

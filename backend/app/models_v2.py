@@ -153,6 +153,7 @@ class TripDay(TripBase):
     )
     weather_cache_json = Column(Text, nullable=True)
     weather_updated_at = Column(DateTime, nullable=True)
+    schedule_warnings_json = Column(Text, nullable=False, default="[]")
 
 
 class DayStop(TripBase):
