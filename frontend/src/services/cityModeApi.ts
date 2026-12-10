@@ -283,7 +283,7 @@ export async function fetchGoogleNativePoiDetails(
   );
 }
 
-/** Создает новую точку в поездке (из Autocomplete или клика на карте `source='map_pin'`). */
+/** Создает новую точку в поездке (из Autocomplete, нативного POI или клика на карте `source='map_pin'`). */
 export async function createCityPlace(
   tripSlug: string,
   payload: {
@@ -292,6 +292,10 @@ export async function createCityPlace(
     lng: number;
     google_place_id?: string | null;
     address?: string | null;
+    official_website?: string | null;
+    google_maps_url?: string | null;
+    rating?: number | null;
+    logistics?: Record<string, unknown> | null;
     categories?: string[];
     primary_category?: string;
     user_notes?: string | null;

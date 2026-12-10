@@ -36,6 +36,7 @@ import {
 export interface MapViewportProps {
   dayKey: string;
   activeDayNumber?: number;
+  activeDayDate?: string | null;
   defaultCenter: [number, number];
   preferredProvider: MapProviderId;
   publicConfig: PublicClientConfig | null;
@@ -59,7 +60,7 @@ export interface MapViewportProps {
   plannedDaysByPlaceId?: Record<string, number[]>;
   allDayNumbers?: number[];
   onQuickAddOptionToDay?: (placeId: number, dayNum: number) => Promise<void>;
-  onCreatePlaceFromMap?: (params: {
+      onCreatePlaceFromMap?: (params: {
     name: string;
     lat: number;
     lng: number;
@@ -67,6 +68,10 @@ export interface MapViewportProps {
     googlePlaceId?: string | null;
     address?: string | null;
     officialWebsite?: string | null;
+    googleMapsUrl?: string | null;
+    rating?: number | null;
+    logistics?: Record<string, unknown> | null;
+    requestAiEnrich?: boolean;
     source: "google_poi" | "map_pin";
     targetDayNumber: number | null;
   }) => Promise<void>;
@@ -79,6 +84,7 @@ export interface MapViewportProps {
 export const MapViewport: React.FC<MapViewportProps> = ({
   dayKey,
   activeDayNumber = 1,
+  activeDayDate = null,
   defaultCenter,
   preferredProvider,
   publicConfig,
@@ -165,6 +171,7 @@ export const MapViewport: React.FC<MapViewportProps> = ({
         <MapQuickAddPlaceCard
           selection={activeSelection}
           activeDayNumber={activeDayNumber}
+          activeDayDate={activeDayDate}
           allDayNumbers={allDayNumbers}
           plannedDaysByPlaceId={plannedDaysByPlaceId}
           onAddExistingPlaceToDay={async (placeId, targetDay) => {

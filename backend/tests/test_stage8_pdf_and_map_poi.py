@@ -21,8 +21,9 @@ import pytest
 
 from app.database import _ENGINE_CACHE, create_session_for_trip
 from app.main import app
-from app.models import Expense, Place
-from app.models_v2 import DayStop, Ticket, TripDay
+from app.models import Expense, Place, PlaceCategory
+from app.models_v2 import Booking, DayStop, Ticket, TripDay
+from app.services.booking_dedup_and_places import sync_confirmed_bookings_to_places
 from app.services.booking_sync_service import (
     BOOKING_GMAIL_PROVIDERS_QUERY,
     extract_text_from_pdf_bytes,
@@ -30,6 +31,11 @@ from app.services.booking_sync_service import (
     normalize_flexible_datetime_str,
 )
 from app.services.gemini_agent import AIResponse
+from app.services.google_maps_service import (
+    PLACE_DETAILS_FIELD_MASK,
+    PLACES_SEARCH_FIELD_MASK,
+    RICH_POI_DETAILS_FIELD_MASK,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -260,7 +266,13 @@ async def test_google_native_poi_details_endpoint_uses_cache_and_infers_category
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Проверяет `GET /places/google-details`: определение категории по `types` и повторную привязку к существующему месту."""
-    async def fake_fetch_details(trip_db: Any, google_place_id: str, language_code: str = "ru") -> dict[str, Any]:
+    async def fake_fetch_details(
+        trip_db: Any,
+        google_place_id: str,
+        language_code: str = "ru",
+        include_rich_preview: bool = False,
+    ) -> dict[str, Any]:
+        assert include_rich_preview is True
         return {
             "google_place_id": google_place_id,
             "name": "Trattoria Centrale",
@@ -268,6 +280,9 @@ async def test_google_native_poi_details_endpoint_uses_cache_and_infers_category
             "lat": 40.851,
             "lng": 14.259,
             "official_website": "https://example.org",
+            "rating": 4.7,
+            "user_rating_count": 340,
+            "open_now": True,
             "types": ["restaurant", "food"],
             "logistics": {},
         }
@@ -304,4 +319,97 @@ async def test_google_native_poi_details_endpoint_uses_cache_and_infers_category
         det_data = det_res.json()
         assert det_data["name"] == "Trattoria Centrale"
         assert det_data["suggested_category"] == "food_meal"
+        assert det_data["rating"] == 4.7
         assert det_data["existing_place_id"] is None
+
+
+def test_place_details_field_masks_never_have_places_prefix():
+    """Проверяет, что маски одиночного `GET /v1/places/{place_id}` НЕ имеют префикса `places.`, в отличие от `searchText`."""
+    assert "places." in PLACES_SEARCH_FIELD_MASK
+    for details_mask in (PLACE_DETAILS_FIELD_MASK, RICH_POI_DETAILS_FIELD_MASK):
+        for field_token in details_mask.split(","):
+            assert not field_token.strip().startswith("places."), (
+                f"Недопустимый префикс places. в одиночном запросе Place Details: {field_token}"
+            )
+    for required_rich_field in ("displayName", "formattedAddress", "regularOpeningHours", "rating", "websiteUri", "googleMapsUri"):
+        assert required_rich_field in RICH_POI_DETAILS_FIELD_MASK
+
+
+@pytest.mark.asyncio
+async def test_accommodation_booking_overrides_default_sight_category_and_keeps_user_notes():
+    """Проверяет, что подтвержденная бронь жилья переопределяет дефолтную категорию `sight` у точки из списка на `accommodation`, сохраняя `user_notes`."""
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        u_res = await client.post(
+            "/api/auth/google",
+            json={"email": "stay.user@example.com", "name": "Stay User", "google_sub": "sub-st8-3"},
+        )
+        uid = u_res.json()["id"]
+        await client.post(
+            "/api/trips",
+            headers={"X-User-Id": str(uid)},
+            json={
+                "name": "Stay Category Override",
+                "slug": "stay-cat-override",
+                "trip_mode": "city",
+                "base_lat": 40.8518,
+                "base_lng": 14.2681,
+                "start_date": "2027-04-01",
+                "end_date": "2027-04-04",
+            },
+        )
+
+        # 1. Имитируем точку квартиры, ранее импортированную из списка Google Maps с дефолтной категорией sight и заметкой пользователя
+        imported_apt = (
+            await client.post(
+                "/api/trips/stay-cat-override/places",
+                json={
+                    "name": "Harbor Castle Loft",
+                    "lat": 40.8405,
+                    "lng": 14.2546,
+                    "source": "google_list",
+                    "categories": ["sight"],
+                    "primary_category": "sight",
+                    "user_notes": "Код домофона 4815, тихий двор",
+                },
+            )
+        ).json()
+
+        # 2. В базу поступает подтвержденная бронь этого жилья (без точных координат или с координатами центра города)
+        with create_session_for_trip("stay-cat-override") as t_db:
+            bk = Booking(
+                booking_type="accommodation",
+                status="confirmed",
+                source="gmail",
+                source_message_id="msg-apt-1",
+                title="Harbor Castle Loft Apartment",
+                confirmation_code="BK-9900",
+                start_datetime="2027-04-01T15:00",
+                end_datetime="2027-04-04T11:00",
+                lat=40.8518,
+                lng=14.2681,
+            )
+            t_db.add(bk)
+            t_db.commit()
+
+            await sync_confirmed_bookings_to_places(t_db, allow_external_geocoding=False)
+
+            pl = t_db.query(Place).filter(Place.id == imported_apt["id"]).one()
+            cats = (
+                t_db.query(PlaceCategory)
+                .filter(PlaceCategory.place_id == pl.id)
+                .all()
+            )
+            cat_codes = [c.category for c in cats]
+            assert cat_codes == ["accommodation"]
+            assert cats[0].is_primary is True
+            assert "sight" not in cat_codes
+            assert pl.user_notes == "Код домофона 4815, тихий двор"
+            # Координаты брони уточнились по пину квартиры с карты!
+            t_db.refresh(bk)
+            assert abs(bk.lat - 40.8405) < 1e-4
+
+        # 3. Убеждаемся, что точка проживания НЕ попадает в дефолтный пул музеев active_options
+        day1_ctx = (await client.get("/api/trips/stay-cat-override/days/1/context")).json()
+        opt_ids = {p["id"] for p in day1_ctx["active_options"]}
+        assert imported_apt["id"] not in opt_ids

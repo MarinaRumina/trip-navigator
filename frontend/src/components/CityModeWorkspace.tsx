@@ -21,6 +21,7 @@ import {
   fetchLegLiveNavigationLink,
   fetchPlacesAutocomplete,
   fetchPublicClientConfig,
+  forceEnrichCityPlace,
   moveCityStopToDay,
   patchCityDayMeta,
   patchCityDayStop,
@@ -47,6 +48,7 @@ import {
   PublicClientConfig,
 } from "../types/cityMode";
 import { extractApiErrorMessage } from "../utils/apiError";
+import { fetchNativePoiViaBrowserGoogleSdk } from "../utils/browserGooglePoiResolver";
 import {
   DEFAULT_ENABLED_CITY_LAYERS,
   ResolvedCityMapPin,
@@ -54,6 +56,7 @@ import {
 } from "../utils/cityLayerFilters";
 import { CityDayTimelineTab } from "./itinerary/CityDayTimelineTab";
 import { CityDayTopBar } from "./itinerary/CityDayTopBar";
+import { ResolvedDayStayOption } from "./itinerary/DayHotelQuickPopover";
 import { OptionsPoolTab } from "./itinerary/OptionsPoolTab";
 import { TripImportsAndMembersModal } from "./itinerary/TripImportsAndMembersModal";
 import { CityCameraFocusRequest } from "./map/LeafletCityMapAdapter";
@@ -182,9 +185,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     try {
       const ctx = await fetchCityDayContext(trip.slug, activeDayNumber);
       setDayContext(ctx);
-      if (ctx.day.suggest_luggage_layer) {
-        setEnabledLayers((prev) => ({ ...prev, luggage: true }));
-      }
+      // Слой «Багаж» по умолчанию всегда выключен (false) — пользователь включает его вручную при необходимости
     } catch {
       /* офлайн-режим */
     }
@@ -270,7 +271,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     }
   };
 
-  // Клик по нативному объекту POI на подложке Google Maps (event.placeId)
+  // Клик по нативному объекту POI на подложке Google Maps (event.placeId):
+  // 1) пробуем серверный Quota Guard + 30-дневный кэш;
+  // 2) если серверный ключ ограничен по IP/не задан — мгновенно запрашиваем детали через браузерный Google Maps Places SDK;
+  // 3) если оба недоступны — выводим честную причину ошибки вместо заглушки с координатами.
   const handleSelectNativePoiOnMap = async (
     googlePlaceId: string,
     lat: number,
@@ -284,6 +288,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       lng,
       isLoading: true,
       details: null,
+      errorMessage: null,
     });
     try {
       const details = await fetchGoogleNativePoiDetails(
@@ -294,29 +299,50 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       );
       setQuickMapSelection((prev) =>
         prev && prev.mode === "native_poi" && prev.googlePlaceId === googlePlaceId
-          ? { ...prev, isLoading: false, details }
+          ? { ...prev, isLoading: false, details, errorMessage: null }
           : prev
       );
       if (details.existing_place_id) {
         setSelectedPlaceId(details.existing_place_id);
       }
-    } catch {
+    } catch (serverErr) {
+      const browserDetails = await fetchNativePoiViaBrowserGoogleSdk(
+        googlePlaceId,
+        { lat, lng }
+      );
+      if (browserDetails) {
+        const existingMatch = Object.values(placesById).find(
+          (p) => p.google_place_id === googlePlaceId
+        );
+        const mergedBrowserDetails = existingMatch
+          ? { ...browserDetails, existing_place_id: existingMatch.id }
+          : browserDetails;
+        setQuickMapSelection((prev) =>
+          prev &&
+          prev.mode === "native_poi" &&
+          prev.googlePlaceId === googlePlaceId
+            ? {
+                ...prev,
+                isLoading: false,
+                details: mergedBrowserDetails,
+                errorMessage: null,
+              }
+            : prev
+        );
+        if (mergedBrowserDetails.existing_place_id) {
+          setSelectedPlaceId(mergedBrowserDetails.existing_place_id);
+        }
+        return;
+      }
+
+      const reason = extractApiErrorMessage(serverErr);
       setQuickMapSelection((prev) =>
         prev && prev.mode === "native_poi" && prev.googlePlaceId === googlePlaceId
           ? {
               ...prev,
               isLoading: false,
-              details: {
-                google_place_id: googlePlaceId,
-                name: `Объект на карте (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-                address: null,
-                lat,
-                lng,
-                official_website: null,
-                types: [],
-                suggested_category: "sight",
-                existing_place_id: null,
-              },
+              details: null,
+              errorMessage: `Не удалось получить сведения об объекте Google Maps: ${reason}`,
             }
           : prev
       );
@@ -514,6 +540,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     googlePlaceId?: string | null;
     address?: string | null;
     officialWebsite?: string | null;
+    googleMapsUrl?: string | null;
+    rating?: number | null;
+    logistics?: Record<string, unknown> | null;
+    requestAiEnrich?: boolean;
     source: "google_poi" | "map_pin";
     targetDayNumber: number | null;
   }) => {
@@ -524,12 +554,43 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
         lng: params.lng,
         google_place_id: params.googlePlaceId || undefined,
         address: params.address || undefined,
+        official_website: params.officialWebsite || undefined,
+        google_maps_url: params.googleMapsUrl || undefined,
+        rating: params.rating ?? undefined,
+        logistics: params.logistics || undefined,
         source: params.source,
         categories: [params.category],
         primary_category: params.category,
       });
       setQuickMapSelection(null);
       setSelectedPlaceId(created.id);
+
+      if (params.requestAiEnrich) {
+        onNotify(`«${created.name}» сохранено — запрашиваем часы работы и справку у ИИ...`);
+        try {
+          const enriched = await forceEnrichCityPlace(trip.slug, created.id, {
+            enrich_logistics: true,
+            enrich_practical_tips: true,
+            enrich_story: false,
+          });
+          onPlaceUpdatedInList(enriched);
+          await onRefreshPlacesAndTrips();
+          await loadDayContext();
+          setDetailPlaceId(enriched.id);
+          onNotify(`Справка и расписание для «${enriched.name}» обновлены ИИ`);
+          return;
+        } catch (aiErr) {
+          await onRefreshPlacesAndTrips();
+          await loadDayContext();
+          setDetailPlaceId(created.id);
+          onNotify(
+            `Точка сохранена, но ИИ-справку получить не удалось: ${extractApiErrorMessage(
+              aiErr
+            )}`
+          );
+          return;
+        }
+      }
 
       if (params.targetDayNumber !== null) {
         const nextCtx = await addStopToCityDay(
@@ -556,6 +617,40 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       }
     } catch (e) {
       onNotify(`Не удалось сохранить точку с карты: ${extractApiErrorMessage(e)}`);
+    }
+  };
+
+  const handleFocusHotelOnMapAndDetails = (stay: ResolvedDayStayOption) => {
+    setEnabledLayers((prev) => ({ ...prev, plan: true }));
+    const lat = stay.matchedPlace?.lat ?? stay.booking.lat;
+    const lng = stay.matchedPlace?.lng ?? stay.booking.lng;
+    if (lat !== null && lng !== null) {
+      triggerFocus(lat, lng, "list");
+    }
+    if (stay.matchedPlace) {
+      setSelectedPlaceId(stay.matchedPlace.id);
+      setDetailPlaceId(stay.matchedPlace.id);
+    } else {
+      setIsImportsModalOpen(true);
+    }
+  };
+
+  const handleAddHotelToCurrentDay = async (stay: ResolvedDayStayOption) => {
+    try {
+      if (stay.matchedPlace) {
+        await handleAddOptionToTargetDay(stay.matchedPlace.id, activeDayNumber);
+        setActivePlannerTab("timeline");
+        return;
+      }
+      const nextCtx = await addStopToCityDay(trip.slug, activeDayNumber, {
+        booking_id: stay.booking.id,
+      });
+      setDayContext(nextCtx);
+      setActivePlannerTab("timeline");
+      await loadDaysAndBookings();
+      onNotify(`Отель «${stay.booking.title}» добавлен в День ${activeDayNumber}`);
+    } catch (e) {
+      onNotify(`Не удалось добавить отель в маршрут дня: ${extractApiErrorMessage(e)}`);
     }
   };
 
@@ -596,7 +691,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       data-testid="city-mode-workspace"
       className="flex-1 flex flex-col w-full h-full overflow-hidden bg-background"
     >
-      {/* Верхняя панель дня: дни, погода, закат, багаж, импорт, Walk Mode */}
+      {/* Верхняя панель дня: дни, активный Отель дня, погода, закат, импорт, Walk Mode */}
       <CityDayTopBar
         days={days}
         activeDayNumber={activeDayNumber}
@@ -606,13 +701,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
           setQuickMapSelection(null);
         }}
         weatherAndDaylight={dayContext?.weather_and_daylight || null}
-        isAccommodationChangeDay={Boolean(
-          dayContext?.day.is_accommodation_change_day
-        )}
-        isLuggageLayerEnabled={Boolean(enabledLayers.luggage)}
-        onEnableLuggageLayer={() =>
-          setEnabledLayers((prev) => ({ ...prev, luggage: !prev.luggage }))
-        }
+        bookings={bookings}
+        places={Object.values(placesById)}
+        onFocusHotelOnMapAndDetails={handleFocusHotelOnMapAndDetails}
+        onAddHotelToCurrentDay={handleAddHotelToCurrentDay}
         isWalkMode={isWalkMode}
         onToggleWalkMode={setIsWalkMode}
         onOpenImportsAndMembers={() => setIsImportsModalOpen(true)}
@@ -797,6 +889,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
           <MapViewport
             dayKey={`${trip.slug}-day-${activeDayNumber}`}
             activeDayNumber={activeDayNumber}
+            activeDayDate={dayContext?.day.trip_date || null}
             defaultCenter={defaultCenter}
             preferredProvider={mapProvider}
             publicConfig={publicConfig}

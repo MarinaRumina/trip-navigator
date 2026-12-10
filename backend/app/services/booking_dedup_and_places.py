@@ -18,7 +18,7 @@ import re
 from typing import Any, Optional
 from sqlalchemy.orm import Session
 
-from app.models import Booking, DayStop, Place, TripDay, TripSettings
+from app.models import Booking, DayStop, Place, PlaceCategory, TripDay, TripSettings
 from app.services.google_maps_service import search_google_places_text
 from app.services.kml_importer import haversine_meters, slugify
 from app.services.place_layers import (
@@ -409,25 +409,87 @@ async def sync_confirmed_bookings_to_places(
                 if not is_stay and top.get("name"):
                     place_title = str(top["name"]).strip()
 
-        if bk.lat is None or bk.lng is None:
-            if is_stay and base_lat is not None and base_lng is not None:
-                bk.lat, bk.lng = base_lat, base_lng
-            else:
-                continue
-
         # Ищем существующую точку в places по google_place_id, близости < 100 м или совпадению названия
         matched_place: Optional[Place] = None
         for pl in all_places:
             if bk.google_place_id and pl.google_place_id and pl.google_place_id == bk.google_place_id:
                 matched_place = pl
                 break
-            dist = haversine_meters(pl.lat, pl.lng, float(bk.lat), float(bk.lng))
-            if dist < 100.0 and _fuzzy_similarity(pl.name, place_title) >= 0.55:
+            if bk.lat is not None and bk.lng is not None:
+                dist = haversine_meters(pl.lat, pl.lng, float(bk.lat), float(bk.lng))
+                if dist < 100.0 and _fuzzy_similarity(pl.name, place_title) >= 0.55:
+                    matched_place = pl
+                    break
+            if _fuzzy_similarity(pl.name, place_title) >= 0.78:
                 matched_place = pl
                 break
-            if _fuzzy_similarity(pl.name, place_title) >= 0.85:
-                matched_place = pl
-                break
+
+        # Если подтвержденная бронь жилья совпала с точкой из списка Google Maps / KML —
+        # копируем её точные координаты с карты в саму бронь (вместо координат центра города)
+        # и ОБЯЗАТЕЛЬНО переопределяем категорию на accommodation (удаляя дефолтный sight, но сохраняя user_notes!)
+        if matched_place is not None:
+            if is_stay:
+                is_booking_at_city_center = (
+                    base_lat is not None
+                    and base_lng is not None
+                    and bk.lat is not None
+                    and bk.lng is not None
+                    and haversine_meters(float(bk.lat), float(bk.lng), base_lat, base_lng) < 25.0
+                )
+                if bk.lat is None or bk.lng is None or is_booking_at_city_center:
+                    bk.lat = float(matched_place.lat)
+                    bk.lng = float(matched_place.lng)
+                if matched_place.google_place_id and not bk.google_place_id:
+                    bk.google_place_id = matched_place.google_place_id
+                if bk.address and not matched_place.address:
+                    matched_place.address = bk.address
+
+                existing_cats = [
+                    r.category
+                    for r in db.query(PlaceCategory)
+                    .filter(PlaceCategory.place_id == matched_place.id)
+                    .all()
+                ]
+                # Удаляем ошибочно присвоенную при импорте дефолтную категорию sight/shopping/road_pass
+                kept_secondary = [
+                    c
+                    for c in existing_cats
+                    if c not in ("sight", "shopping", "road_pass", "accommodation")
+                ]
+                _, synced_layer = sync_place_categories_in_db(
+                    db=db,
+                    place_id=matched_place.id,
+                    categories=["accommodation", *kept_secondary],
+                    primary_category="accommodation",
+                )
+                if synced_layer:
+                    matched_place.layer_category = synced_layer
+            else:
+                # Для транспортного узла гарантируем наличие категории transport
+                existing_cats = [
+                    r.category
+                    for r in db.query(PlaceCategory)
+                    .filter(PlaceCategory.place_id == matched_place.id)
+                    .all()
+                ]
+                if "transport" not in existing_cats:
+                    next_cats = ["transport", *[c for c in existing_cats if c != "sight"]]
+                    _, synced_layer = sync_place_categories_in_db(
+                        db=db,
+                        place_id=matched_place.id,
+                        categories=next_cats,
+                        primary_category="transport",
+                    )
+                    if synced_layer:
+                        matched_place.layer_category = synced_layer
+            synced_places.append(matched_place)
+            continue
+
+        if bk.lat is None or bk.lng is None:
+            if is_stay and base_lat is not None and base_lng is not None:
+                bk.lat, bk.lng = base_lat, base_lng
+            else:
+                continue
 
         if matched_place is None:
             base_slug = slugify(place_title)

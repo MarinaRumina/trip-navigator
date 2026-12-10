@@ -1,20 +1,32 @@
 /**
- * Компактная плавающая карточка быстрого добавления любого места прямо с карты (`MapQuickAddPlaceCard`).
+ * Богатая плавающая карточка предпросмотра и быстрого добавления места прямо с карты (`MapQuickAddPlaceCard`).
  *
  * Покрывает все 3 сценария добавления с карты без перехода во вкладку поиска:
- * 1. Клик по нативному объекту POI на подложке Google Maps (`event.placeId` -> детали через `Quota Guard`);
- * 2. Клик по ЛЮБОМУ нашему пину на карте (любой категории и слоя: жилье, еда, кофе, транспорт, опции, закрытые и точки плана);
- * 3. Постановка произвольной точки (`+ Точка` или правый клик `contextmenu`) с вводом названия и выбором категории.
+ * 1. Клик по нативному объекту POI на подложке Google Maps (`event.placeId`):
+ *    - название, адрес, автокатегория по `types`, рейтинг + число отзывов, статус «Открыто сейчас / Закрыто»,
+ *      часы работы на выбранный день поездки (с обоими окнами сиесты) + раскрывающееся недельное расписание,
+ *      краткое описание, ссылки на официальный сайт и Google Maps, а также кнопка «Запросить справку и часы у ИИ»;
+ *    - честное сообщение об ошибке, если оба источника (бэкенд и браузерный Google Maps SDK) отклонили запрос;
+ * 2. Клик по ЛЮБОМУ нашему пину на карте (все слои и категории);
+ * 3. Постановка произвольной точки (`+ Точка` или правый клик `contextmenu`).
  *
- * Использует 100% непрозрачный фон `bg-card`, семантические цвета, логические свойства RTL/LTR и векторные иконки `lucide-react`.
+ * Без дублирования текстовых плюсов рядом с иконкой `<Plus />` (`В Д1`, `В опции`).
  */
 import React, { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   BookOpen,
   CalendarCheck,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ExternalLink,
+  Globe,
   Loader2,
   MapPin,
   Plus,
+  Sparkles,
+  Star,
   X,
 } from "lucide-react";
 import {
@@ -39,6 +51,7 @@ export type MapQuickSelectionState =
       lng: number;
       isLoading: boolean;
       details: NativeMapPoiDetails | null;
+      errorMessage?: string | null;
     }
   | {
       mode: "custom_coords";
@@ -49,6 +62,7 @@ export type MapQuickSelectionState =
 export interface MapQuickAddPlaceCardProps {
   selection: MapQuickSelectionState;
   activeDayNumber: number;
+  activeDayDate?: string | null;
   allDayNumbers: number[];
   plannedDaysByPlaceId?: Record<string, number[]>;
   onAddExistingPlaceToDay: (placeId: number, targetDay: number) => Promise<void>;
@@ -61,15 +75,47 @@ export interface MapQuickAddPlaceCardProps {
     googlePlaceId?: string | null;
     address?: string | null;
     officialWebsite?: string | null;
+    googleMapsUrl?: string | null;
+    rating?: number | null;
+    logistics?: Record<string, unknown> | null;
+    requestAiEnrich?: boolean;
     source: "google_poi" | "map_pin";
     targetDayNumber: number | null;
   }) => Promise<void>;
   onClose: () => void;
 }
 
+const WEEKDAY_CODES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+const ORDERED_WEEKDAYS = [
+  { code: "mon", label: "Пн" },
+  { code: "tue", label: "Вт" },
+  { code: "wed", label: "Ср" },
+  { code: "thu", label: "Чт" },
+  { code: "fri", label: "Пт" },
+  { code: "sat", label: "Сб" },
+  { code: "sun", label: "Вс" },
+];
+
+function resolveWeekdayCodeFromIso(isoDate?: string | null): string {
+  if (isoDate && /^\d{4}-\d{2}-\d{2}/.test(isoDate)) {
+    const [y, m, d] = isoDate.slice(0, 10).split("-").map(Number);
+    const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+    return WEEKDAY_CODES[dt.getUTCDay()] || "mon";
+  }
+  return WEEKDAY_CODES[new Date().getDay()] || "mon";
+}
+
+function formatDayWindows(
+  windows: Array<{ open_time: string; close_time: string }> | undefined
+): string {
+  if (!windows || windows.length === 0) return "Закрыто";
+  return windows.map((w) => `${w.open_time}–${w.close_time}`).join(", ");
+}
+
 export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
   selection,
   activeDayNumber,
+  activeDayDate,
   allDayNumbers,
   plannedDaysByPlaceId = {},
   onAddExistingPlaceToDay,
@@ -80,21 +126,24 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
   const [customName, setCustomName] = useState("");
   const [selectedCategory, setSelectedCategory] =
     useState<PlaceCategoryCode>("sight");
+  const [showWeeklyHours, setShowWeeklyHours] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    setShowWeeklyHours(false);
     if (selection.mode === "custom_coords") {
-      setCustomName(
-        `Точка на карте (${selection.lat.toFixed(4)}, ${selection.lng.toFixed(4)})`
-      );
+      setCustomName("");
       setSelectedCategory("sight");
     } else if (selection.mode === "native_poi" && selection.details) {
-      setCustomName(selection.details.name || "Объект Google Maps");
+      setCustomName(selection.details.name || "");
       setSelectedCategory(selection.details.suggested_category || "sight");
+    } else if (selection.mode === "native_poi" && selection.errorMessage) {
+      setCustomName("");
+      setSelectedCategory("sight");
     }
   }, [selection]);
 
-  // 1. Существующий пин на карте (включая нативный POI, который уже есть в базе поездки!)
+  // 1. Существующий пин на карте (или нативный POI, который уже сохранен в поездке)
   const resolvedExistingPlaceId =
     selection.mode === "existing_pin"
       ? selection.pin.placeId
@@ -118,6 +167,10 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
       selection.mode === "existing_pin"
         ? selection.pin.primaryCategory
         : nativeDetails?.suggested_category || "sight";
+    const ratingVal =
+      selection.mode === "existing_pin"
+        ? selection.pin.place?.rating ?? null
+        : nativeDetails?.rating ?? null;
     const scheduledDays =
       placeId !== null ? plannedDaysByPlaceId[String(placeId)] || [] : [];
     const otherDays = allDayNumbers.filter((d) => d !== activeDayNumber);
@@ -135,17 +188,23 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
     return (
       <div
         data-testid="map-option-quick-assign-card"
-        className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3 space-y-2.5 text-xs"
+        className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 space-y-2.5 text-xs"
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-foreground break-words">
+              <span className="font-bold text-sm text-foreground break-words">
                 {title}
               </span>
               <span className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-muted-foreground">
                 {CITY_CATEGORIES_META[primaryCat]?.labelRu || primaryCat}
               </span>
+              {typeof ratingVal === "number" && ratingVal > 0 && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-bold text-[10px]">
+                  <Star className="w-2.5 h-2.5 fill-current" />
+                  <span>{ratingVal.toFixed(1)}</span>
+                </span>
+              )}
               {scheduledDays.length > 0 && (
                 <span
                   data-testid="map-popup-planned-days-badge"
@@ -189,7 +248,7 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
                 ) : (
                   <Plus className="w-3 h-3" />
                 )}
-                <span>+ В Д{activeDayNumber}</span>
+                <span>В Д{activeDayNumber}</span>
               </button>
 
               {otherDays.map((d) => (
@@ -222,19 +281,39 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
     );
   }
 
-  // 2. Новый объект с карты: Нативный POI Google Maps или Произвольная координата (+ Точка / Правый клик)
-  const isNativeLoading = selection.mode === "native_poi" && selection.isLoading;
-  const latVal =
-    selection.mode === "native_poi"
-      ? selection.details?.lat ?? selection.lat
-      : selection.lat;
-  const lngVal =
-    selection.mode === "native_poi"
-      ? selection.details?.lng ?? selection.lng
-      : selection.lng;
+  // 2. Новый объект с карты: Нативный POI Google Maps или Произвольная точка
+  const isNative = selection.mode === "native_poi";
+  const isNativeLoading = isNative && selection.isLoading;
+  const nativeDetails = isNative ? selection.details : null;
+  const nativeError = isNative ? selection.errorMessage : null;
 
-  const handleSubmitNewMapPlace = async (targetDayNumber: number | null) => {
-    const cleanTitle = customName.trim();
+  const latVal = isNative
+    ? nativeDetails?.lat ?? selection.lat
+    : selection.lat;
+  const lngVal = isNative
+    ? nativeDetails?.lng ?? selection.lng
+    : selection.lng;
+
+  const activeWdCode = resolveWeekdayCodeFromIso(activeDayDate);
+  const weeklyHoursMap = nativeDetails?.logistics?.weekly_hours || null;
+  const hasParsedWeekly =
+    weeklyHoursMap &&
+    Object.values(weeklyHoursMap).some((arr) => Array.isArray(arr) && arr.length > 0);
+  const activeDayHoursStr = hasParsedWeekly
+    ? formatDayWindows(weeklyHoursMap?.[activeWdCode])
+    : null;
+  const weekdayDescriptions = nativeDetails?.weekday_descriptions || [];
+  const gmapsUrl =
+    nativeDetails?.google_maps_url ||
+    (isNative
+      ? `https://www.google.com/maps/place/?q=place_id:${selection.googlePlaceId}`
+      : `https://www.google.com/maps/search/?api=1&query=${latVal},${lngVal}`);
+
+  const handleSubmitNewMapPlace = async (
+    targetDayNumber: number | null,
+    requestAiEnrich = false
+  ) => {
+    const cleanTitle = (customName || nativeDetails?.name || "").trim();
     if (!cleanTitle || submitting || isNativeLoading) return;
     setSubmitting(true);
     try {
@@ -243,17 +322,15 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
         lat: latVal,
         lng: lngVal,
         category: selectedCategory,
-        googlePlaceId:
-          selection.mode === "native_poi" ? selection.googlePlaceId : null,
-        address:
-          selection.mode === "native_poi"
-            ? selection.details?.address || null
-            : null,
-        officialWebsite:
-          selection.mode === "native_poi"
-            ? selection.details?.official_website || null
-            : null,
-        source: selection.mode === "native_poi" ? "google_poi" : "map_pin",
+        googlePlaceId: isNative ? selection.googlePlaceId : null,
+        address: nativeDetails?.address || null,
+        officialWebsite: nativeDetails?.official_website || null,
+        googleMapsUrl: gmapsUrl,
+        rating: nativeDetails?.rating ?? null,
+        logistics:
+          (nativeDetails?.logistics as Record<string, unknown> | null) || null,
+        requestAiEnrich,
+        source: isNative ? "google_poi" : "map_pin",
         targetDayNumber,
       });
     } finally {
@@ -264,16 +341,35 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
   return (
     <div
       data-testid="map-new-place-quick-card"
-      className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 space-y-2.5 text-xs"
+      className="absolute bottom-3 start-3 end-3 sm:max-w-md max-h-[68vh] overflow-y-auto z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 space-y-2.5 text-xs"
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 font-bold text-foreground">
-          <MapPin className="w-4 h-4 text-primary shrink-0" />
-          <span>
-            {selection.mode === "native_poi"
-              ? "Объект на карте Google Maps"
-              : "Новая точка на карте"}
-          </span>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          {isNative && nativeDetails?.name ? (
+            <>
+              <div
+                data-testid="native-poi-resolved-title"
+                className="text-sm font-bold text-foreground break-words"
+              >
+                {nativeDetails.name}
+              </div>
+              {nativeDetails.local_name &&
+                nativeDetails.local_name !== nativeDetails.name && (
+                  <div className="text-[11px] text-muted-foreground">
+                    {nativeDetails.local_name}
+                  </div>
+                )}
+            </>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 font-bold text-foreground">
+              <MapPin className="w-4 h-4 text-primary shrink-0" />
+              <span>
+                {isNative
+                  ? "Информация о месте на карте"
+                  : "Новая точка на карте"}
+              </span>
+            </div>
+          )}
         </div>
         <button
           type="button"
@@ -288,26 +384,179 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
       {isNativeLoading ? (
         <div
           data-testid="native-poi-loading"
-          className="py-2 inline-flex items-center gap-2 text-muted-foreground font-medium"
+          className="py-3 space-y-2"
         >
-          <Loader2 className="w-4 h-4 animate-spin text-primary" />
-          <span>Загружаем данные места...</span>
+          <div className="inline-flex items-center gap-2 text-foreground font-semibold">
+            <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
+            <span>Загружаем информацию о месте...</span>
+          </div>
+          <div className="space-y-1.5 animate-pulse">
+            <div className="h-3.5 w-3/4 rounded bg-surface" />
+            <div className="h-3 w-1/2 rounded bg-surface" />
+          </div>
         </div>
       ) : (
         <>
-          <div className="space-y-1.5">
-            <input
-              type="text"
-              data-testid="map-quick-place-name-input"
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-              placeholder="Название места, смотровой или кафе..."
-              className="w-full bg-surface text-foreground border border-border rounded-xl px-2.5 py-1.5 font-semibold"
-            />
-            {selection.mode === "native_poi" && selection.details?.address && (
-              <p className="text-[11px] text-muted-foreground break-words">
-                {selection.details.address}
-              </p>
+          {nativeError && !nativeDetails && (
+            <div
+              data-testid="native-poi-error-banner"
+              className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/40 text-foreground flex items-start gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+              <div className="whitespace-pre-wrap break-words leading-snug">
+                {nativeError}
+              </div>
+            </div>
+          )}
+
+          {/* Богатый блок метаданных POI: адрес, рейтинг, статус работы, часы и описание */}
+          {nativeDetails && (
+            <div className="space-y-1.5">
+              {nativeDetails.address && (
+                <p
+                  data-testid="native-poi-address"
+                  className="text-[11px] text-muted-foreground break-words"
+                >
+                  {nativeDetails.address}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {typeof nativeDetails.rating === "number" &&
+                  nativeDetails.rating > 0 && (
+                    <span
+                      data-testid="native-poi-rating"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-bold text-[11px]"
+                    >
+                      <Star className="w-3 h-3 fill-current" />
+                      <span>{nativeDetails.rating.toFixed(1)}</span>
+                      {typeof nativeDetails.user_rating_count === "number" && (
+                        <span className="text-muted-foreground font-normal">
+                          ({nativeDetails.user_rating_count})
+                        </span>
+                      )}
+                    </span>
+                  )}
+
+                {typeof nativeDetails.open_now === "boolean" && (
+                  <span
+                    data-testid="native-poi-open-status"
+                    className={`px-2 py-0.5 rounded-md font-bold text-[11px] ${
+                      nativeDetails.open_now
+                        ? "bg-green-500/15 text-green-500"
+                        : "bg-red-500/15 text-red-500"
+                    }`}
+                  >
+                    {nativeDetails.open_now ? "Открыто сейчас" : "Закрыто"}
+                  </span>
+                )}
+
+                {activeDayHoursStr && (
+                  <span
+                    data-testid="native-poi-day-hours"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-border text-[11px] font-semibold text-foreground"
+                  >
+                    <Clock className="w-3 h-3 text-primary shrink-0" />
+                    <span>
+                      В Д{activeDayNumber}: {activeDayHoursStr}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              {(hasParsedWeekly || weekdayDescriptions.length > 0) && (
+                <div>
+                  <button
+                    type="button"
+                    data-testid="toggle-poi-weekly-hours-btn"
+                    onClick={() => setShowWeeklyHours((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    <Clock className="w-3 h-3" />
+                    <span>Часы работы по дням недели</span>
+                    {showWeeklyHours ? (
+                      <ChevronUp className="w-3 h-3" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3" />
+                    )}
+                  </button>
+
+                  {showWeeklyHours && (
+                    <div
+                      data-testid="native-poi-weekly-hours-list"
+                      className="mt-1.5 p-2 rounded-xl bg-surface border border-border space-y-0.5 text-[11px]"
+                    >
+                      {weekdayDescriptions.length > 0
+                        ? weekdayDescriptions.map((line, i) => (
+                            <div key={i} className="text-foreground">
+                              {line}
+                            </div>
+                          ))
+                        : ORDERED_WEEKDAYS.map((wd) => (
+                            <div
+                              key={wd.code}
+                              className="flex items-center justify-between gap-2"
+                            >
+                              <span className="font-semibold text-muted-foreground">
+                                {wd.label}
+                              </span>
+                              <span className="text-foreground font-medium">
+                                {formatDayWindows(weeklyHoursMap?.[wd.code])}
+                              </span>
+                            </div>
+                          ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {nativeDetails.editorial_summary && (
+                <p
+                  data-testid="native-poi-summary"
+                  className="text-[11px] text-foreground bg-surface border border-border rounded-xl p-2 leading-relaxed whitespace-pre-wrap break-words"
+                >
+                  {nativeDetails.editorial_summary}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {nativeDetails.official_website && (
+                  <a
+                    href={nativeDetails.official_website}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="native-poi-website-link"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    <Globe className="w-3 h-3" />
+                    <span>Официальный сайт</span>
+                  </a>
+                )}
+                <a
+                  href={gmapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="native-poi-gmaps-link"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Открыть в Google Maps</span>
+                </a>
+              </div>
+            </div>
+          )}
+
+          {/* Поле названия (для произвольной точки или если пользователь хочет скорректировать имя) и селектор категории */}
+          <div className="space-y-1.5 pt-1 border-t border-border">
+            {(!isNative || !nativeDetails?.name) && (
+              <input
+                type="text"
+                data-testid="map-quick-place-name-input"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder="Введите название точки (смотровая, кафе, переулок)..."
+                className="w-full bg-surface text-foreground border border-border rounded-xl px-2.5 py-1.5 font-semibold"
+              />
             )}
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground shrink-0">
@@ -331,12 +580,15 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
             </div>
           </div>
 
+          {/* Кнопки добавления в день / опции (без двойных плюсов!) и запрос ИИ-справки */}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             <button
               type="button"
-              disabled={submitting || !customName.trim()}
+              disabled={
+                submitting || !(customName || nativeDetails?.name || "").trim()
+              }
               data-testid={`map-quick-add-to-day-${activeDayNumber}`}
-              onClick={() => void handleSubmitNewMapPlace(activeDayNumber)}
+              onClick={() => void handleSubmitNewMapPlace(activeDayNumber, false)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-[11px] disabled:opacity-50"
             >
               {submitting ? (
@@ -344,25 +596,27 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
               ) : (
                 <Plus className="w-3 h-3" />
               )}
-              <span>+ В Д{activeDayNumber}</span>
+              <span>В Д{activeDayNumber}</span>
             </button>
 
             {allDayNumbers.length > 1 && (
               <select
                 aria-label="Добавить точку с карты в другой день"
                 data-testid="map-quick-other-day-select"
-                disabled={submitting || !customName.trim()}
+                disabled={
+                  submitting || !(customName || nativeDetails?.name || "").trim()
+                }
                 value=""
                 onChange={(e) => {
                   const d = Number(e.target.value);
-                  if (d) void handleSubmitNewMapPlace(d);
+                  if (d) void handleSubmitNewMapPlace(d, false);
                 }}
                 className="bg-surface text-foreground border border-border rounded-lg px-2 py-1.5 text-[11px] font-bold"
               >
-                <option value="">+ Д1..Д{allDayNumbers.length}</option>
+                <option value="">Д1..Д{allDayNumbers.length}</option>
                 {allDayNumbers.map((d) => (
                   <option key={d} value={d}>
-                    + В День {d}
+                    В День {d}
                   </option>
                 ))}
               </select>
@@ -370,13 +624,29 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
 
             <button
               type="button"
-              disabled={submitting || !customName.trim()}
+              disabled={
+                submitting || !(customName || nativeDetails?.name || "").trim()
+              }
               data-testid="map-quick-add-to-options-btn"
-              onClick={() => void handleSubmitNewMapPlace(null)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-bold text-[11px] ms-auto disabled:opacity-50"
+              onClick={() => void handleSubmitNewMapPlace(null, false)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-bold text-[11px] disabled:opacity-50"
             >
               <Plus className="w-3 h-3" />
-              <span>+ В опции</span>
+              <span>В опции</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={
+                submitting || !(customName || nativeDetails?.name || "").trim()
+              }
+              data-testid="map-quick-ai-enrich-btn"
+              title="Сохранить в опции и сразу запросить у ИИ часы работы, правила входа и краткую справку"
+              onClick={() => void handleSubmitNewMapPlace(null, true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-semibold text-[11px] ms-auto disabled:opacity-50"
+            >
+              <Sparkles className="w-3 h-3 text-primary" />
+              <span>Справка ИИ</span>
             </button>
           </div>
         </>

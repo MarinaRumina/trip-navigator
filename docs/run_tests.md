@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 74 модульных и интеграционных теста (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 39 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 76 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 40 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -151,6 +151,8 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 72. [`test_european_date_normalization_and_multilingual_gmail_query`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет конвертацию европейских дат `DD/MM/YYYY - HH:MM` и наличие общеевропейских ключевых слов бронирований (`prenotazione`, `conferma`, `biglietteria`, `ingresso`, `ordine`, `reserva`, `entrada`, `billet`) в фильтре Gmail.
 73. [`test_import_two_page_pdf_ticket_creates_single_day_stop_vault_ticket_and_summed_expense`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет разбор реального двухстраничного сжатого PDF-билета со слоговым переносом названия, датой `14/12/2026 - 17:30` и двумя билетами по `12.00 EUR`: передачу `inline_document=("application/pdf", ...)` в Gemini, создание **одной** остановки `DayStop` в день `2026-12-14` с `fixed_time_slot = "17:30"`, сохранение PDF и кодов билетов в `Ticket Vault`, правила входа в `ai_practical_tips` и запись суммарного расхода `24.00 EUR` с `payment_date = 2026-12-10`.
 74. [`test_google_native_poi_details_endpoint_uses_cache_and_infers_category`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет `GET /places/google-details` для клика по нативному POI на подложке Google Maps с автоопределением категории по `types`.
+75. [`test_place_details_field_masks_never_have_places_prefix`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет отсутствие префикса `places.` в масках одиночного запроса `GET /v1/places/{place_id}` (`PLACE_DETAILS_FIELD_MASK`, `RICH_POI_DETAILS_FIELD_MASK`).
+76. [`test_accommodation_booking_overrides_default_sight_category_and_keeps_user_notes`](../backend/tests/test_stage8_pdf_and_map_poi.py) — проверяет переопределение дефолтной категории `sight` на `accommodation` (`is_primary=True`) с сохранением `user_notes` и исключением жилья из пула музеев `active_options`.
 
 ---
 
@@ -202,5 +204,6 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 
 ### 3.8. [`frontend/src/__tests__/stage8_toasts_and_map_add.test.tsx`](../frontend/src/__tests__/stage8_toasts_and_map_add.test.tsx) (3 теста Этапа 8: многострочные тосты без `truncate`, клик по нативному POI Google Maps и быстрое добавление любых пинов с карты)
 37. `рендерит длинный многострочный текст ошибки в AiToastBanner без truncate и поддерживает копирование` — проверяет `whitespace-pre-wrap break-words`, `max-h-48 overflow-y-auto` и кнопку копирования текста ошибки.
-38. `перехватывает клик по нативному event.placeId на карте Google Maps (вызывает event.stop) и рендерит карточку + В ДN / + В опции` — проверяет подавление стандартного баббла Google и добавление нативного POI в активный день или пул опций.
-39. `показывает кнопки + В Д{N} для наших пинов ЛЮБЫХ категорий (жилье, еда, транспорт, точки плана) и кнопку + Точка в панели слоев` — проверяет карточку `MapQuickAddPlaceCard` для всех слоев/категорий и кнопку `+ Точка`.
+38. `перехватывает клик по нативному event.placeId (event.stop) и рендерит богатую карточку POI с рейтингом, часами сиесты и без + +` — проверяет подавление стандартного баббла Google, рендер рейтинга, статуса «Открыто сейчас», двойного окна сиесты и отсутствие дублирования `+ +` в кнопках `В Д2` / `В опции`.
+39. `показывает кнопки В Д{N} без двойных плюсов для наших пинов ЛЮБЫХ категорий и кнопку Точка в панели слоев` — проверяет карточку `MapQuickAddPlaceCard` для всех слоев/категорий и кнопку `Точка`.
+40. `держит слой Багаж выключенным по умолчанию и отображает активный Отель по дате дня (включая день смены жилья)` — проверяет `DEFAULT_ENABLED_CITY_LAYERS.luggage === false` и контрол `DayHotelQuickPopover` в `CityDayTopBar` с прямой навигацией в 1 клик и двумя отелями в день переезда.

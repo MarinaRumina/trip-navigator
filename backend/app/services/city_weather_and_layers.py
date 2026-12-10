@@ -406,7 +406,15 @@ def build_day_context_layers(
             if c_code in category_layers:
                 category_layers[c_code].append(serialized)
 
-        is_option_candidate = bool(set(cats) & OPTION_PRIMARY_CATEGORIES) or ("accommodation" in cats) or ("transport" in cats)
+        # Объекты проживания (accommodation) НЕ включаем в дефолтный слой музеев/достопримечательностей active_options —
+        # для них есть собственные якорные пины отеля дня, слой жилья и умная кнопка «Отель» в шапке дня
+        is_pure_accommodation = cats == ["accommodation"] or (
+            "accommodation" in cats and not (set(cats) & OPTION_PRIMARY_CATEGORIES)
+        )
+        is_option_candidate = (
+            not is_pure_accommodation
+            and (bool(set(cats) & OPTION_PRIMARY_CATEGORIES) or ("transport" in cats))
+        )
         logistics = parse_place_logistics(pl)
 
         # Проверка причин попадания в приглушенный слой (Muted / Inactive Layer)

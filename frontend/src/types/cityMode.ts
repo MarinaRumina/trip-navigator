@@ -308,14 +308,29 @@ export interface AutocompleteSuggestion {
   types: string[];
 }
 
-/** Детали нативного объекта POI на подложке Google Maps (`GET /places/google-details`). */
+/** Детали нативного объекта POI на подложке Google Maps (`GET /places/google-details` или клиентский `google.maps.places`). */
 export interface NativeMapPoiDetails {
   google_place_id: string;
   name: string;
+  local_name?: string | null;
   address: string | null;
   lat: number | null;
   lng: number | null;
   official_website: string | null;
+  google_maps_url?: string | null;
+  rating?: number | null;
+  user_rating_count?: number | null;
+  open_now?: boolean | null;
+  weekday_descriptions?: string[];
+  editorial_summary?: string | null;
+  logistics?: {
+    weekly_hours?: Record<
+      string,
+      Array<{ open_time: string; close_time: string }>
+    >;
+    closed_weekdays?: string[];
+    official_ticket_url?: string | null;
+  } | null;
   types: string[];
   suggested_category: PlaceCategoryCode;
   existing_place_id: number | null;

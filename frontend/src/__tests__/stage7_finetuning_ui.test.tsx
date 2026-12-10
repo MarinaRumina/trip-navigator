@@ -404,9 +404,26 @@ describe("Этап 7 Fine-tuning UI", () => {
           activeDayNumber={1}
           onSelectDay={vi.fn()}
           weatherAndDaylight={null}
-          isAccommodationChangeDay={true}
-          isLuggageLayerEnabled={false}
-          onEnableLuggageLayer={vi.fn()}
+          bookings={[
+            {
+              id: 1,
+              booking_type: "accommodation",
+              status: "confirmed",
+              source: "gmail",
+              title: "Harbor Hotel",
+              confirmation_code: "HB1",
+              provider_name: null,
+              address: "Harbor 1",
+              lat: 41.38,
+              lng: 2.17,
+              start_datetime: "2027-06-10T15:00",
+              end_datetime: "2027-06-12T11:00",
+              price_amount: null,
+              price_currency: null,
+              attachment_path: null,
+              notes: null,
+            },
+          ]}
           isWalkMode={false}
           onToggleWalkMode={vi.fn()}
           onOpenImportsAndMembers={vi.fn()}
@@ -422,9 +439,10 @@ describe("Этап 7 Fine-tuning UI", () => {
       </>
     );
 
-    expect(
-      screen.getByTestId("accommodation-change-luggage-btn")
-    ).toHaveTextContent("Багаж");
+    expect(DEFAULT_ENABLED_CITY_LAYERS.luggage).toBe(false);
+    expect(screen.getByTestId("day-active-hotel-btn")).toHaveTextContent(
+      "Harbor Hotel"
+    );
     expect(screen.getByTestId("open-city-imports-modal-btn")).toHaveTextContent(
       "Импорт"
     );

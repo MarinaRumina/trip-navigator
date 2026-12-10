@@ -12,24 +12,30 @@ import {
   CloudRain,
   Compass,
   Footprints,
-  Luggage,
   Settings2,
   Sun,
   Sunset,
 } from "lucide-react";
+import { Place } from "../../types";
 import {
+  BookingItem,
   CityDayWeatherAndDaylight,
   CityTripDaySummary,
 } from "../../types/cityMode";
+import {
+  DayHotelQuickPopover,
+  ResolvedDayStayOption,
+} from "./DayHotelQuickPopover";
 
 export interface CityDayTopBarProps {
   days: CityTripDaySummary[];
   activeDayNumber: number;
   onSelectDay: (dayNum: number) => void;
   weatherAndDaylight: CityDayWeatherAndDaylight | null;
-  isAccommodationChangeDay: boolean;
-  isLuggageLayerEnabled: boolean;
-  onEnableLuggageLayer: () => void;
+  bookings?: BookingItem[];
+  places?: Place[];
+  onFocusHotelOnMapAndDetails?: (stay: ResolvedDayStayOption) => void;
+  onAddHotelToCurrentDay?: (stay: ResolvedDayStayOption) => Promise<void>;
   isWalkMode: boolean;
   onToggleWalkMode: (walk: boolean) => void;
   onOpenImportsAndMembers: () => void;
@@ -61,13 +67,17 @@ export const CityDayTopBar: React.FC<CityDayTopBarProps> = ({
   activeDayNumber,
   onSelectDay,
   weatherAndDaylight,
-  isAccommodationChangeDay,
-  isLuggageLayerEnabled,
-  onEnableLuggageLayer,
+  bookings = [],
+  places = [],
+  onFocusHotelOnMapAndDetails,
+  onAddHotelToCurrentDay,
   isWalkMode,
   onToggleWalkMode,
   onOpenImportsAndMembers,
 }) => {
+  const activeDaySummary =
+    days.find((d) => d.day_number === activeDayNumber) || null;
+
   return (
     <div
       data-testid="city-day-top-bar"
@@ -98,30 +108,19 @@ export const CityDayTopBar: React.FC<CityDayTopBarProps> = ({
         })}
       </div>
 
-      {/* 2. Почасовая лента погоды базового города + закат Astral + индикатор смены жилья */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar ms-auto">
-        {isAccommodationChangeDay && (
-          <button
-            type="button"
-            data-testid="accommodation-change-luggage-btn"
-            title="День смены жилья: показать камеры хранения багажа на карте"
-            onClick={onEnableLuggageLayer}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shadow-sm transition-colors ${
-              isLuggageLayerEnabled
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-card hover:bg-surface text-foreground border-amber-500"
-            }`}
-          >
-            <Luggage className="w-3.5 h-3.5 shrink-0" />
-            <span>Багаж</span>
-            {!isLuggageLayerEnabled && (
-              <span
-                aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full bg-amber-500"
-              />
-            )}
-          </button>
-        )}
+      {/* 2. Активный Отель на дату дня + Почасовая лента погоды + Закат Astral + Импорт + Режим */}
+      <div className="flex items-center gap-2 ms-auto flex-wrap">
+        <DayHotelQuickPopover
+          activeDay={activeDaySummary}
+          bookings={bookings}
+          places={places}
+          onFocusHotelOnMapAndDetails={(stay) =>
+            onFocusHotelOnMapAndDetails?.(stay)
+          }
+          onAddHotelToCurrentDay={async (stay) => {
+            await onAddHotelToCurrentDay?.(stay);
+          }}
+        />
 
         {weatherAndDaylight && (
           <div

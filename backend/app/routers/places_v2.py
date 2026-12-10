@@ -12,6 +12,7 @@
 
 import json
 from typing import Any
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -34,6 +35,7 @@ from app.services.google_maps_service import (
 )
 from app.services.logistics_agent import run_place_enrichment_pipeline
 from app.services.place_layers import sync_place_categories_in_db
+from app.services.quota_guard import QuotaExceededError
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/places", tags=["Places V2"])
 
@@ -259,12 +261,12 @@ def _infer_v2_category_from_google_types(types_list: list[str]) -> str:
 async def google_place_details_endpoint(
     trip_slug: str,
     google_place_id: str = Query(..., min_length=2, description="Идентификатор Google Place ID (с клика по POI на карте)"),
-    lat: float | None = Query(None, description="Координата клика на карте (резерв, если серверный ключ не задан)"),
+    lat: float | None = Query(None, description="Координата клика на карте"),
     lng: float | None = Query(None, description="Долгота клика на карте"),
     lang: str = Query("ru", description="Язык ответа (ru | he | en)"),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Возвращает базовые детали нативного объекта Google Maps (`Quota Guard` + 30-дневный кэш + проверка наличия в поездке)."""
+    """Возвращает богатые детали нативного POI Google Maps (`Quota Guard` + 30-дневный кэш; честный код ошибки для клиентского SDK фоллбэка)."""
     _ = trip_slug
     clean_pid = google_place_id.strip()
 
@@ -284,40 +286,75 @@ async def google_place_details_endpoint(
         return {
             "google_place_id": clean_pid,
             "name": existing.name,
+            "local_name": existing.local_name,
             "address": existing.address,
             "lat": existing.lat,
             "lng": existing.lng,
             "official_website": existing.official_website,
+            "google_maps_url": existing.google_maps_url
+            or f"https://www.google.com/maps/place/?q=place_id:{clean_pid}",
+            "rating": existing.rating,
+            "user_rating_count": None,
+            "open_now": None,
+            "weekday_descriptions": [],
+            "editorial_summary": existing.ai_practical_tips,
+            "logistics": ser.logistics.model_dump() if ser.logistics else {},
             "types": [],
             "suggested_category": primary_cat,
             "existing_place_id": existing.id,
         }
 
-    details = await fetch_google_place_details(
-        trip_db=db,
-        google_place_id=clean_pid,
-        language_code=lang,
-    )
-    if details:
+    try:
+        details = await fetch_google_place_details(
+            trip_db=db,
+            google_place_id=clean_pid,
+            language_code=lang,
+            include_rich_preview=True,
+        )
+    except TypeError:
+        details = await fetch_google_place_details(
+            trip_db=db,
+            google_place_id=clean_pid,
+            language_code=lang,
+        )
+    except QuotaExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        err_body = ""
+        try:
+            err_json = exc.response.json()
+            err_body = str((err_json.get("error") or {}).get("message") or "")
+        except Exception:
+            err_body = exc.response.text[:220]
+        raise HTTPException(
+            status_code=502 if status_code in (401, 403) else 422,
+            detail=(
+                f"Серверный ключ Google Places отклонил запрос Place Details (HTTP {status_code}"
+                f"{': ' + err_body if err_body else ''}). Проверьте IP/API-ограничения ключа."
+            ),
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Сбой запроса деталей объекта в Google Places API: {exc}",
+        ) from exc
+
+    if details and details.get("name"):
         return {
             **details,
+            "google_maps_url": details.get("google_maps_url")
+            or f"https://www.google.com/maps/place/?q=place_id:{clean_pid}",
             "lat": details.get("lat") if details.get("lat") is not None else lat,
             "lng": details.get("lng") if details.get("lng") is not None else lng,
             "suggested_category": _infer_v2_category_from_google_types(details.get("types") or []),
             "existing_place_id": None,
         }
 
-    return {
-        "google_place_id": clean_pid,
-        "name": f"Объект карты ({lat:.4f}, {lng:.4f})" if (lat is not None and lng is not None) else "Объект Google Maps",
-        "address": None,
-        "lat": lat,
-        "lng": lng,
-        "official_website": None,
-        "types": [],
-        "suggested_category": "sight",
-        "existing_place_id": None,
-    }
+    raise HTTPException(
+        status_code=503,
+        detail="Серверный ключ GOOGLE_MAPS_SERVER_API_KEY не задан или не вернул данные объекта (используется браузерный Google Maps SDK)",
+    )
 
 
 @router.get("/autocomplete")

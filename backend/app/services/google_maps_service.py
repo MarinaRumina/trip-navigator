@@ -23,14 +23,22 @@ from app.services.quota_guard import execute_with_quota_guard
 PLACES_API_BASE_URL = "https://places.googleapis.com/v1"
 PLACES_CACHE_TTL_SECONDS = 86400 * 30  # 30 дней кэша в SQLite
 
-# Строгие экономичные маски полей (без дорогих тиров reviews / editorialSummary / atmosphere)
+# Строгие маски полей:
+# - PLACES_SEARCH_FIELD_MASK (с префиксом places.) — экономная маска для пакетного поиска searchText
+# - PLACE_DETAILS_FIELD_MASK (БЕЗ префикса places.!) — экономная маска для фонового Place Details
+# - RICH_POI_DETAILS_FIELD_MASK (БЕЗ префикса places.!) — расширенная маска для одиночного клика пользователя по POI на карте
 PLACES_SEARCH_FIELD_MASK = (
     "places.id,places.displayName,places.formattedAddress,"
     "places.location,places.regularOpeningHours,places.websiteUri,places.types"
 )
 PLACE_DETAILS_FIELD_MASK = (
     "id,displayName,formattedAddress,"
-    "location,regularOpeningHours,websiteUri,types"
+    "location,regularOpeningHours,googleMapsUri,websiteUri,types"
+)
+RICH_POI_DETAILS_FIELD_MASK = (
+    "id,displayName,formattedAddress,location,"
+    "regularOpeningHours,currentOpeningHours,rating,userRatingCount,"
+    "websiteUri,googleMapsUri,types,editorialSummary"
 )
 PLACES_AUTOCOMPLETE_FIELD_MASK = (
     "suggestions.placePrediction.placeId,"
@@ -134,14 +142,7 @@ def parse_google_opening_hours(regular_opening_hours: dict[str, Any] | None) -> 
 
 
 def normalize_google_place_payload(raw_place: dict[str, Any]) -> dict[str, Any]:
-    """Нормализует сырой объект `Place` из Google Places API (New) в компактный словарь для нашего сервиса.
-
-    Args:
-        raw_place (dict[str, Any]): Элемент ответа Places API (New).
-
-    Returns:
-        dict[str, Any]: Словарь с `google_place_id`, `name`, `address`, `lat`, `lng`, `official_website`, `types`, `logistics`.
-    """
+    """Нормализует сырой объект `Place` из Google Places API (New) в богатый словарь для превью и БД."""
     display_obj = raw_place.get("displayName") or {}
     name = (
         display_obj.get("text")
@@ -149,9 +150,45 @@ def normalize_google_place_payload(raw_place: dict[str, Any]) -> dict[str, Any]:
         else str(display_obj or "")
     )
     loc = raw_place.get("location") or {}
-    logistics = parse_google_opening_hours(raw_place.get("regularOpeningHours"))
+    reg_hours = raw_place.get("regularOpeningHours")
+    cur_hours = raw_place.get("currentOpeningHours")
+    logistics = parse_google_opening_hours(reg_hours or cur_hours)
     if raw_place.get("websiteUri") and not logistics.official_ticket_url:
         logistics.official_ticket_url = str(raw_place["websiteUri"])
+
+    open_now: bool | None = None
+    if isinstance(cur_hours, dict) and isinstance(cur_hours.get("openNow"), bool):
+        open_now = bool(cur_hours["openNow"])
+    elif isinstance(reg_hours, dict) and isinstance(reg_hours.get("openNow"), bool):
+        open_now = bool(reg_hours["openNow"])
+
+    weekday_descriptions: list[str] = []
+    for h_obj in (reg_hours, cur_hours):
+        if isinstance(h_obj, dict) and isinstance(h_obj.get("weekdayDescriptions"), list):
+            weekday_descriptions = [str(x) for x in h_obj["weekdayDescriptions"] if str(x).strip()]
+            if weekday_descriptions:
+                break
+
+    ed_obj = raw_place.get("editorialSummary")
+    summary_txt: str | None = None
+    if isinstance(ed_obj, dict) and ed_obj.get("text"):
+        summary_txt = str(ed_obj["text"]).strip()
+    elif isinstance(ed_obj, str) and ed_obj.strip():
+        summary_txt = ed_obj.strip()
+
+    rating_val: float | None = None
+    if raw_place.get("rating") is not None:
+        try:
+            rating_val = round(float(raw_place["rating"]), 1)
+        except (TypeError, ValueError):
+            rating_val = None
+
+    rating_cnt: int | None = None
+    if raw_place.get("userRatingCount") is not None:
+        try:
+            rating_cnt = int(raw_place["userRatingCount"])
+        except (TypeError, ValueError):
+            rating_cnt = None
 
     return {
         "google_place_id": str(raw_place.get("id") or ""),
@@ -160,6 +197,12 @@ def normalize_google_place_payload(raw_place: dict[str, Any]) -> dict[str, Any]:
         "lat": float(loc["latitude"]) if "latitude" in loc and loc["latitude"] is not None else None,
         "lng": float(loc["longitude"]) if "longitude" in loc and loc["longitude"] is not None else None,
         "official_website": str(raw_place.get("websiteUri") or "").strip() or None,
+        "google_maps_url": str(raw_place.get("googleMapsUri") or "").strip() or None,
+        "rating": rating_val,
+        "user_rating_count": rating_cnt,
+        "open_now": open_now,
+        "weekday_descriptions": weekday_descriptions,
+        "editorial_summary": summary_txt,
         "types": list(raw_place.get("types") or []),
         "logistics": logistics.model_dump(),
     }
@@ -266,23 +309,18 @@ async def fetch_google_place_details(
     google_place_id: str,
     language_code: str = "ru",
     force_refresh: bool = False,
+    include_rich_preview: bool = False,
 ) -> dict[str, Any] | None:
-    """Запрашивает детали конкретного объекта `GET /v1/places/{place_id}` с минимальной маской и кэшем 30 дней.
-
-    Args:
-        trip_db (Session): Сессия БД поездки (`trip.db`).
-        google_place_id (str): Идентификатор места Google (`ChIJ...`).
-        language_code (str): Код языка ответа.
-        force_refresh (bool): Игнорировать существующий кэш.
-
-    Returns:
-        dict[str, Any] | None: Нормализованные данные места или `None`, если ключ не задан / объект не найден.
-    """
+    """Запрашивает детали конкретного объекта `GET /v1/places/{place_id}` без префикса `places.` в `X-Goog-FieldMask`."""
     clean_id = (google_place_id or "").strip()
     if not clean_id:
         return None
 
-    cache_key = f"places:details:{clean_id}:{language_code}"
+    mask_to_use = (
+        RICH_POI_DETAILS_FIELD_MASK if include_rich_preview else PLACE_DETAILS_FIELD_MASK
+    )
+    cache_suffix = ":rich" if include_rich_preview else ""
+    cache_key = f"places:details:{clean_id}:{language_code}{cache_suffix}"
     api_key = get_google_server_api_key()
     if not api_key:
         from app.services.quota_guard import get_cached_google_response
@@ -293,7 +331,7 @@ async def fetch_google_place_details(
     async def _do_request() -> dict[str, Any]:
         headers = {
             "X-Goog-Api-Key": api_key,
-            "X-Goog-FieldMask": PLACE_DETAILS_FIELD_MASK,
+            "X-Goog-FieldMask": mask_to_use,
         }
         async with httpx.AsyncClient(timeout=8.0) as http_client:
             resp = await http_client.get(
