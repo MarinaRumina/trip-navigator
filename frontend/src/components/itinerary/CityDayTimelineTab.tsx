@@ -80,6 +80,7 @@ export interface CityDayTimelineTabProps {
   onAddRepeatVisitFromScheduleWarning?: (
     notice: DayScheduleOverrideNotice
   ) => Promise<void>;
+  onClearDayStops?: (keepPurchasedTickets: boolean) => Promise<void>;
 }
 
 /**
@@ -113,11 +114,14 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
   onApplySuggestedFix,
   onDismissScheduleWarning,
   onAddRepeatVisitFromScheduleWarning,
+  onClearDayStops,
 }) => {
   const [draggedStopId, setDraggedStopId] = useState<number | null>(null);
   const [editingSlotStopId, setEditingSlotStopId] = useState<number | null>(null);
   const [slotDraft, setSlotDraft] = useState<string>("");
   const [busyWarningId, setBusyWarningId] = useState<string | null>(null);
+  const [confirmClearDayOpen, setConfirmClearDayOpen] = useState(false);
+  const [isClearingDay, setIsClearingDay] = useState(false);
 
   const legsByFromStopId = new Map<number, CityRouteLeg>();
   legs.forEach((leg) => {
@@ -200,35 +204,108 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
           )}
         </div>
 
-        {onCalculateExactDayRoute && legs.length > 0 && (
-          <button
-            type="button"
-            disabled={isCalculatingExactRoute}
-            data-testid="calculate-exact-day-route-btn"
-            onClick={onCalculateExactDayRoute}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold border transition-colors ${
-              draftLegsCount > 0
-                ? "bg-accent text-accent-foreground border-border shadow-sm"
-                : "bg-card hover:bg-muted text-foreground border-border"
-            }`}
-          >
-            {isCalculatingExactRoute ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-            ) : (
-              <Route className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>Рассчитать точный маршрут</span>
-            {draftLegsCount > 0 && (
-              <span
-                data-testid="draft-legs-count-badge"
-                className="px-1.5 py-0.5 rounded-full bg-card text-foreground text-[10px]"
-              >
-                {draftLegsCount}
-              </span>
-            )}
-          </button>
-        )}
+        <div className="inline-flex flex-wrap items-center gap-1.5">
+          {onClearDayStops && stops.length > 0 && (
+            <button
+              type="button"
+              disabled={isClearingDay}
+              data-testid="clear-day-stops-btn"
+              title="Очистить маршрут этого дня (места останутся в Пуле опций)"
+              onClick={() => setConfirmClearDayOpen((v) => !v)}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-card hover:bg-muted text-muted-foreground hover:text-red-500 border border-border font-semibold transition-colors disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Очистить день</span>
+            </button>
+          )}
+
+          {onCalculateExactDayRoute && legs.length > 0 && (
+            <button
+              type="button"
+              disabled={isCalculatingExactRoute}
+              data-testid="calculate-exact-day-route-btn"
+              onClick={onCalculateExactDayRoute}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold border transition-colors ${
+                draftLegsCount > 0
+                  ? "bg-accent text-accent-foreground border-border shadow-sm"
+                  : "bg-card hover:bg-muted text-foreground border-border"
+              }`}
+            >
+              {isCalculatingExactRoute ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Route className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>Рассчитать точный маршрут</span>
+              {draftLegsCount > 0 && (
+                <span
+                  data-testid="draft-legs-count-badge"
+                  className="px-1.5 py-0.5 rounded-full bg-card text-foreground text-[10px]"
+                >
+                  {draftLegsCount}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
       </div>
+
+      {confirmClearDayOpen && onClearDayStops && (
+        <div
+          data-testid="clear-day-stops-confirm-box"
+          className="p-2.5 rounded-xl bg-surface border border-amber-500/50 text-xs space-y-2"
+        >
+          <p className="text-foreground leading-snug">
+            Очистить маршрут Дня {dayNumber}? Сами места не удалятся и останутся
+            на карте в «Пуле опций».
+          </p>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <button
+              type="button"
+              disabled={isClearingDay}
+              onClick={() => setConfirmClearDayOpen(false)}
+              className="px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-foreground border border-border font-semibold text-[11px]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={isClearingDay}
+              data-testid="clear-day-keep-tickets-btn"
+              onClick={async () => {
+                setIsClearingDay(true);
+                try {
+                  await onClearDayStops(true);
+                  setConfirmClearDayOpen(false);
+                } finally {
+                  setIsClearingDay(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground font-bold text-[11px] disabled:opacity-50"
+            >
+              {isClearingDay && <Loader2 className="w-3 h-3 animate-spin" />}
+              <span>Очистить (оставить билеты)</span>
+            </button>
+            <button
+              type="button"
+              disabled={isClearingDay}
+              data-testid="clear-day-all-btn"
+              onClick={async () => {
+                setIsClearingDay(true);
+                try {
+                  await onClearDayStops(false);
+                  setConfirmClearDayOpen(false);
+                } finally {
+                  setIsClearingDay(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-red-500 border border-border font-semibold text-[11px] disabled:opacity-50"
+            >
+              <span>Очистить всё</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Ограничение первого дня по рейсу/поезду прилета */}
       {transportBounds?.earliest_start_label && (

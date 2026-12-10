@@ -1,19 +1,29 @@
 """Сервис разбора и автораспределения расписания поездки по дням (`Preview -> Apply`) с безусловным приоритетом броней и билетов.
 
-Поддерживает:
-- Входные источники: произвольный текст, `.txt`, `.md`, `.docx` (`word/document.xml`), `.pdf` (текст + мультимодальный `inline_document`)
-  и публичные ссылки Google Docs / Google Drive (`export?format=txt`).
-- Кросс-языковой матчинг с уже загруженными `places` поездки (передача компактного каталога мест в Gemini, `0` лишних запросов Places API).
-- Дозагрузку отсутствующих точек с однократным геокодированием через кэш `google_maps_service` (`Quota Guard`) или бесплатный Nominatim OSM,
-  сохранение авторских советов из документа в `user_notes` и оставление опциональных/альтернативных мест в «Пуле опций».
-- Безусловный приоритет купленных билетов (`tickets.status == 'purchased'`) и подтвержденных броней (`bookings.status == 'confirmed'`):
-  * Сценарий А (Конфликт дня): точка остается / закрепляется в дне билета на `fixed_time_slot = slot_time`, а в дне из документа
-    записывается информационная пометка в `TripDay.schedule_warnings_json` с кнопками скрытия или повторного посещения.
-  * Сценарий Б (Конфликт времени в том же дне): сохраняется `fixed_time_slot` из билета с хронологической вставкой и пометкой.
-- Строгий `Draft Leg Mode` (`allow_external_routes_api=False`) — `0` вызовов `routes.googleapis.com` при распределении по дням.
+Ключевые архитектурные гарантии (Этап 9.1):
+1. По-дневная структурная декомпозиция длинных путеводителей (`split_schedule_document_by_days`):
+   - Вводная шапка документа до «Дня 1» («Базовая логистика», «Оплата транспорта Tap & Go», «Бытовой лайфхак»,
+     таблицы билетов и «Логистика обратного вылета») НИКОГДА не превращается в точки карты или остановки Дня 1,
+     а сохраняется как общая памятка поездки (`context.md` при применении).
+   - Каждый день (`День 1..K`) разбирается отдельным компактным вызовом Gemini (исключая обрезку ответа LLM на больших файлах).
+   - Примитивный построчный regex-фоллбэк, превращающий произвольные буллиты/цены/абзацы в `Place`, ПОЛНОСТЬЮ ЗАПРЕЩЕН.
+2. Строгая фильтрация сущностей (`Place` vs `user_notes` vs `optional` vs отвергнутый отель):
+   - `Place` — только реальный физический географический объект с собственным именем.
+   - Пояснения («Как добраться:...», «Что смотреть:...», «Стоимость / 15 €», «Лайфхак:...») склеиваются строго в `user_notes` родительской точки.
+   - Встроенные координаты `(lat, lng)` в тексте извлекаются напрямую за `0` вызовов геокодера и сразу матчатся с `places` в радиусе `< 85 м`.
+   - Секции «Альтернативы / На случай дождя / Опционально» всегда получают `is_optional = True` (остаются в «Пуле опций»).
+   - Отели из текста документа, конфликтующие с реально подтвержденной бронью `bookings` (`accommodation`, `status='confirmed'`) на эту ночь,
+     автоматически отбрасываются как отвергнутый старый вариант.
+3. Разделение ориентировочного времени прогулки и жестких билетных слотов (`fixed_time_slot`):
+   - Ориентировочные тайминги прогулки (`14:30 · ...`, `15:30 · ...`, `16:50 · ...`) задают ТОЛЬКО хронологический `order_index`
+     и подсказку в заметке (`walk_time_hint`), но НЕ записываются в `DayStop.fixed_time_slot`!
+   - `DayStop.fixed_time_slot` ставится ТОЛЬКО при наличии купленного билета в БД (`tickets.status == 'purchased'`)
+     или явной пометки в тексте о купленном билете/брони на фиксированный слот.
+4. Строгий `Draft Leg Mode` (`allow_external_routes_api=False`) — `0` вызовов `routes.googleapis.com`.
 """
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 import json
 from pathlib import Path
 import re
@@ -27,13 +37,13 @@ from app.models import (
     DayStop,
     Place,
     PlaceCategory,
+    RouteLeg,
     Ticket,
     TripDay,
     TripSettings,
 )
 from app.place_logistics_schemas import VALID_V2_CATEGORIES
 from app.services.booking_dedup_and_places import _fuzzy_similarity
-from app.services.booking_sync_service import normalize_flexible_date_str
 from app.services.gemini_agent import ERROR_PREFIX, ask_ai_navigator_with_meta
 from app.services.google_maps_service import search_google_places_text
 from app.services.kml_importer import haversine_meters, slugify
@@ -48,6 +58,14 @@ from app.services.place_layers import (
 )
 from app.services.quota_guard import QuotaExceededError
 from app.services.routing import parse_hhmm_to_minutes
+from app.services.schedule_section_splitter import (
+    ScheduleDaySection,
+    clean_extracted_place_name,
+    extract_inline_coords,
+    is_explicitly_booked_time_slot,
+    is_junk_non_place_entity,
+    split_schedule_document_by_days,
+)
 from app.services.schedule_source_readers import (
     ScheduleSourceError,
     extract_schedule_source_payload,
@@ -92,9 +110,11 @@ def _sanitize_category(raw_cat: Any) -> str:
         "snack": "food_snack",
         "bar": "food_snack",
         "hotel": "accommodation",
+        "lodging": "accommodation",
         "museum": "sight",
         "attraction": "sight",
         "station": "transport",
+        "transit": "transport",
         "shop": "shopping",
         "market": "shopping",
     }
@@ -114,6 +134,81 @@ def _load_place_categories_map(db: Session) -> dict[int, list[str]]:
     return out
 
 
+def _collect_confirmed_accommodation_by_night(db: Session) -> dict[str, list[Booking]]:
+    """Строит карту `{YYYY-MM-DD: [подтвержденные отели на эту ночь]}` для отсева отвергнутых в тексте вариантов ночлега."""
+    stays = (
+        db.query(Booking)
+        .filter(Booking.booking_type == "accommodation", Booking.status == "confirmed")
+        .all()
+    )
+    by_night: dict[str, list[Booking]] = {}
+    for bk in stays:
+        try:
+            cin = date.fromisoformat((bk.start_datetime or "")[:10])
+        except ValueError:
+            continue
+        try:
+            cout = date.fromisoformat((bk.end_datetime or "")[:10])
+        except ValueError:
+            cout = cin + timedelta(days=1)
+        if cout <= cin:
+            cout = cin + timedelta(days=1)
+        cur = cin
+        while cur < cout:
+            by_night.setdefault(cur.isoformat(), []).append(bk)
+            cur += timedelta(days=1)
+    return by_night
+
+
+def _is_rejected_accommodation_for_day(
+    category: str,
+    item_name: str,
+    item_local_name: str | None,
+    item_coords: tuple[float, float] | None,
+    day_trip_date: str | None,
+    confirmed_stays_by_night: dict[str, list[Booking]],
+) -> bool:
+    """Возвращает `True`, если пункт расписания — отель/капсула ночлега, противоречащий подтвержденной брони `bookings` на эту дату."""
+    name_low = f"{item_name} {item_local_name or ''}".lower()
+    looks_like_lodging = category == "accommodation" or any(
+        kw in name_low
+        for kw in (
+            "отель",
+            "гостиниц",
+            "хостел",
+            "капсульн",
+            "апартамент",
+            "bed & boarding",
+            "benbo",
+            "capsule hotel",
+            "apartments",
+            "b&b",
+        )
+    )
+    if not looks_like_lodging or not day_trip_date:
+        return False
+
+    active_stays = confirmed_stays_by_night.get(day_trip_date[:10], [])
+    if not active_stays:
+        return False
+
+    for stay in active_stays:
+        if _fuzzy_similarity(item_name, stay.title) >= 0.62:
+            return False
+        if item_local_name and _fuzzy_similarity(item_local_name, stay.title) >= 0.62:
+            return False
+        if (
+            item_coords is not None
+            and stay.lat is not None
+            and stay.lng is not None
+            and haversine_meters(item_coords[0], item_coords[1], float(stay.lat), float(stay.lng)) <= 220.0
+        ):
+            return False
+
+    # На эту ночь уже есть ДРУГАЯ подтвержденная бронь жилья -> старый вариант из текста игнорируем!
+    return True
+
+
 def _collect_reservation_locks(
     db: Session,
     days_by_date: dict[str, TripDay],
@@ -123,7 +218,6 @@ def _collect_reservation_locks(
     locks_by_place_id: dict[int, ActiveReservationLock] = {}
     all_locks: list[ActiveReservationLock] = []
 
-    # 1. Купленные билеты из Ticket Vault (наивысший приоритет)
     purchased_tickets = (
         db.query(Ticket)
         .filter(Ticket.status == "purchased", Ticket.slot_date.isnot(None))
@@ -146,7 +240,6 @@ def _collect_reservation_locks(
         locks_by_place_id[int(tk.place_id)] = lock
         all_locks.append(lock)
 
-    # 2. Подтвержденные брони событий/музеев/экскурсий из таблицы bookings
     confirmed_bookings = (
         db.query(Booking)
         .filter(
@@ -174,7 +267,7 @@ def _collect_reservation_locks(
             if (
                 bk.lat is not None
                 and bk.lng is not None
-                and haversine_meters(pl.lat, pl.lng, float(bk.lat), float(bk.lng)) <= 80.0
+                and haversine_meters(pl.lat, pl.lng, float(bk.lat), float(bk.lng)) <= 85.0
             ):
                 matched_pid = pl.id
                 break
@@ -203,12 +296,24 @@ def _collect_reservation_locks(
     return locks_by_place_id, all_locks
 
 
-def _match_place_locally_if_missed_by_llm(
+def _match_existing_place_by_coords_or_name(
     item_name: str,
     item_local_name: str | None,
+    item_coords: tuple[float, float] | None,
     places_by_id: dict[int, Place],
 ) -> Place | None:
-    """Резервное нечеткое сопоставление по `name` / `local_name`, если LLM не проставил `matched_place_id`."""
+    """Находит точку среди уже существующих `places` (сначала по близости координат `< 85 м`, затем по нечеткому имени)."""
+    if item_coords is not None:
+        nearest_pl: Place | None = None
+        nearest_dist = 999999.0
+        for pl in places_by_id.values():
+            d = haversine_meters(pl.lat, pl.lng, item_coords[0], item_coords[1])
+            if d <= 85.0 and d < nearest_dist:
+                nearest_dist = d
+                nearest_pl = pl
+        if nearest_pl is not None:
+            return nearest_pl
+
     best_pl: Place | None = None
     best_sim = 0.0
     targets = [t for t in (item_name, item_local_name) if t and len(t.strip()) >= 3]
@@ -220,7 +325,7 @@ def _match_place_locally_if_missed_by_llm(
                 if sim > best_sim:
                     best_sim = sim
                     best_pl = pl
-    return best_pl if (best_pl is not None and best_sim >= 0.76) else None
+    return best_pl if (best_pl is not None and best_sim >= 0.75) else None
 
 
 def _match_lock_for_item(
@@ -236,74 +341,79 @@ def _match_lock_for_item(
 
     for lk in all_locks:
         for cand in (item_name, item_local_name):
-            if cand and len(cand.strip()) >= 4 and _fuzzy_similarity(cand, lk.title) >= 0.75:
+            if cand and len(cand.strip()) >= 4 and _fuzzy_similarity(cand, lk.title) >= 0.74:
                 return lk
     return None
 
 
-async def _parse_schedule_items_with_llm(
-    trip_dir: Path,
-    extracted_text: str,
-    inline_doc: tuple[str, bytes] | None,
-    trip_days: list[TripDay],
-    places: list[Place],
-    cat_map: dict[int, list[str]],
+async def _parse_single_day_section_with_llm(
+    section: ScheduleDaySection,
+    places_catalog: list[dict[str, Any]],
+    embedded_catalog: list[dict[str, Any]],
+    confirmed_stays_summary: list[str],
     base_city_name: str | None,
+    inline_doc: tuple[str, bytes] | None = None,
 ) -> list[dict[str, Any]]:
-    """Разбирает текст/PDF расписания через Gemini с передачей календаря дней и справочника уже загруженных мест поездки."""
-    days_catalog = [
-        {"day_number": int(d.day_number), "trip_date": d.trip_date}
-        for d in trip_days
-    ]
-    places_catalog = [
-        {
-            "id": int(p.id),
-            "name": p.name,
-            "local_name": p.local_name or "",
-            "categories": cat_map.get(int(p.id), ["sight"]),
-        }
-        for p in places[:250]
-    ]
-
+    """Разбирает СТРОГО ОДНУ секцию дня отдельным компактным вызовом Gemini без обрезки токенов и без мусорных подпунктов."""
     system_ctx = (
-        "Ты — точный мультиязычный парсер туристических расписаний и маршрутных листов в любой стране мира. "
-        "Твоя задача — извлечь все упомянутые локации (достопримечательности, музеи, смотровые, кафе, рестораны, станции, прогулочные зоны), "
-        "привязать их к номеру дня поездки (1..K) и сопоставить с уже существующими точками поездки на любом языке "
-        "(например, русское, английское, ивритское или локальное название одного и того же места в списке EXISTING_PLACES). "
-        "Отвечай СТРОГО валидным JSON-объектом без пояснений вне JSON."
+        "Ты — строгий географический экстрактор точек маршрута для туристического планировщика. "
+        "Твоя задача — из текста ОДНОГО конкретного дня выделить ТОЛЬКО реальные физические географические локации с собственным именем "
+        "(музей, церковь, дворец, площадь, парк, смотровая, кафе, ресторан, пекарня, рынок, станция метро/фуникулера/электрички, остановка шаттла). "
+        "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО создавать отдельные элементы `items` из:\n"
+        "- подпунктов 'Как добраться:...', 'Что смотреть:...', 'Лайфхак:...', 'Рядом:...', 'Пересадка:...', 'Обратно в центр:...';\n"
+        "- цен и билетных пометок ('15 €', 'В кассах на входе', 'Купить заранее');\n"
+        "- бытовых действий ('Выход из дома', 'Выписка из квартиры', 'Забрать чемоданы', 'Обед и отдых дома');\n"
+        "- общих заголовков прогулок ('Вечерний маршрут по огням...', 'Открытые дворики квартала...').\n"
+        "Все пояснения ('Как добраться', 'Что смотреть', цена, советы, адрес) ОБЯЗАНЫ быть склеены в текстовое поле `notes` той локации, к которой они относятся! "
+        "Отвечай СТРОГО валидным JSON-объектом."
+    )
+
+    embedded_hint = (
+        f"ВСТРОЕННЫЙ JSON-СПРАВОЧНИК ИЗ ДОКУМЕНТА:\n{json.dumps(embedded_catalog[:120], ensure_ascii=False)}\n\n"
+        if embedded_catalog
+        else ""
+    )
+    stays_hint = (
+        f"ПОДТВЕРЖДЕННОЕ ЖИЛЬЕ ПОЕЗДКИ (не создавай отвергнутые текстовые отели!): {'; '.join(confirmed_stays_summary)}\n"
+        if confirmed_stays_summary
+        else ""
     )
 
     prompt = (
-        f"Базовый регион/город поездки: {base_city_name or 'не указан'}.\n"
-        f"КАЛЕНДАРЬ ДНЕЙ ПОЕЗДКИ (TRIP_DAYS):\n{json.dumps(days_catalog, ensure_ascii=False)}\n\n"
-        f"СПРАВОЧНИК УЖЕ ЗАГРУЖЕННЫХ МЕСТ ПОЕЗДКИ (EXISTING_PLACES):\n{json.dumps(places_catalog, ensure_ascii=False)}\n\n"
-        "Правила извлечения:\n"
-        "1. Сопоставь каждый день из документа с `day_number` (по заголовкам 'День 1', 'Day 2', календарной дате или порядку дней). "
-        "Если пункт явно помечен как запасной/опциональный/альтернатива ('если останется время', 'альтернатива', 'опционально', 'резерв') "
-        "или перечислен вне конкретных дней в общем списке идей — поставь `is_optional: true` (для общего списка без дня `day_number: null`).\n"
-        "2. КРОСС-ЯЗЫКОВОЙ МАТЧИНГ: если пункт документа смыслово или фонетически соответствует объекту из EXISTING_PLACES "
-        "(даже если в документе название на русском/иврите/английском, а в EXISTING_PLACES — на языке страны), обязательно укажи его целочисленный `matched_place_id`!\n"
-        "3. Если места точно нет в EXISTING_PLACES — поставь `matched_place_id: null`, укажи читаемое `name`, а в `local_name` — каноническое международное/местное название для точного геокодирования.\n"
-        "4. Если в документе для места указано конкретное время ('10:30', 'в 14:00') — запиши его в `requested_time` в формате 'HH:MM', иначе `null`.\n"
-        "5. Авторские комментарии, советы что заказать/посмотреть из документа кратко сохрани в `notes`.\n"
-        "6. Не включай абстрактные действия без места ('отдых', 'прогулка', 'сборы чемодана', 'завтрак дома').\n"
-        "7. Выбери `category` строго из списка: sight, entertainment, viewpoint, food_meal, food_snack, shopping, accommodation, road_pass, transport, luggage, toilet.\n\n"
-        "Верни JSON строго такой структуры:\n"
+        f"Базовый регион/город: {base_city_name or 'не указан'}.\n"
+        f"ЦЕЛЕВОЙ ДЕНЬ: День {section.day_number} (дата {section.trip_date}).\n"
+        f"{stays_hint}"
+        f"СПРАВОЧНИК УЖЕ СУЩЕСТВУЮЩИХ НА КАРТЕ МЕСТ (EXISTING_PLACES):\n{json.dumps(places_catalog, ensure_ascii=False)}\n\n"
+        f"{embedded_hint}"
+        "Правила разбора секции этого дня:\n"
+        "1. Верни массив физических точек ТОЛЬКО этого дня в точном хронологическом порядке прогулки.\n"
+        "2. КРОСС-ЯЗЫКОВОЙ МАТЧИНГ: если место в тексте (например на русском) соответствует объекту из EXISTING_PLACES (на местном или английском языке) — обязательно укажи его `matched_place_id`!\n"
+        "3. КООРДИНАТЫ В ТЕКСТЕ: если рядом с местом в тексте указаны координаты вроде `(40.8453, 14.2508)` — верни их числами в `lat` и `lng`.\n"
+        "4. ВРЕМЯ ПРОГУЛКИ vs БИЛЕТНЫЙ СЛОТ:\n"
+        "   - Обычное ориентировочное время маршрута ('14:30 · Остановка...', '15:30 · Комплекс...', '19:00 · Ужин') запиши в `walk_time_hint` ('HH:MM') и поставь `is_booked_slot: false`!\n"
+        "   - Поле `is_booked_slot: true` ставь ТОЛЬКО если в тексте прямо сказано, что на это время куплен билет / оформлена бронь фиксированного слота входа.\n"
+        "5. АЛЬТЕРНАТИВЫ / НА СЛУЧАЙ ДОЖДЯ: любые точки из блока 'Альтернативы', 'На случай дождя', 'Опционально', 'Вместо...' помечай `is_optional: true`.\n"
+        "6. Склей все подпункты 'Как добраться', 'Что смотреть', стоимость и советы под этой точкой в поле `notes`.\n"
+        "7. Выбери `category` строго из: sight, entertainment, viewpoint, food_meal, food_snack, shopping, accommodation, road_pass, transport, luggage, toilet.\n\n"
+        "Формат ответа СТРОГО JSON:\n"
         "{\n"
         '  "items": [\n'
         "    {\n"
-        '      "day_number": 1,\n'
-        '      "name": "Название из документа",\n'
-        '      "local_name": "Местное или английское название",\n'
-        '      "matched_place_id": 12,\n'
-        '      "requested_time": "10:00",\n'
+        f'      "day_number": {section.day_number},\n'
+        '      "name": "Чистое название локации (без времени, цен и координат)",\n'
+        '      "local_name": "Оригинальное название на языке страны",\n'
+        '      "matched_place_id": 50,\n'
+        '      "lat": 40.8453,\n'
+        '      "lng": 14.2508,\n'
+        '      "walk_time_hint": "15:30",\n'
+        '      "is_booked_slot": false,\n'
         '      "is_optional": false,\n'
         '      "category": "sight",\n'
-        '      "notes": "Авторский комментарий из документа"\n'
+        '      "notes": "Как добраться: ... Что смотреть: ... Билет: ..."\n'
         "    }\n"
         "  ]\n"
         "}\n\n"
-        f"ТЕКСТ РАСПИСАНИЯ:\n{extracted_text[:20000]}"
+        f"ТЕКСТ СЕКЦИИ ДНЯ {section.day_number} ({section.trip_date}):\n{section.raw_text[:14000]}"
     )
 
     ai_resp = await ask_ai_navigator_with_meta(
@@ -313,100 +423,182 @@ async def _parse_schedule_items_with_llm(
         expect_json=True,
         inline_document=inline_doc,
     )
+    if ai_resp.is_error or ai_resp.text.startswith(ERROR_PREFIX):
+        raise ScheduleSourceError(
+            f"ИИ-парсер не смог обработать секцию Дня {section.day_number}: {ai_resp.text[:220]}"
+        )
 
-    if not ai_resp.is_error and not ai_resp.text.startswith(ERROR_PREFIX):
-        parsed = extract_json_object(ai_resp.text)
-        if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
-            return [x for x in parsed["items"] if isinstance(x, dict)]
+    parsed = extract_json_object(ai_resp.text)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("items"), list):
+        raise ScheduleSourceError(
+            f"Некорректный JSON-ответ парсера при разборе Дня {section.day_number}. Попробуйте повторить разбор."
+        )
 
-    # Детерминированный локальный фоллбэк-парсер по заголовкам «День N / Day N / Дата», если ключи LLM недоступны
-    fallback_items = _deterministic_fallback_schedule_parse(
-        extracted_text=extracted_text,
-        trip_days=trip_days,
-        places=places,
+    result_items: list[dict[str, Any]] = []
+    for raw in parsed["items"]:
+        if not isinstance(raw, dict):
+            continue
+        item_copy = dict(raw)
+        if item_copy.get("day_number") is None:
+            item_copy["day_number"] = section.day_number
+        result_items.append(item_copy)
+    return result_items
+
+
+def _parse_coordinate_anchored_day_section_without_llm(
+    section: ScheduleDaySection,
+    places_by_id: dict[int, Place],
+) -> list[dict[str, Any]]:
+    """Безопасный структурный разбор ТОЛЬКО явно размеченных координатами `(lat, lng)` пунктов (с приклейкой подпунктов в `notes`), если LLM недоступен.
+
+    В отличие от запрещенного построчного regex-фоллбэка, НИКОГДА не создает точки из произвольных буллитов,
+    цен или абзацев без явного географического якоря `(lat, lng)`.
+    """
+    items: list[dict[str, Any]] = []
+    in_optional_block = False
+    current_item: dict[str, Any] | None = None
+
+    from app.services.schedule_section_splitter import (
+        OPTIONAL_SUBSECTION_HEADER_RE,
+        SUBPOINT_NOTE_PREFIX_RE,
     )
-    if fallback_items:
-        return fallback_items
 
-    raise ScheduleSourceError(
-        "Не удалось распознать пункты маршрута в загруженном расписании. Проверьте текст документа."
-    )
+    for raw_line in section.raw_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        if OPTIONAL_SUBSECTION_HEADER_RE.match(stripped):
+            in_optional_block = True
+            current_item = None
+            continue
+
+        # Подпункты ("Как добраться:", "Что смотреть:", цены) всегда приклеиваются к текущей родительской точке!
+        if SUBPOINT_NOTE_PREFIX_RE.match(stripped) or is_junk_non_place_entity(stripped):
+            if current_item is not None and stripped != section.header_line.strip():
+                prev_n = current_item.get("notes") or ""
+                current_item["notes"] = f"{prev_n}\n{stripped}".strip()
+            continue
+
+        coords = extract_inline_coords(stripped)
+        if coords is None:
+            if current_item is not None and stripped.startswith(("-", "•", "*", "·")):
+                prev_n = current_item.get("notes") or ""
+                current_item["notes"] = f"{prev_n}\n{stripped}".strip()
+            continue
+
+        head_part = stripped.split("(")[0].strip() if "(" in stripped else stripped
+        clean_title = clean_extracted_place_name(head_part)
+        if not clean_title or is_junk_non_place_entity(clean_title):
+            continue
+
+        walk_t = _normalize_hhmm(stripped[:16])
+        is_opt = in_optional_block or bool(
+            re.search(r"\b(альтернатив|опциональн|на\s+случай\s+дождя|optional)\w*", stripped, re.I)
+        )
+        cat = "transport" if "[транспорт]" in stripped.lower() else "sight"
+        matched_pl = _match_existing_place_by_coords_or_name(
+            clean_title, None, coords, places_by_id
+        )
+        current_item = {
+            "day_number": section.day_number,
+            "name": clean_title,
+            "local_name": None,
+            "matched_place_id": matched_pl.id if matched_pl else None,
+            "lat": coords[0],
+            "lng": coords[1],
+            "walk_time_hint": walk_t,
+            "is_booked_slot": is_explicitly_booked_time_slot(False, True, stripped),
+            "is_optional": is_opt,
+            "category": cat,
+            "notes": stripped,
+        }
+        items.append(current_item)
+
+    return items
 
 
-def _deterministic_fallback_schedule_parse(
+async def _parse_schedule_document_by_day_sections(
     extracted_text: str,
+    inline_doc: tuple[str, bytes] | None,
     trip_days: list[TripDay],
     places: list[Place],
-) -> list[dict[str, Any]]:
-    """Резервный парсер расписания без LLM по маркерам `День N` / `Day N` / датам и строкам пунктов."""
-    if not extracted_text.strip() or not trip_days:
-        return []
-
-    date_to_day_num = {d.trip_date: int(d.day_number) for d in trip_days}
-    valid_day_nums = {int(d.day_number) for d in trip_days}
+    cat_map: dict[int, list[str]],
+    confirmed_stays_summary: list[str],
+    base_city_name: str | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Разбивает документ на дни и обрабатывает каждый день изолированным вызовом Gemini."""
+    structured = split_schedule_document_by_days(extracted_text, trip_days)
     places_by_id = {int(p.id): p for p in places}
+    places_catalog = [
+        {
+            "id": int(p.id),
+            "name": p.name,
+            "local_name": p.local_name or "",
+            "lat": round(float(p.lat), 5),
+            "lng": round(float(p.lng), 5),
+            "categories": cat_map.get(int(p.id), ["sight"]),
+        }
+        for p in places[:220]
+    ]
 
-    current_day: int | None = int(trip_days[0].day_number)
-    items: list[dict[str, Any]] = []
+    sections = structured.day_sections
+    if not sections and inline_doc is not None and trip_days:
+        sections = [
+            ScheduleDaySection(
+                day_number=int(trip_days[0].day_number),
+                trip_date=trip_days[0].trip_date,
+                header_line=f"День {trip_days[0].day_number}",
+                raw_text=extracted_text,
+            )
+        ]
 
-    day_header_re = re.compile(
-        r"^\s*(?:#+\s*)?(?:день|day|יום)\s*(\d{1,2})\b", re.IGNORECASE
-    )
-    bullet_re = re.compile(r"^\s*(?:[-•*–—]|\d+[.)])\s*(.+)$")
+    all_extracted: list[dict[str, Any]] = []
+    last_llm_err: ScheduleSourceError | None = None
 
-    for raw_line in extracted_text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
+    for idx, sec in enumerate(sections):
+        try:
+            sec_items = await _parse_single_day_section_with_llm(
+                section=sec,
+                places_catalog=places_catalog,
+                embedded_catalog=structured.embedded_places_catalog,
+                confirmed_stays_summary=confirmed_stays_summary,
+                base_city_name=base_city_name,
+                inline_document_arg=(inline_doc if idx == 0 else None),
+            ) if False else await _parse_single_day_section_with_llm(
+                section=sec,
+                places_catalog=places_catalog,
+                embedded_catalog=structured.embedded_places_catalog,
+                confirmed_stays_summary=confirmed_stays_summary,
+                base_city_name=base_city_name,
+                inline_doc=(inline_doc if idx == 0 else None),
+            )
+            all_extracted.extend(sec_items)
+        except ScheduleSourceError as llm_err:
+            last_llm_err = llm_err
+            coord_anchored = _parse_coordinate_anchored_day_section_without_llm(
+                sec, places_by_id
+            )
+            all_extracted.extend(coord_anchored)
 
-        m_day = day_header_re.match(line)
-        if m_day:
-            d_num = int(m_day.group(1))
-            if d_num in valid_day_nums:
-                current_day = d_num
-            continue
+    if not all_extracted and structured.embedded_places_catalog:
+        for emb in structured.embedded_places_catalog:
+            all_extracted.append(
+                {
+                    "day_number": emb.get("day_number") or emb.get("day"),
+                    "name": emb.get("name") or emb.get("title"),
+                    "local_name": emb.get("local_name"),
+                    "lat": emb.get("lat"),
+                    "lng": emb.get("lng"),
+                    "is_optional": bool(emb.get("is_optional", False)),
+                    "category": emb.get("category") or "sight",
+                    "notes": emb.get("notes") or emb.get("description"),
+                }
+            )
 
-        norm_d = normalize_flexible_date_str(line)
-        if norm_d and norm_d in date_to_day_num and len(line) <= 32:
-            current_day = date_to_day_num[norm_d]
-            continue
+    if not all_extracted and last_llm_err is not None:
+        raise last_llm_err
 
-        m_b = bullet_re.match(line)
-        candidate_line = m_b.group(1).strip() if m_b else (line if len(line) <= 120 else "")
-        if not candidate_line or len(candidate_line) < 3:
-            continue
-
-        req_time = _normalize_hhmm(candidate_line)
-        cleaned = re.sub(r"^\s*\d{1,2}[:.]\d{2}\s*(?:[-–—]\s*\d{1,2}[:.]\d{2})?\s*[-–—:]?\s*", "", candidate_line).strip()
-        is_opt = bool(
-            re.search(r"\b(опциональн|альтернатив|запасн|optional|if time)\w*", cleaned, re.I)
-        )
-        notes = None
-        if "—" in cleaned or " - " in cleaned:
-            sep = "—" if "—" in cleaned else " - "
-            head, tail = cleaned.split(sep, 1)
-            if len(head.strip()) >= 3:
-                cleaned = head.strip()
-                notes = tail.strip() or None
-
-        cleaned = re.sub(r"\((?:опциональн|альтернатив|optional)[^)]*\)", "", cleaned, flags=re.I).strip()
-        if len(cleaned) < 3:
-            continue
-
-        matched = _match_place_locally_if_missed_by_llm(cleaned, None, places_by_id)
-        items.append(
-            {
-                "day_number": current_day,
-                "name": cleaned,
-                "local_name": None,
-                "matched_place_id": matched.id if matched else None,
-                "requested_time": req_time,
-                "is_optional": is_opt,
-                "category": "sight",
-                "notes": notes,
-            }
-        )
-    return items
+    return all_extracted, structured.intro_logistics_notes
 
 
 async def build_schedule_import_preview(
@@ -419,6 +611,7 @@ async def build_schedule_import_preview(
     content_type: str | None = None,
 ) -> dict[str, Any]:
     """Строит полный предпросмотр (`Preview`) автораспределения расписания по дням без записи в БД."""
+    _ = trip_dir
     trip_days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
     if not trip_days:
         raise ScheduleSourceError("В поездке еще не созданы календарные дни.")
@@ -439,19 +632,27 @@ async def build_schedule_import_preview(
     days_by_num = {int(d.day_number): d for d in trip_days}
     days_by_date = {d.trip_date: d for d in trip_days}
 
+    confirmed_stays_by_night = _collect_confirmed_accommodation_by_night(db)
+    confirmed_stays_summary = [
+        f"{bk.title} ({bk.start_datetime[:10]}..{(bk.end_datetime or '')[:10]})"
+        for bk in db.query(Booking)
+        .filter(Booking.booking_type == "accommodation", Booking.status == "confirmed")
+        .all()
+    ]
+
     locks_by_place_id, all_locks = _collect_reservation_locks(
         db=db,
         days_by_date=days_by_date,
         places_by_id=places_by_id,
     )
 
-    raw_items = await _parse_schedule_items_with_llm(
-        trip_dir=trip_dir,
+    raw_items, intro_logistics_notes = await _parse_schedule_document_by_day_sections(
         extracted_text=extracted_text,
         inline_doc=inline_doc,
         trip_days=trip_days,
         places=all_places,
         cat_map=cat_map,
+        confirmed_stays_summary=confirmed_stays_summary,
         base_city_name=base_city_name,
     )
 
@@ -462,10 +663,34 @@ async def build_schedule_import_preview(
     optional_count = 0
 
     for idx, raw in enumerate(raw_items):
-        name = str(raw.get("name") or "").strip()
-        if not name:
+        raw_name_str = str(raw.get("name") or "").strip()
+        if not raw_name_str or is_junk_non_place_entity(raw_name_str):
+            # Если LLM все же выдал пояснительную фразу отдельным элементом — приклеиваем к предыдущей точке того же дня!
+            if raw_name_str and normalized_items:
+                prev_it = normalized_items[-1]
+                prev_it["notes"] = _append_note_safely(prev_it.get("notes"), raw_name_str)
             continue
-        local_name = str(raw.get("local_name") or "").strip() or None
+
+        inline_xy = extract_inline_coords(raw_name_str) or extract_inline_coords(
+            str(raw.get("notes") or "")
+        )
+        explicit_lat = raw.get("lat")
+        explicit_lng = raw.get("lng")
+        item_coords: tuple[float, float] | None = None
+        if explicit_lat is not None and explicit_lng is not None:
+            try:
+                lat_f, lng_f = float(explicit_lat), float(explicit_lng)
+                if -90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0 and (abs(lat_f) >= 1.0 or abs(lng_f) >= 1.0):
+                    item_coords = (lat_f, lng_f)
+            except (TypeError, ValueError):
+                item_coords = None
+        if item_coords is None and inline_xy is not None:
+            item_coords = inline_xy
+
+        name = clean_extracted_place_name(raw_name_str)
+        if not name or is_junk_non_place_entity(name):
+            continue
+        local_name = clean_extracted_place_name(str(raw.get("local_name") or "")) or None
 
         raw_day = raw.get("day_number")
         doc_day_num: int | None = None
@@ -478,9 +703,27 @@ async def build_schedule_import_preview(
                 doc_day_num = None
 
         is_optional = bool(raw.get("is_optional")) or (doc_day_num is None)
-        req_time = _normalize_hhmm(raw.get("requested_time"))
+        walk_time_hint = _normalize_hhmm(
+            raw.get("walk_time_hint") or raw.get("requested_time")
+        )
         category = _sanitize_category(raw.get("category"))
         notes = str(raw.get("notes") or "").strip() or None
+
+        day_trip_date = days_by_num[doc_day_num].trip_date if doc_day_num in days_by_num else None
+        if _is_rejected_accommodation_for_day(
+            category=category,
+            item_name=name,
+            item_local_name=local_name,
+            item_coords=item_coords,
+            day_trip_date=day_trip_date,
+            confirmed_stays_by_night=confirmed_stays_by_night,
+        ):
+            # Отвергнутый в старом тексте вариант ночлега (когда на эту дату есть другая подтвержденная бронь жилья)
+            continue
+
+        if walk_time_hint:
+            hint_prefix = f"Ориентир по времени в плане: ~{walk_time_hint}"
+            notes = _append_note_safely(notes, hint_prefix)
 
         matched_pid: int | None = None
         if raw.get("matched_place_id") is not None:
@@ -492,19 +735,14 @@ async def build_schedule_import_preview(
                 matched_pid = None
 
         if matched_pid is None:
-            fallback_match = _match_place_locally_if_missed_by_llm(
-                name, local_name, places_by_id
+            fallback_match = _match_existing_place_by_coords_or_name(
+                name, local_name, item_coords, places_by_id
             )
             if fallback_match is not None:
                 matched_pid = fallback_match.id
 
         matched_place = places_by_id.get(matched_pid) if matched_pid else None
         display_title = matched_place.name if matched_place else name
-
-        if matched_pid is not None:
-            matched_existing_ids.add(matched_pid)
-        else:
-            new_places_keys.add((local_name or name).lower())
 
         lock = _match_lock_for_item(
             matched_place_id=matched_pid,
@@ -517,19 +755,29 @@ async def build_schedule_import_preview(
             matched_pid = lock.place_id
             matched_place = places_by_id[matched_pid]
             display_title = matched_place.name
+
+        if matched_pid is not None:
             matched_existing_ids.add(matched_pid)
+        else:
+            new_places_keys.add((local_name or name).lower())
+
+        # Жесткий слот fixed_time_slot ставится ТОЛЬКО для купленных билетов / подтвержденных броней!
+        explicit_booked = is_explicitly_booked_time_slot(
+            has_db_lock=(lock is not None and bool(lock.slot_time)),
+            llm_is_booked_flag=bool(raw.get("is_booked_slot")),
+            notes_or_context=f"{raw_name_str} {notes or ''}",
+        )
 
         effective_day_num = None if is_optional else doc_day_num
-        effective_slot_time = req_time
+        fixed_slot_to_apply: str | None = walk_time_hint if explicit_booked else None
         override_kind: str | None = None
         override_message: str | None = None
 
         if lock is not None:
             is_optional = False
             if doc_day_num is not None and doc_day_num != lock.day_number:
-                # Сценарий А: Конфликт дня — безусловный приоритет у купленного билета / подтвержденной брони
                 effective_day_num = lock.day_number
-                effective_slot_time = lock.slot_time
+                fixed_slot_to_apply = lock.slot_time
                 override_kind = "day_conflict"
                 time_part = f" в {lock.slot_time}" if lock.slot_time else ""
                 override_message = (
@@ -551,10 +799,9 @@ async def build_schedule_import_preview(
                     }
                 )
             else:
-                # Сценарий Б: День совпадает (или в документе день не был указан), фиксируем точный слот из билета
                 effective_day_num = lock.day_number
-                if lock.slot_time and req_time != lock.slot_time:
-                    effective_slot_time = lock.slot_time
+                fixed_slot_to_apply = lock.slot_time
+                if lock.slot_time and walk_time_hint and walk_time_hint != lock.slot_time:
                     override_kind = "time_locked"
                     override_message = (
                         f"«{display_title}»: время закреплено по купленному билету ({lock.slot_time})"
@@ -572,8 +819,6 @@ async def build_schedule_import_preview(
                             "message": override_message,
                         }
                     )
-                else:
-                    effective_slot_time = lock.slot_time or req_time
 
         if is_optional:
             optional_count += 1
@@ -586,10 +831,12 @@ async def build_schedule_import_preview(
                 "local_name": local_name,
                 "matched_place_id": matched_pid,
                 "is_new_place": matched_pid is None,
+                "lat": item_coords[0] if item_coords else None,
+                "lng": item_coords[1] if item_coords else None,
                 "doc_day_number": doc_day_num,
                 "target_day_number": effective_day_num,
-                "requested_time": req_time,
-                "fixed_time_slot": effective_slot_time if (lock and lock.slot_time) else req_time,
+                "requested_time": walk_time_hint,
+                "fixed_time_slot": fixed_slot_to_apply,
                 "is_locked_by_booking": lock is not None,
                 "override_kind": override_kind,
                 "override_message": override_message,
@@ -601,7 +848,7 @@ async def build_schedule_import_preview(
 
     if not normalized_items:
         raise ScheduleSourceError(
-            "В загруженном документе не найдено ни одной локации для распределения по дням."
+            "В загруженном документе не найдено реальных географических локаций для распределения по дням."
         )
 
     days_preview: list[dict[str, Any]] = []
@@ -635,6 +882,8 @@ async def build_schedule_import_preview(
 
     return {
         "source_label": source_label,
+        "intro_logistics_saved": bool(intro_logistics_notes),
+        "intro_logistics_notes": intro_logistics_notes[:6000] if intro_logistics_notes else None,
         "total_items_count": len(normalized_items),
         "matched_existing_count": len(matched_existing_ids),
         "new_places_to_create_count": len(new_places_keys),
@@ -652,8 +901,19 @@ async def _geocode_new_schedule_place(
     base_city_name: str | None,
     base_lat: float,
     base_lng: float,
+    explicit_coords: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
-    """Однократно определяет координаты новой точки из документа (сначала кэш / `Quota Guard` Google Places, затем бесплатный Nominatim OSM)."""
+    """Определяет координаты новой точки: если в тексте уже даны `(lat, lng)` — возвращает их за `0` сетевых запросов!"""
+    if explicit_coords is not None:
+        return {
+            "lat": explicit_coords[0],
+            "lng": explicit_coords[1],
+            "google_place_id": None,
+            "address": None,
+            "official_website": None,
+            "google_maps_url": f"https://www.google.com/maps/search/?api=1&query={explicit_coords[0]},{explicit_coords[1]}",
+        }
+
     query_str = f"{search_name} {base_city_name or ''}".strip()
     try:
         g_results = await search_google_places_text(
@@ -679,7 +939,6 @@ async def _geocode_new_schedule_place(
                 "google_maps_url": top.get("google_maps_url") or None,
             }
 
-    # Бесплатный фоллбэк через OpenStreetMap Nominatim Search (0 платных квот)
     try:
         headers = {"User-Agent": OSM_USER_AGENT}
         async with create_ipv4_async_client(timeout=5.5) as client:
@@ -729,14 +988,36 @@ def _append_note_safely(existing_notes: str | None, new_note: str | None) -> str
     return f"{cur}\n{clean_new}"
 
 
+def _persist_intro_logistics_to_context_md(trip_dir: Path | None, intro_notes: str | None) -> None:
+    """Сохраняет общие бытовые и транспортные советы из шапки документа в `context.md` поездки (а НЕ в точки Дня 1!)."""
+    if trip_dir is None or not intro_notes or len(intro_notes.strip()) < 20:
+        return
+    ctx_path = trip_dir / "context.md"
+    snippet = intro_notes.strip()[:4500]
+    marker = "## Общая логистика и советы из загруженного расписания"
+    existing = ctx_path.read_text(encoding="utf-8") if ctx_path.exists() else ""
+    if snippet[:120] in existing:
+        return
+    if marker in existing:
+        base_part = existing.split(marker)[0].rstrip()
+        updated = f"{base_part}\n\n{marker}\n\n{snippet}\n"
+    else:
+        updated = f"{existing.rstrip()}\n\n{marker}\n\n{snippet}\n".lstrip()
+    ctx_path.write_text(updated, encoding="utf-8")
+
+
 async def apply_schedule_import_plan(
     db: Session,
     items: list[dict[str, Any]],
     apply_mode: str = "append",
+    trip_dir: Path | None = None,
+    intro_logistics_notes: str | None = None,
 ) -> dict[str, Any]:
     """Применяет разобранный план расписания к `places`, `day_stops` и `TripDay.schedule_warnings_json` строго в `Draft Leg Mode` (`0` Routes API)."""
     if not items:
         raise ScheduleSourceError("Список пунктов для применения к маршруту пуст.")
+
+    _persist_intro_logistics_to_context_md(trip_dir, intro_logistics_notes)
 
     mode = "rebuild" if apply_mode == "rebuild" else "append"
     settings = db.query(TripSettings).first()
@@ -747,6 +1028,7 @@ async def apply_schedule_import_plan(
     trip_days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
     days_by_num = {int(d.day_number): d for d in trip_days}
     days_by_date = {d.trip_date: d for d in trip_days}
+    confirmed_stays_by_night = _collect_confirmed_accommodation_by_night(db)
 
     all_places = db.query(Place).all()
     places_by_id = {int(p.id): p for p in all_places}
@@ -765,16 +1047,29 @@ async def apply_schedule_import_plan(
     resolved_entries: list[dict[str, Any]] = []
     warnings_by_day_num: dict[int, list[dict[str, Any]]] = {d.day_number: [] for d in trip_days}
 
-    # 1. Резолв или однократное создание недостающих мест в справочнике `places`
-    for raw in items:
-        name = str(raw.get("name") or "").strip()
-        if not name:
+    for order_pos, raw in enumerate(items):
+        raw_name = str(raw.get("name") or "").strip()
+        if not raw_name or is_junk_non_place_entity(raw_name):
             continue
-        local_name = str(raw.get("local_name") or "").strip() or None
+        name = clean_extracted_place_name(raw_name)
+        if not name or is_junk_non_place_entity(name):
+            continue
+        local_name = clean_extracted_place_name(str(raw.get("local_name") or "")) or None
         category = _sanitize_category(raw.get("category"))
         notes = str(raw.get("notes") or "").strip() or None
         is_optional = bool(raw.get("is_optional"))
-        req_time = _normalize_hhmm(raw.get("requested_time"))
+        walk_time_hint = _normalize_hhmm(raw.get("requested_time") or raw.get("walk_time_hint"))
+
+        explicit_coords: tuple[float, float] | None = None
+        if raw.get("lat") is not None and raw.get("lng") is not None:
+            try:
+                lat_f, lng_f = float(raw["lat"]), float(raw["lng"])
+                if -90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0 and (abs(lat_f) >= 1.0 or abs(lng_f) >= 1.0):
+                    explicit_coords = (lat_f, lng_f)
+            except (TypeError, ValueError):
+                explicit_coords = None
+        if explicit_coords is None:
+            explicit_coords = extract_inline_coords(f"{raw_name} {notes or ''}")
 
         doc_day_num: int | None = None
         if raw.get("doc_day_number") is not None:
@@ -792,6 +1087,17 @@ async def apply_schedule_import_plan(
             except (TypeError, ValueError):
                 doc_day_num = None
 
+        day_trip_date = days_by_num[doc_day_num].trip_date if doc_day_num in days_by_num else None
+        if _is_rejected_accommodation_for_day(
+            category=category,
+            item_name=name,
+            item_local_name=local_name,
+            item_coords=explicit_coords,
+            day_trip_date=day_trip_date,
+            confirmed_stays_by_night=confirmed_stays_by_night,
+        ):
+            continue
+
         place: Place | None = None
         raw_pid = raw.get("matched_place_id")
         if raw_pid is not None:
@@ -801,7 +1107,9 @@ async def apply_schedule_import_plan(
                 place = None
 
         if place is None:
-            place = _match_place_locally_if_missed_by_llm(name, local_name, places_by_id)
+            place = _match_existing_place_by_coords_or_name(
+                name, local_name, explicit_coords, places_by_id
+            )
 
         if place is not None:
             matched_places_count += 1
@@ -820,17 +1128,20 @@ async def apply_schedule_import_plan(
                     base_city_name=base_city_name,
                     base_lat=base_lat,
                     base_lng=base_lng,
+                    explicit_coords=explicit_coords,
                 )
-                # Если геокодер вернул google_place_id или координаты уже существующей в БД точки — склеиваем!
                 merged_existing = next(
                     (
                         p
                         for p in places_by_id.values()
                         if (geo["google_place_id"] and p.google_place_id == geo["google_place_id"])
                         or (
-                            geo["lat"] != base_lat
-                            and haversine_meters(p.lat, p.lng, geo["lat"], geo["lng"]) <= 45.0
-                            and _fuzzy_similarity(p.name, local_name or name) >= 0.55
+                            (explicit_coords is not None or geo["lat"] != base_lat)
+                            and haversine_meters(p.lat, p.lng, geo["lat"], geo["lng"]) <= 75.0
+                            and (
+                                explicit_coords is not None
+                                or _fuzzy_similarity(p.name, local_name or name) >= 0.55
+                            )
                         )
                     ),
                     None,
@@ -891,7 +1202,6 @@ async def apply_schedule_import_plan(
                     created_new_cache[dedup_key] = place
                     created_places_count += 1
 
-        # Повторно проверяем замок подтвержденной брони / купленного билета для реального place.id
         lock = _match_lock_for_item(
             matched_place_id=place.id,
             item_name=name,
@@ -900,13 +1210,22 @@ async def apply_schedule_import_plan(
             all_locks=all_locks,
         )
 
+        # Строго: fixed_time_slot передается ТОЛЬКО если он пришел как подтвержденный билетный слот (НЕ из walk_time_hint!)
+        incoming_fixed_slot = _normalize_hhmm(raw.get("fixed_time_slot"))
+        if incoming_fixed_slot and not is_explicitly_booked_time_slot(
+            has_db_lock=(lock is not None and bool(lock.slot_time)),
+            llm_is_booked_flag=bool(raw.get("is_booked_slot")) or bool(raw.get("is_locked_by_booking")),
+            notes_or_context=f"{raw_name} {notes or ''}",
+        ):
+            incoming_fixed_slot = None
+
         target_day_num = None if is_optional else doc_day_num
-        fixed_slot = req_time
+        fixed_slot = incoming_fixed_slot
 
         if lock is not None:
             is_optional = False
             target_day_num = lock.day_number
-            fixed_slot = lock.slot_time or req_time
+            fixed_slot = lock.slot_time
             if doc_day_num is not None and doc_day_num != lock.day_number:
                 time_part = f" в {lock.slot_time}" if lock.slot_time else ""
                 warnings_by_day_num[doc_day_num].append(
@@ -926,7 +1245,7 @@ async def apply_schedule_import_plan(
                         ),
                     }
                 )
-            elif lock.slot_time and req_time != lock.slot_time:
+            elif lock.slot_time and walk_time_hint and walk_time_hint != lock.slot_time:
                 warnings_by_day_num[lock.day_number].append(
                     {
                         "id": f"sched-ovr-{uuid.uuid4().hex[:10]}",
@@ -945,6 +1264,8 @@ async def apply_schedule_import_plan(
 
         resolved_entries.append(
             {
+                "doc_order": order_pos,
+                "walk_time_hint": walk_time_hint,
                 "place": place,
                 "is_optional": is_optional,
                 "target_day_number": target_day_num,
@@ -953,8 +1274,8 @@ async def apply_schedule_import_plan(
             }
         )
 
-    # 2. Если выбран режим `rebuild`, очищаем в затрагиваемых днях только обычные незаблокированные точки,
-    #    строго сохраняя якорные брони и все купленные билеты!
+    # 2. В режиме `rebuild` полностью очищаем предыдущие черновые `day_stops` и старые `schedule_warnings_json`
+    #    во ВСЕХ днях поездки, сохраняя только якорные брони и жесткие слоты реально купленных билетов!
     locked_place_day_pairs = {
         (lk.place_id, lk.day_number)
         for lk in all_locks
@@ -963,13 +1284,8 @@ async def apply_schedule_import_plan(
     touched_days: set[int] = set()
 
     if mode == "rebuild":
-        days_with_doc_items = {
-            int(e["target_day_number"])
-            for e in resolved_entries
-            if not e["is_optional"] and e["target_day_number"] in days_by_num
-        }
-        for d_num in days_with_doc_items:
-            d_obj = days_by_num[d_num]
+        for d_num, d_obj in days_by_num.items():
+            d_obj.schedule_warnings_json = "[]"
             existing_stops = db.query(DayStop).filter(DayStop.day_id == d_obj.id).all()
             for st in existing_stops:
                 is_anchor = st.stop_role in ("anchor_start", "anchor_end") or st.booking_id is not None
@@ -982,7 +1298,8 @@ async def apply_schedule_import_plan(
             touched_days.add(d_num)
         db.flush()
 
-    # 3. Добавление точек по дням в хронологическом порядке (с защитой купленных fixed_time_slot)
+    # 3. Добавление точек по дням с сортировкой по ориентировочному времени прогулки (`walk_time_hint` / `fixed_time_slot`),
+    #    но БЕЗ записи ориентировочного времени в `DayStop.fixed_time_slot`!
     assigned_stops_count = 0
     for d_num, d_obj in days_by_num.items():
         day_entries = [
@@ -990,6 +1307,14 @@ async def apply_schedule_import_plan(
             for e in resolved_entries
             if not e["is_optional"] and e["target_day_number"] == d_num
         ]
+        # Если в документе указаны ориентировочные часы прогулки (14:30, 15:30, 19:00), сортируем по ним хронологически
+        day_entries.sort(
+            key=lambda e: (
+                0 if (e["fixed_time_slot"] or e["walk_time_hint"]) else 1,
+                parse_hhmm_to_minutes(e["fixed_time_slot"] or e["walk_time_hint"] or "23:59"),
+                e["doc_order"],
+            )
+        )
         if day_entries:
             touched_days.add(d_num)
 
@@ -1006,14 +1331,13 @@ async def apply_schedule_import_plan(
         for entry in day_entries:
             pl: Place = entry["place"]
             slot_val: str | None = entry["fixed_time_slot"]
-            stop_role = (
-                "meal"
-                if pl.layer_category in ("meal", "snack")
-                else "visit"
-            )
+            stop_role = "meal" if pl.layer_category in ("meal", "snack") else "visit"
+
             if pl.id in existing_by_place_id:
                 ex_st = existing_by_place_id[pl.id]
-                if slot_val and (entry["is_locked_by_booking"] or not ex_st.fixed_time_slot):
+                if entry["is_locked_by_booking"] and slot_val:
+                    ex_st.fixed_time_slot = slot_val
+                elif mode == "rebuild" and not entry["is_locked_by_booking"]:
                     ex_st.fixed_time_slot = slot_val
                 continue
 
@@ -1031,14 +1355,12 @@ async def apply_schedule_import_plan(
             existing_by_place_id[pl.id] = new_st
             assigned_stops_count += 1
 
-        # Гарантируем, что все точки с fixed_time_slot в этом дне упорядочены хронологически относительно друг друга
         if len(current_stops) > 1 and any(st.fixed_time_slot for st in current_stops):
             current_stops = _reorder_preserving_chronological_fixed_slots(current_stops)
             for new_idx, st in enumerate(current_stops):
                 st.order_index = new_idx
             db.flush()
 
-        # Сохраняем информационные пометки о приоритете броней в `TripDay.schedule_warnings_json`
         if warnings_by_day_num.get(d_num):
             touched_days.add(d_num)
             try:
@@ -1056,7 +1378,6 @@ async def apply_schedule_import_plan(
 
     db.flush()
 
-    # 4. Пересчет таймлайнов всех затронутых дней СТРОГО в черновом режиме (`allow_external_routes_api=False` -> 0 вызовов Routes API!)
     for d_num in sorted(touched_days):
         await recalculate_city_day_timeline(
             db=db,
@@ -1083,23 +1404,17 @@ def _reorder_preserving_chronological_fixed_slots(stops: list[DayStop]) -> list[
     middle = [s for s in stops if s.stop_role not in ("anchor_start", "anchor_end")]
 
     slotted = [s for s in middle if s.fixed_time_slot]
-    if len(slotted) <= 1 and not (slotted and middle and not middle[0].fixed_time_slot):
-        # Если только один слот и нет инверсий — все равно аккуратно ставим ранний утренний слот в начало, если он <= 10:30
-        pass
-
     slotted_sorted = sorted(
         slotted,
         key=lambda s: parse_hhmm_to_minutes(s.fixed_time_slot or "12:00"),
     )
     free_stops = [s for s in middle if not s.fixed_time_slot]
 
-    # Сохраняем относительный порядок свободных точек, но точки со слотом гарантированно идут по возрастанию времени
     slot_positions = [i for i, s in enumerate(middle) if s.fixed_time_slot]
     rebuilt_middle = list(middle)
     for pos, sl_stop in zip(slot_positions, slotted_sorted):
         rebuilt_middle[pos] = sl_stop
 
-    # Если утренний билет (например 09:00..10:30) оказался в хвосте после нескольких свободных точек — поднимаем его ближе к началу
     if len(slotted_sorted) == 1 and free_stops:
         only_slot = slotted_sorted[0]
         slot_min = parse_hhmm_to_minutes(only_slot.fixed_time_slot or "12:00")
@@ -1131,3 +1446,106 @@ def dismiss_day_schedule_warning(
     trip_day.schedule_warnings_json = json.dumps(filtered, ensure_ascii=False)
     db.commit()
     return filtered
+
+
+async def clear_city_day_stops(
+    db: Session,
+    trip_day: TripDay,
+    keep_purchased_tickets: bool = True,
+) -> int:
+    """Очищает остановки выбранного дня (`day_stops`), сохраняя места в пуле опций и (опционально) купленные билетные слоты."""
+    locked_place_ids: set[int] = set()
+    if keep_purchased_tickets:
+        tickets = (
+            db.query(Ticket)
+            .filter(
+                Ticket.status == "purchased",
+                Ticket.slot_date == trip_day.trip_date,
+            )
+            .all()
+        )
+        locked_place_ids = {int(t.place_id) for t in tickets if t.place_id is not None}
+
+    stops = (
+        db.query(DayStop)
+        .filter(DayStop.day_id == trip_day.id)
+        .order_by(DayStop.order_index.asc(), DayStop.id.asc())
+        .all()
+    )
+    removed_count = 0
+    remaining: list[DayStop] = []
+    for st in stops:
+        if keep_purchased_tickets and st.place_id is not None and st.place_id in locked_place_ids:
+            remaining.append(st)
+            continue
+        db.delete(st)
+        removed_count += 1
+
+    for idx, st in enumerate(remaining):
+        st.order_index = idx
+
+    trip_day.schedule_warnings_json = "[]"
+    db.flush()
+    await recalculate_city_day_timeline(db, trip_day, allow_external_routes_api=False)
+    db.commit()
+    return removed_count
+
+
+async def reset_trip_schedule_import(
+    db: Session,
+    delete_imported_places: bool = True,
+    keep_purchased_tickets: bool = True,
+) -> dict[str, int]:
+    """Сбрасывает последствия импорта расписания по всей поездке (очищает черновые `day_stops`, пометки и точки `source='schedule_doc'`)."""
+    purchased_place_ids = {
+        int(t.place_id)
+        for t in db.query(Ticket).filter(Ticket.status == "purchased").all()
+        if t.place_id is not None
+    }
+    days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
+    days_by_date = {d.trip_date: d for d in days}
+
+    locked_pairs: set[tuple[int, int]] = set()
+    if keep_purchased_tickets:
+        for t in db.query(Ticket).filter(Ticket.status == "purchased").all():
+            if t.place_id is not None and t.slot_date and t.slot_date[:10] in days_by_date:
+                locked_pairs.add((int(t.place_id), int(days_by_date[t.slot_date[:10]].id)))
+
+    removed_stops = 0
+    for d in days:
+        d.schedule_warnings_json = "[]"
+        d_stops = (
+            db.query(DayStop)
+            .filter(DayStop.day_id == d.id)
+            .order_by(DayStop.order_index.asc(), DayStop.id.asc())
+            .all()
+        )
+        kept_stops: list[DayStop] = []
+        for st in d_stops:
+            if keep_purchased_tickets and st.place_id is not None and (int(st.place_id), int(d.id)) in locked_pairs:
+                kept_stops.append(st)
+                continue
+            db.delete(st)
+            removed_stops += 1
+        for idx, st in enumerate(kept_stops):
+            st.order_index = idx
+        db.flush()
+
+    removed_places = 0
+    if delete_imported_places:
+        sched_places = db.query(Place).filter(Place.source == "schedule_doc").all()
+        for pl in sched_places:
+            if pl.id in purchased_place_ids:
+                continue
+            db.delete(pl)
+            removed_places += 1
+        db.flush()
+
+    for d in days:
+        await recalculate_city_day_timeline(db, d, allow_external_routes_api=False)
+
+    db.commit()
+    return {
+        "removed_stops_count": removed_stops,
+        "removed_places_count": removed_places,
+    }

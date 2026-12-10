@@ -345,4 +345,91 @@ describe("Этап 9 — Портальный поповер Отель без �
       expect(dismissSpy).toHaveBeenCalledWith("sched-ovr-1");
     });
   });
+
+  it("поддерживает кнопки Сбросить импорт расписания в ScheduleImportPanel и Очистить день в CityDayTimelineTab", async () => {
+    const resetSpy = vi
+      .spyOn(importsApi, "resetTripScheduleImportApi")
+      .mockResolvedValue({
+        removed_stops_count: 14,
+        removed_places_count: 8,
+        context: null,
+      });
+    const onAppliedSpy = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <ScheduleImportPanel
+        tripSlug="demo-trip"
+        activeDayNumber={1}
+        onScheduleApplied={onAppliedSpy}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId("schedule-reset-open-btn"));
+    expect(
+      screen.getByTestId("schedule-reset-confirm-box")
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("schedule-reset-confirm-btn"));
+    await waitFor(() => {
+      expect(resetSpy).toHaveBeenCalledWith("demo-trip", {
+        delete_imported_places: true,
+        keep_purchased_tickets: true,
+        active_day_number: 1,
+      });
+      expect(onAppliedSpy).toHaveBeenCalledTimes(1);
+    });
+
+    const clearDaySpy = vi.fn().mockResolvedValue(undefined);
+    render(
+      <CityDayTimelineTab
+        dayNumber={1}
+        allDayNumbers={[1, 2]}
+        dayStartTime={null}
+        stops={[
+          {
+            id: 501,
+            day_id: 1,
+            place_id: 10,
+            booking_id: null,
+            title: "Площадь Плебишито",
+            lat: 40.8358,
+            lng: 14.2486,
+            order_index: 0,
+            stop_role: "visit",
+            planned_duration_min: null,
+            fixed_time_slot: null,
+            calculated_eta: null,
+            calculated_etd: null,
+            local_weather: null,
+            validation_warnings: [],
+            suggested_fixes: [],
+          },
+        ]}
+        legs={[]}
+        placesById={{}}
+        availableViaCandidates={[]}
+        selectedPlaceId={null}
+        onChangeDayStartTime={vi.fn()}
+        onSelectStopFromList={vi.fn()}
+        onOpenPlaceDetail={vi.fn()}
+        onReorderStops={vi.fn()}
+        onUpdateStopMeta={vi.fn()}
+        onDeleteStop={vi.fn()}
+        onChangeLegMode={vi.fn()}
+        onUpdateLegViaPoints={vi.fn()}
+        onOpenLiveNavigation={vi.fn()}
+        onApplySuggestedFix={vi.fn()}
+        onClearDayStops={clearDaySpy}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId("clear-day-stops-btn"));
+    expect(
+      screen.getByTestId("clear-day-stops-confirm-box")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("clear-day-keep-tickets-btn"));
+    await waitFor(() => {
+      expect(clearDaySpy).toHaveBeenCalledWith(true);
+    });
+  });
 });

@@ -48,7 +48,9 @@ from app.services.schedule_doc_importer import (
     ScheduleSourceError,
     apply_schedule_import_plan,
     build_schedule_import_preview,
+    clear_city_day_stops,
     dismiss_day_schedule_warning,
+    reset_trip_schedule_import,
 )
 from app.services.timeline_engine import recalculate_city_day_timeline
 
@@ -630,12 +632,15 @@ async def apply_schedule_import_endpoint(
         )
     apply_mode = str(payload.get("apply_mode") or "append").strip().lower()
     active_day_num = int(payload.get("active_day_number") or 1)
+    intro_notes = payload.get("intro_logistics_notes")
 
     try:
         summary = await apply_schedule_import_plan(
             db=db,
             items=items,
             apply_mode=apply_mode,
+            trip_dir=get_trip_dir(trip_slug),
+            intro_logistics_notes=str(intro_notes) if intro_notes else None,
         )
     except ScheduleSourceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -676,3 +681,74 @@ async def delete_day_schedule_warning_endpoint(
     trip_day = _get_trip_day_or_404(db, day_number)
     dismiss_day_schedule_warning(db, trip_day, warning_id)
     return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
+
+
+@router.delete("/days/{day_number}/stops")
+async def clear_city_day_stops_endpoint(
+    trip_slug: str,
+    day_number: int,
+    keep_purchased_tickets: bool = Query(
+        True,
+        description="Сохранить в дне остановки с реально купленными билетами",
+    ),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Очищает маршрут выбранного дня (возвращая точки в пул опций без их удаления из поездки)."""
+    trip_day = _get_trip_day_or_404(db, day_number)
+    removed = await clear_city_day_stops(
+        db=db,
+        trip_day=trip_day,
+        keep_purchased_tickets=keep_purchased_tickets,
+    )
+    log_audit(
+        db,
+        "Марина",
+        "day_stops_clear",
+        f"Очищен план Дня {day_number} ({trip_slug}): убрано остановок {removed}, keep_tickets={keep_purchased_tickets}",
+    )
+    ctx = await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
+    return {
+        "removed_stops_count": removed,
+        "context": ctx,
+    }
+
+
+@router.post("/schedule-import/reset")
+async def reset_schedule_import_endpoint(
+    trip_slug: str,
+    payload: Optional[dict[str, Any]] = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Полностью сбрасывает импортированное расписание по дням и удаляет точки `source='schedule_doc'` (сохраняя купленные билеты и список карты)."""
+    body = payload or {}
+    delete_places = bool(body.get("delete_imported_places", True))
+    keep_tickets = bool(body.get("keep_purchased_tickets", True))
+    active_day_num = int(body.get("active_day_number") or 1)
+
+    summary = await reset_trip_schedule_import(
+        db=db,
+        delete_imported_places=delete_places,
+        keep_purchased_tickets=keep_tickets,
+    )
+    log_audit(
+        db,
+        "Марина",
+        "schedule_import_reset",
+        (
+            f"Сброшен импорт расписания ({trip_slug}): убрано остановок {summary['removed_stops_count']}, "
+            f"удалено точек расписания {summary['removed_places_count']}"
+        ),
+    )
+    target_day = (
+        db.query(TripDay).filter(TripDay.day_number == active_day_num).first()
+        or db.query(TripDay).order_by(TripDay.day_number.asc()).first()
+    )
+    ctx = (
+        await _build_full_day_context_response(db, target_day, allow_external_routes_api=False)
+        if target_day
+        else None
+    )
+    return {
+        **summary,
+        "context": ctx,
+    }

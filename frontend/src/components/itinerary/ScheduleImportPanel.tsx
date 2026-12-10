@@ -17,11 +17,13 @@ import {
   Link2,
   Loader2,
   Lock,
+  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import {
   applyTripScheduleImport,
   previewTripScheduleImport,
+  resetTripScheduleImportApi,
 } from "../../services/ticketsAndImportsApi";
 import { ScheduleImportPreviewResponse } from "../../types/cityMode";
 import { extractApiErrorMessage } from "../../utils/apiError";
@@ -51,9 +53,12 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
   const [preview, setPreview] = useState<ScheduleImportPreviewResponse | null>(
     null
   );
-  const [busyStage, setBusyStage] = useState<"preview" | "apply" | null>(null);
+  const [busyStage, setBusyStage] = useState<
+    "preview" | "apply" | "reset" | null
+  >(null);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [inlineError, setInlineError] = useState<string | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const isLocked = externalBusy || busyStage !== null;
   const hasAnySource = Boolean(
@@ -98,6 +103,7 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
         items: preview.items,
         apply_mode: applyMode,
         active_day_number: activeDayNumber,
+        intro_logistics_notes: preview.intro_logistics_notes || null,
       });
       const overridesInfo =
         res.booking_overrides_applied > 0
@@ -126,12 +132,84 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
       data-testid="schedule-import-panel"
       className="p-3 rounded-xl bg-surface border border-border space-y-2.5 text-xs"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5 font-bold text-foreground">
           <CalendarDays className="w-3.5 h-3.5 text-primary shrink-0" />
           <span>Расписание по дням (Текст, .docx, .pdf, Google Docs)</span>
         </div>
+        <button
+          type="button"
+          disabled={isLocked}
+          data-testid="schedule-reset-open-btn"
+          onClick={() => setConfirmResetOpen((v) => !v)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px] font-semibold disabled:opacity-50"
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>Сбросить импорт расписания</span>
+        </button>
       </div>
+
+      {confirmResetOpen && (
+        <div
+          data-testid="schedule-reset-confirm-box"
+          className="p-2.5 rounded-xl bg-card border border-amber-500/40 space-y-2"
+        >
+          <p className="text-[11px] text-foreground leading-snug">
+            Очистить черновые остановки расписания во всех днях и удалить точки,
+            созданные только из текста расписания? Оригинальный список Google
+            Maps, подтвержденные отели и купленные билеты сохранятся.
+          </p>
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              disabled={isLocked}
+              onClick={() => setConfirmResetOpen(false)}
+              className="px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-semibold text-[11px]"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              disabled={isLocked}
+              data-testid="schedule-reset-confirm-btn"
+              onClick={async () => {
+                setBusyStage("reset");
+                setInlineError(null);
+                setStatusText("Очищаем черновой импорт расписания...");
+                try {
+                  const res = await resetTripScheduleImportApi(tripSlug, {
+                    delete_imported_places: true,
+                    keep_purchased_tickets: true,
+                    active_day_number: activeDayNumber,
+                  });
+                  setConfirmResetOpen(false);
+                  setPreview(null);
+                  await onScheduleApplied(
+                    `Импорт расписания сброшен: убрано остановок ${res.removed_stops_count}, удалено текстовых точек ${res.removed_places_count} (купленные билеты и точки карты сохранены)`
+                  );
+                } catch (e) {
+                  const errMsg = `Не удалось сбросить импорт расписания: ${extractApiErrorMessage(
+                    e
+                  )}`;
+                  setInlineError(errMsg);
+                  onError?.(errMsg);
+                } finally {
+                  setBusyStage(null);
+                  setStatusText(null);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500 text-primary-foreground font-bold text-[11px] disabled:opacity-50"
+            >
+              {busyStage === "reset" ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <RotateCcw className="w-3 h-3" />
+              )}
+              <span>Подтвердить сброс</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       <p className="text-[11px] text-muted-foreground leading-snug">
         Вставьте план по дням, ссылку на документ Google Docs или загрузите файл{" "}

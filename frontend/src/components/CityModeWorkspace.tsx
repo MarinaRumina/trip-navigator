@@ -32,6 +32,7 @@ import {
   runDraftAutoGroupingByDays,
 } from "../services/cityModeApi";
 import {
+  clearCityDayStopsApi,
   dismissDayScheduleWarning,
   fetchTripBookings,
 } from "../services/ticketsAndImportsApi";
@@ -957,6 +958,26 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                     } catch (e) {
                       onNotify(
                         `Не удалось добавить повторное посещение: ${extractApiErrorMessage(
+                          e
+                        )}`
+                      );
+                    }
+                  }}
+                  onClearDayStops={async (keepPurchasedTickets) => {
+                    try {
+                      const res = await clearCityDayStopsApi(
+                        trip.slug,
+                        activeDayNumber,
+                        keepPurchasedTickets
+                      );
+                      setDayContext(res.context);
+                      await loadDaysAndBookings();
+                      onNotify(
+                        `Маршрут Дня ${activeDayNumber} очищен: убрано остановок ${res.removed_stops_count} (места сохранены в Пуле опций)`
+                      );
+                    } catch (e) {
+                      onNotify(
+                        `Не удалось очистить маршрут дня: ${extractApiErrorMessage(
                           e
                         )}`
                       );

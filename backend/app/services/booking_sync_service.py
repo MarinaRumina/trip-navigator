@@ -228,12 +228,36 @@ def _decode_gmail_body(payload: dict[str, Any]) -> str:
     return re.sub(r"\s+", " ", " ".join(texts)).strip()[:7000]
 
 
+def normalize_gcal_all_day_exclusive_end_date(
+    start_obj: dict[str, Any] | None,
+    end_obj: dict[str, Any] | None,
+) -> tuple[str, str, bool]:
+    """Преобразует цельнодневный (`start.date` / `end.date`) интервал Google Calendar из exclusive в реальную дату выезда (`end.date - 1 день`)."""
+    s_obj = start_obj or {}
+    e_obj = end_obj or {}
+    start_dt = s_obj.get("dateTime")
+    end_dt = e_obj.get("dateTime")
+    if start_dt or end_dt:
+        return str(start_dt or s_obj.get("date") or ""), str(end_dt or e_obj.get("date") or ""), False
+
+    s_date_raw = str(s_obj.get("date") or "").strip()
+    e_date_raw = str(e_obj.get("date") or "").strip()
+    s_d = _extract_iso_date(s_date_raw)
+    e_d = _extract_iso_date(e_date_raw)
+    if s_d and e_d and e_d > s_d:
+        # В Google Calendar API all-day end.date всегда exclusive:
+        # например, проживание 12..16 декабря хранится как start.date=2026-12-12, end.date=2026-12-17.
+        adjusted_end = (e_d - timedelta(days=1)).isoformat()
+        return s_d.isoformat(), adjusted_end, True
+    return s_date_raw, e_date_raw, bool(s_d)
+
+
 async def fetch_calendar_candidate_items(
     access_token: str,
     start_date_str: str,
     end_date_str: str,
-) -> list[dict[str, str]]:
-    """Запрашивает события Google Calendar в окне `[start_date - 1 день, end_date + 1 день]`."""
+) -> list[dict[str, Any]]:
+    """Запрашивает события Google Calendar в окне `[start_date - 1 день, end_date + 1 день]` с коррекцией exclusive `end.date`."""
     s_dt = (_extract_iso_date(start_date_str) or date.today()) - timedelta(days=1)
     e_dt = (_extract_iso_date(end_date_str) or date.today()) + timedelta(days=1)
     headers = {"Authorization": f"Bearer {access_token}"}
@@ -248,11 +272,11 @@ async def fetch_calendar_candidate_items(
         resp.raise_for_status()
         items = (resp.json() or {}).get("items") or []
 
-    candidates: list[dict[str, str]] = []
+    candidates: list[dict[str, Any]] = []
     booking_keywords = (
         "flight", "hotel", "apartment", "hostel", "resort", "check-in", "booking", "reservation",
         "itinerary", "e-ticket", "ticket", "museum", "gallery", "tour", "admission", "entrance",
-        "airbnb", "agoda", "expedia", "train", "ferry", "airline",
+        "airbnb", "agoda", "expedia", "train", "ferry", "airline", "stay", "suite", "residence", "b&b",
         "wizz", "ryanair", "easyjet", "el al", "lufthansa",
         "рейс", "вылет", "перелет", "отель", "гостиниц", "апартамент", "бронь", "бронирован", "поезд", "билет", "музей",
         "טיסה", "מלון", "דירה", "הזמנה", "רכבת", "כרטיס", "מוזיאון",
@@ -267,13 +291,28 @@ async def fetch_calendar_candidate_items(
         combined_low = f"{summary} {desc} {loc}".lower()
         if not any(kw in combined_low for kw in booking_keywords):
             continue
-        start_val = (ev.get("start") or {}).get("dateTime") or (ev.get("start") or {}).get("date") or ""
-        end_val = (ev.get("end") or {}).get("dateTime") or (ev.get("end") or {}).get("date") or ""
+        start_val, end_val, is_all_day = normalize_gcal_all_day_exclusive_end_date(
+            ev.get("start"), ev.get("end")
+        )
+        date_hint = (
+            f"All-day stay (check-in date: {start_val}, actual check-out date: {end_val})\n"
+            if is_all_day and end_val and end_val != start_val
+            else f"Start: {start_val}\nEnd: {end_val}\n"
+        )
         raw_text = (
             f"CALENDAR EVENT: {summary}\nLocation: {loc}\n"
-            f"Start: {start_val}\nEnd: {end_val}\nDetails: {desc[:3000]}"
+            f"{date_hint}Details: {desc[:3000]}"
         )
-        candidates.append({"source": "gcal", "source_message_id": str(ev["id"]), "raw_text": raw_text})
+        candidates.append(
+            {
+                "source": "gcal",
+                "source_message_id": str(ev["id"]),
+                "is_gcal_all_day": is_all_day,
+                "gcal_start_date": start_val if is_all_day else None,
+                "gcal_adjusted_end_date": end_val if is_all_day else None,
+                "raw_text": raw_text,
+            }
+        )
     return candidates
 
 
@@ -533,11 +572,15 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
 
     db.flush()
 
-    # Детекция конфликтов между подтвержденным жильем и черновиками (Booking status='draft' или Place layer='hotel')
+    # Детекция конфликтов ночей:
+    # Два жилья пересекаются ТОЛЬКО если у них есть хотя бы одна общая ночь:
+    # start_date_A < end_date_B AND start_date_B < end_date_A (строгое неравенство по датам ночей!).
+    # Утренний выезд из Жилья 1 (end_date == D) и заселение в Жилье 2 (start_date == D) — штатная смена жилья, НЕ конфликт!
     conflicts: list[dict[str, Any]] = []
     for conf_bk, c_in, c_out in confirmed_stays:
         for dr_bk, d_in, d_out in draft_stays:
-            if d_in < c_out and c_in < d_out and dr_bk.title.strip().lower() != conf_bk.title.strip().lower():
+            has_shared_night = d_in < c_out and c_in < d_out
+            if has_shared_night and dr_bk.title.strip().lower() != conf_bk.title.strip().lower():
                 ov_start = max(c_in, d_in).isoformat()
                 ov_end = min(c_out, d_out).isoformat()
                 conflicts.append(
@@ -553,6 +596,26 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
                     }
                 )
 
+    def _does_place_represent_confirmed_stay(hp: Place, conf_bk: Booking) -> bool:
+        """Проверяет, является ли точка `Place` на карте представлением самой подтвержденной брони жилья."""
+        if hp.google_place_id and conf_bk.google_place_id and hp.google_place_id == conf_bk.google_place_id:
+            return True
+        hp_low = hp.name.strip().lower()
+        bk_low = conf_bk.title.strip().lower()
+        if (len(hp_low) >= 4 and hp_low in bk_low) or (len(bk_low) >= 4 and bk_low in hp_low):
+            return True
+        from app.services.booking_dedup_and_places import _fuzzy_similarity
+
+        if _fuzzy_similarity(hp.name, conf_bk.title) >= 0.72:
+            return True
+        if (
+            conf_bk.lat is not None
+            and conf_bk.lng is not None
+            and haversine_meters(hp.lat, hp.lng, float(conf_bk.lat), float(conf_bk.lng)) <= 250.0
+        ):
+            return True
+        return False
+
     hotel_places = (
         db.query(Place)
         .filter(
@@ -567,30 +630,28 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
         for day in days
     }
     for hp in hotel_places:
+        # Если эта точка на карте соответствует ЛЮБОЙ подтвержденной брони жилья поездки —
+        # она НЕ является «конфликтующим черновиком жилья» ни для своей брони, ни для отеля других дат!
+        if any(_does_place_represent_confirmed_stay(hp, cbk) for cbk, _ci, _co in confirmed_stays):
+            continue
+
         hp_date = day_num_to_date.get(hp.day_number or 0)
         for conf_bk, c_in, c_out in confirmed_stays:
             date_matches = (hp_date is not None and c_in <= hp_date < c_out) or (hp.day_number in (None, 0))
             if not date_matches:
                 continue
-            same_name = conf_bk.title.strip().lower() in hp.name.strip().lower() or hp.name.strip().lower() in conf_bk.title.strip().lower()
-            close_coords = (
-                conf_bk.lat is not None
-                and conf_bk.lng is not None
-                and haversine_meters(hp.lat, hp.lng, conf_bk.lat, conf_bk.lng) <= 150.0
+            conflicts.append(
+                {
+                    "conflict_type": "draft_place_hotel",
+                    "draft_booking_id": None,
+                    "draft_place_id": hp.id,
+                    "draft_title": hp.name,
+                    "confirmed_booking_id": conf_bk.id,
+                    "confirmed_title": conf_bk.title,
+                    "overlap_dates": f"{c_in.isoformat()}..{c_out.isoformat()}",
+                    "suggested_action": "replace_draft_with_confirmed",
+                }
             )
-            if not same_name and not close_coords:
-                conflicts.append(
-                    {
-                        "conflict_type": "draft_place_hotel",
-                        "draft_booking_id": None,
-                        "draft_place_id": hp.id,
-                        "draft_title": hp.name,
-                        "confirmed_booking_id": conf_bk.id,
-                        "confirmed_title": conf_bk.title,
-                        "overlap_dates": f"{c_in.isoformat()}..{c_out.isoformat()}",
-                        "suggested_action": "replace_draft_with_confirmed",
-                    }
-                )
 
     db.commit()
     return conflicts

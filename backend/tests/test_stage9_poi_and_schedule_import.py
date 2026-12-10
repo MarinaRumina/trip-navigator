@@ -13,13 +13,19 @@ import httpx
 from httpx import ASGITransport
 import pytest
 
-from app.database import _ENGINE_CACHE, create_session_for_trip
+from app.database import _ENGINE_CACHE, create_global_session, create_session_for_trip
 from app.main import app
-from app.models import GoogleApiCache, Place
-from app.models_v2 import DayStop, Ticket, TripDay
+from app.models import GoogleApiCache, Place, UserAccount
+from app.models_v2 import Booking, DayStop, Ticket, TripDay
 from app.services import gemini_agent
+from app.services.booking_sync_service import (
+    fetch_calendar_candidate_items,
+    normalize_gcal_all_day_exclusive_end_date,
+    reconcile_accommodation_anchors_and_conflicts,
+)
 from app.services.gemini_agent import AIResponse
 from app.services.google_maps_service import _create_google_ipv4_client
+from app.services.oauth_crypto import encrypt_refresh_token
 from app.services.place_layers import sync_place_categories_in_db
 from app.services.schedule_source_readers import (
     ScheduleSourceError,
@@ -317,55 +323,66 @@ async def test_schedule_import_cross_language_matching_booking_priority_and_zero
     finally:
         db.close()
 
-    # Мокаем ответ Gemini: документ на русском языке ставит "Старинная капелла" в День 1 (конфликт с билетом Дня 3!),
-    # "Морской замок" в День 1, а новую точку "Центральный гастрорынок" (нет в списке карты) в День 2 + опциональную смотровую.
+    # Мокаем по-дневные вызовы Gemini:
+    # - Секция Дня 1: документ на русском языке ставит "Старинная капелла" в День 1 (конфликт с билетом Дня 3!) и "Морской замок" в День 1;
+    # - Секция Дня 2: новая точка "Центральный гастрорынок" (нет в списке карты) + опциональная смотровая "Холм ветров".
     async def fake_llm_parse(prompt: str, system_context: str = "", **kwargs) -> AIResponse:
         assert "EXISTING_PLACES" in prompt
         assert "Cappella Antica" in prompt
-        payload = {
-            "items": [
-                {
-                    "day_number": 1,
-                    "name": "Старинная капелла",
-                    "local_name": "Cappella Antica",
-                    "matched_place_id": chapel_id,
-                    "requested_time": "11:00",
-                    "is_optional": False,
-                    "category": "sight",
-                    "notes": "Обратить внимание на мраморную скульптуру",
-                },
-                {
-                    "day_number": 1,
-                    "name": "Морской замок",
-                    "local_name": "Castell Maritim",
-                    "matched_place_id": castle_id,
-                    "requested_time": None,
-                    "is_optional": False,
-                    "category": "sight",
-                    "notes": "Подняться на бастион",
-                },
-                {
-                    "day_number": 2,
-                    "name": "Центральный гастрорынок",
-                    "local_name": "Mercat Central",
-                    "matched_place_id": None,
-                    "requested_time": "13:00",
-                    "is_optional": False,
-                    "category": "food_meal",
-                    "notes": "Попробовать морепродукты у прилавка 4",
-                },
-                {
-                    "day_number": 2,
-                    "name": "Холм ветров (опционально)",
-                    "local_name": "Mirador del Vent",
-                    "matched_place_id": None,
-                    "requested_time": None,
-                    "is_optional": True,
-                    "category": "viewpoint",
-                    "notes": "Если останется время перед ужином",
-                },
-            ]
-        }
+        if "ЦЕЛЕВОЙ ДЕНЬ: День 1" in prompt:
+            payload = {
+                "items": [
+                    {
+                        "day_number": 1,
+                        "name": "Старинная капелла",
+                        "local_name": "Cappella Antica",
+                        "matched_place_id": chapel_id,
+                        "walk_time_hint": "11:00",
+                        "is_booked_slot": False,
+                        "is_optional": False,
+                        "category": "sight",
+                        "notes": "Обратить внимание на мраморную скульптуру",
+                    },
+                    {
+                        "day_number": 1,
+                        "name": "Морской замок",
+                        "local_name": "Castell Maritim",
+                        "matched_place_id": castle_id,
+                        "walk_time_hint": None,
+                        "is_booked_slot": False,
+                        "is_optional": False,
+                        "category": "sight",
+                        "notes": "Подняться на бастион",
+                    },
+                ]
+            }
+        else:
+            payload = {
+                "items": [
+                    {
+                        "day_number": 2,
+                        "name": "Центральный гастрорынок",
+                        "local_name": "Mercat Central",
+                        "matched_place_id": None,
+                        "walk_time_hint": "13:00",
+                        "is_booked_slot": False,
+                        "is_optional": False,
+                        "category": "food_meal",
+                        "notes": "Попробовать морепродукты у прилавка 4",
+                    },
+                    {
+                        "day_number": 2,
+                        "name": "Холм ветров (опционально)",
+                        "local_name": "Mirador del Vent",
+                        "matched_place_id": None,
+                        "walk_time_hint": None,
+                        "is_booked_slot": False,
+                        "is_optional": True,
+                        "category": "viewpoint",
+                        "notes": "Если останется время перед ужином",
+                    },
+                ]
+            }
         return AIResponse(text=json.dumps(payload, ensure_ascii=False), model_used="mock-gemini", is_error=False)
 
     monkeypatch.setattr("app.services.schedule_doc_importer.ask_ai_navigator_with_meta", fake_llm_parse)
@@ -461,3 +478,484 @@ async def test_schedule_import_cross_language_matching_booking_priority_and_zero
         assert r_dismiss.status_code == 200
         assert r_dismiss.json()["day"]["schedule_warnings"] == []
         assert routes_api_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_gcal_all_day_exclusive_dates_and_changeover_day_zero_false_conflicts(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Проверяет:
+    1) цельнодневные события отелей из Google Calendar (`12..17` exclusive и `16..18` exclusive)
+       автоматически корректируются в реальные даты выезда `12..16` и `16..17`;
+    2) при склейке с письмом Gmail точные часы check-in/check-out (`15:00` / `11:00`) побеждают `T00:00`;
+    3) точка из списка Google Maps (`source='google_list'`, `layer_category='hotel'`, `day_number=0`),
+       совпадающая с первым отелем, НЕ помечается как конфликтующий черновик со вторым отелем,
+       в результате чего конфликтов `0`, а `2026-12-16` корректно отмечен как `is_accommodation_change_day = True`.
+    """
+    s1, e1, all_day1 = normalize_gcal_all_day_exclusive_end_date(
+        {"date": "2026-12-12"}, {"date": "2026-12-17"}
+    )
+    assert (s1, e1, all_day1) == ("2026-12-12", "2026-12-16", True)
+
+    s2, e2, all_day2 = normalize_gcal_all_day_exclusive_end_date(
+        {"date": "2026-12-16"}, {"date": "2026-12-18"}
+    )
+    assert (s2, e2, all_day2) == ("2026-12-16", "2026-12-17", True)
+
+    class FakeGCalResp:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return {
+                "items": [
+                    {
+                        "id": "gcal-stay-1",
+                        "summary": "Stay at Castello Apartment",
+                        "start": {"date": "2026-12-12"},
+                        "end": {"date": "2026-12-17"},  # exclusive -> реальный выезд 2026-12-16!
+                    },
+                    {
+                        "id": "gcal-stay-2",
+                        "summary": "Stay at Airport Home",
+                        "start": {"date": "2026-12-16"},
+                        "end": {"date": "2026-12-18"},  # exclusive -> реальный выезд 2026-12-17!
+                    },
+                ]
+            }
+
+    orig_get = httpx.AsyncClient.get
+
+    async def fake_gcal_get(self, url: str, *args, **kwargs):
+        if "googleapis.com/calendar" in str(url):
+            return FakeGCalResp()
+        return await orig_get(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_gcal_get)
+
+    cal_cands = await fetch_calendar_candidate_items("tok", "2026-12-12", "2026-12-17")
+    assert len(cal_cands) == 2
+    assert cal_cands[0]["gcal_adjusted_end_date"] == "2026-12-16"
+    assert cal_cands[1]["gcal_adjusted_end_date"] == "2026-12-17"
+
+    async def fake_refresh(_rt: str) -> str:
+        return "tok"
+
+    async def fake_gmail(_tok: str, _db: Any, _e: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "source": "gmail",
+                "source_message_id": "gmail-stay-1",
+                "raw_text": "Booking confirmation Castello Apartment check-in 12.12 15:00 check-out 16.12 11:00",
+            }
+        ]
+
+    async def fake_parse_booking(raw_text: str, _trip_dir: Path, **_kw: Any) -> dict[str, Any] | None:
+        if "Stay at Castello Apartment" in raw_text:
+            # Даже если LLM ошибочно вернул 2026-12-17, роутер скорректирует по gcal_adjusted_end_date = 2026-12-16
+            return {
+                "is_booking": True,
+                "booking_type": "accommodation",
+                "status": "confirmed",
+                "title": "Castello Harbor Apartment",
+                "lat": 40.8405,
+                "lng": 14.2546,
+                "start_datetime": "2026-12-12T00:00",
+                "end_datetime": "2026-12-17T00:00",
+            }
+        if "Booking confirmation Castello" in raw_text:
+            return {
+                "is_booking": True,
+                "booking_type": "accommodation",
+                "status": "confirmed",
+                "title": "Castello Harbor Apartment",
+                "confirmation_code": "PNR-CAST-1",
+                "lat": 40.8405,
+                "lng": 14.2546,
+                "start_datetime": "2026-12-12T15:00",
+                "end_datetime": "2026-12-16T11:00",
+            }
+        if "Stay at Airport Home" in raw_text:
+            return {
+                "is_booking": True,
+                "booking_type": "accommodation",
+                "status": "confirmed",
+                "title": "Airport Fast Home",
+                "lat": 40.8810,
+                "lng": 14.2850,
+                "start_datetime": "2026-12-16T00:00",
+                "end_datetime": "2026-12-18T00:00",
+            }
+        return None
+
+    monkeypatch.setattr("app.routers.bookings.refresh_google_access_token", fake_refresh)
+    monkeypatch.setattr("app.routers.bookings.fetch_gmail_candidate_items", fake_gmail)
+    monkeypatch.setattr("app.routers.bookings.parse_booking_via_ai", fake_parse_booking)
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        u_res = await client.post(
+            "/api/auth/google",
+            json={"email": "stay.tester@example.com", "name": "Stay Tester", "google_sub": "sub-stay-99"},
+        )
+        uid = u_res.json()["id"]
+        with create_global_session() as g_db:
+            acc = g_db.query(UserAccount).filter(UserAccount.id == uid).one()
+            acc.google_refresh_token_enc = encrypt_refresh_token("1//refresh-stay")
+            g_db.commit()
+
+        r_trip = await client.post(
+            "/api/trips",
+            headers={"X-User-Id": str(uid)},
+            json={
+                "name": "Changeover Test Trip",
+                "trip_mode": "city",
+                "base_lat": 40.85,
+                "base_lng": 14.26,
+                "start_date": "2026-12-12",
+                "end_date": "2026-12-17",
+            },
+        )
+        slug = r_trip.json()["slug"]
+
+        # Точка первого отеля заранее загружена из списка Google Maps (source='google_list', day_number=0)
+        with create_session_for_trip(slug) as t_db:
+            list_hotel = Place(
+                slug="castello-harbor",
+                name="Castello Harbor",
+                lat=40.84049,
+                lng=14.25461,
+                day_number=0,
+                sort_order=1,
+                layer_category="hotel",
+                source="google_list",
+                user_notes="Лифт, плоский вход",
+            )
+            t_db.add(list_hotel)
+            t_db.flush()
+            sync_place_categories_in_db(t_db, list_hotel.id, ["accommodation"], "accommodation")
+            t_db.commit()
+
+        r_sync = await client.post(
+            f"/api/trips/{slug}/bookings/sync-google",
+            headers={"X-User-Id": str(uid)},
+        )
+        assert r_sync.status_code == 200
+        sync_body = r_sync.json()
+        assert sync_body["conflicts"] == []
+
+        r_days = await client.get(f"/api/trips/{slug}/days")
+        days_map = {d["trip_date"]: d for d in r_days.json()}
+        assert days_map["2026-12-15"]["is_accommodation_change_day"] is False
+        assert days_map["2026-12-16"]["is_accommodation_change_day"] is True
+
+        with create_session_for_trip(slug) as t_db:
+            stays = (
+                t_db.query(Booking)
+                .filter(Booking.booking_type == "accommodation")
+                .order_by(Booking.start_datetime.asc())
+                .all()
+            )
+            assert len(stays) == 2
+            assert stays[0].start_datetime == "2026-12-12T15:00"
+            assert stays[0].end_datetime == "2026-12-16T11:00"
+            assert stays[1].start_datetime.startswith("2026-12-16")
+            assert stays[1].end_datetime.startswith("2026-12-17")
+            assert reconcile_accommodation_anchors_and_conflicts(t_db) == []
+
+
+@pytest.mark.asyncio
+async def test_per_day_schedule_parser_filters_junk_prices_merges_notes_ignores_walk_times_as_fixed_slots_and_clears_day(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Проверяет кардинально переработанный парсер расписаний на документе с шапкой логистики, координатами, ценами и альтернативами:
+    - вводная шапка до «Дня 1» («Оплата транспорта Tap & Go», «Бытовой лайфхак», «Логистика обратного вылета 06:00»)
+      НЕ попадает в точки/остановки Дня 1, а сохраняется в `context.md`;
+    - большой документ разбивается по дням и вызывает LLM отдельно для каждого дня;
+    - фразы «Как добраться:...», «Что смотреть:...», цены «15 € (+2 € сад)» и отвергнутый капсульный отель (при наличии подтвержденной брони)
+      отфильтровываются и НЕ создают `Place`;
+    - координаты `(40.8453, 14.2508)` из текста матчатся с существующей точкой за `0` вызовов геокодера;
+    - обычные тайминги прогулки (`15:30`, `16:50`) задают порядок `order_index`, но `fixed_time_slot` остается `None`!
+    - кнопки `DELETE /days/{day}/stops` и `POST /schedule-import/reset` корректно очищают черновик, сохраняя купленные билеты и список карты.
+    """
+    geocoder_calls = 0
+    per_day_prompts: list[str] = []
+
+    orig_get = httpx.AsyncClient.get
+
+    async def spy_get(self, url: str, *args, **kwargs):
+        nonlocal geocoder_calls
+        if "nominatim" in str(url) or "places.googleapis.com" in str(url):
+            geocoder_calls += 1
+        return await orig_get(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", spy_get)
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        r_trip = await client.post(
+            "/api/trips",
+            json={
+                "name": "Guide Filtering Test",
+                "trip_mode": "city",
+                "base_lat": 40.8450,
+                "base_lng": 14.2510,
+                "start_date": "2026-12-12",
+                "end_date": "2026-12-13",
+            },
+        )
+        slug = r_trip.json()["slug"]
+
+    with create_session_for_trip(slug) as db:
+        # Оригинальная точка из списка Google Maps + подтвержденная бронь жилья на ночь 12..13 декабря
+        p_lombardi = Place(
+            slug="sant-anna-lombardi",
+            name="Monumental Complex of Saint Anne of the Lombards",
+            lat=40.8449,
+            lng=14.2506,
+            day_number=0,
+            sort_order=1,
+            layer_category="attraction",
+            source="google_list",
+        )
+        p_plebiscito = Place(
+            slug="piazza-plebiscito",
+            name="Piazza del Plebiscito",
+            lat=40.8358,
+            lng=14.2486,
+            day_number=0,
+            sort_order=2,
+            layer_category="attraction",
+            source="google_list",
+        )
+        p_tunnel = Place(
+            slug="galleria-borbonica",
+            name="Galleria Borbonica",
+            lat=40.8355,
+            lng=14.2462,
+            day_number=0,
+            sort_order=3,
+            layer_category="attraction",
+            source="google_list",
+        )
+        db.add_all([p_lombardi, p_plebiscito, p_tunnel])
+        db.flush()
+        for pl in (p_lombardi, p_plebiscito, p_tunnel):
+            sync_place_categories_in_db(db, pl.id, ["sight"], "sight")
+
+        db.add(
+            Booking(
+                booking_type="accommodation",
+                status="confirmed",
+                source="gmail",
+                title="Confirmed Harbor Residence",
+                lat=40.8405,
+                lng=14.2546,
+                start_datetime="2026-12-12T15:00",
+                end_datetime="2026-12-13T11:00",
+            )
+        )
+        # Купленный билет только на День 2 в 10:00
+        db.add(
+            Ticket(
+                place_id=p_tunnel.id,
+                status="purchased",
+                slot_date="2026-12-13",
+                slot_time="10:00",
+                cost_amount=30.0,
+                cost_currency="EUR",
+            )
+        )
+        db.commit()
+        lombardi_id = p_lombardi.id
+        plebiscito_id = p_plebiscito.id
+        tunnel_id = p_tunnel.id
+
+    guide_text = """
+Гид по всей поездке
+Базовая логистика, транспорт и ночь перед вылетом
+Оплата транспорта без касс (Tap & Go): прикладывайте карту к турникету на входе и выходе.
+Бытовой лайфхак: держите в кармане пару монет по 10 и 20 центов для лифтов.
+Логистика обратного вылета в 06:00 утра: терминал закрывается на ночь.
+
+День 1 (12 декабря)
+16:50 · Площадь Плебишито (40.8358, 14.2486)
+Как добраться: 10 минут пешком по ровному променаду.
+15:30 · Комплекс Сант-Анна-деи-Ломбарди (40.8453, 14.2508)
+Как добраться: 8 минут по ровной улице.
+Что смотреть: ренессансная ризница Вазари.
+15 € (+2 € сад)
+Альтернативы на случай дождя:
+- Палаццо искусств (40.8371, 14.2355)
+
+День 2 (13 декабря)
+10:00 · Бурбонский туннель (куплен билет на 10:00)
+""".strip()
+
+    async def fake_per_day_llm(prompt: str, system_context: str = "", **kwargs) -> AIResponse:
+        per_day_prompts.append(prompt)
+        # Убеждаемся, что вводная шапка про 06:00 утра и Tap & Go НЕ попала в промпт Дня 1!
+        assert "Логистика обратного вылета в 06:00" not in prompt
+        if "ЦЕЛЕВОЙ ДЕНЬ: День 1" in prompt:
+            # Специально подмешиваем мусорные элементы и отвергнутый капсульный отель, чтобы проверить жесткий пост-фильтр!
+            return AIResponse(
+                text=json.dumps(
+                    {
+                        "items": [
+                            {
+                                "day_number": 1,
+                                "name": "16:50 · Площадь Плебишито",
+                                "matched_place_id": plebiscito_id,
+                                "lat": 40.8358,
+                                "lng": 14.2486,
+                                "walk_time_hint": "16:50",
+                                "is_booked_slot": False,
+                                "is_optional": False,
+                                "category": "sight",
+                                "notes": "Как добраться: 10 минут пешком по ровному променаду.",
+                            },
+                            {
+                                "day_number": 1,
+                                "name": "15:30 · Комплекс Сант-Анна-деи-Ломбарди (40.8453, 14.2508)",
+                                "matched_place_id": None,  # Проверим авто-матчинг по встроенным координатам < 85 м!
+                                "walk_time_hint": "15:30",
+                                "is_booked_slot": False,
+                                "is_optional": False,
+                                "category": "sight",
+                                "notes": "Что смотреть: ренессансная ризница Вазари.",
+                            },
+                            {
+                                "day_number": 1,
+                                "name": "Как добраться: 8 минут по ровной улице.",
+                                "walk_time_hint": None,
+                                "is_optional": False,
+                                "category": "sight",
+                            },
+                            {
+                                "day_number": 1,
+                                "name": "15 € (+2 € сад)",
+                                "walk_time_hint": None,
+                                "is_optional": False,
+                                "category": "sight",
+                            },
+                            {
+                                "day_number": 1,
+                                "name": "Капсульный отель BenBo (Bed & Boarding)",
+                                "lat": 40.8840,
+                                "lng": 14.2890,
+                                "is_optional": False,
+                                "category": "accommodation",
+                            },
+                            {
+                                "day_number": 1,
+                                "name": "Палаццо искусств",
+                                "lat": 40.8371,
+                                "lng": 14.2355,
+                                "is_optional": True,
+                                "category": "sight",
+                                "notes": "Крытая альтернатива на случай дождя",
+                            },
+                        ]
+                    },
+                    ensure_ascii=False,
+                ),
+                model_used="mock-gemini",
+                is_error=False,
+            )
+        return AIResponse(
+            text=json.dumps(
+                {
+                    "items": [
+                        {
+                            "day_number": 2,
+                            "name": "Бурбонский туннель",
+                            "matched_place_id": tunnel_id,
+                            "walk_time_hint": "10:00",
+                            "is_booked_slot": True,
+                            "is_optional": False,
+                            "category": "sight",
+                            "notes": "Куплен билет на слот 10:00",
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            model_used="mock-gemini",
+            is_error=False,
+        )
+
+    monkeypatch.setattr("app.services.schedule_doc_importer.ask_ai_navigator_with_meta", fake_per_day_llm)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        r_prev = await client.post(
+            f"/api/trips/{slug}/schedule-import/preview",
+            data={"raw_text": guide_text},
+        )
+        assert r_prev.status_code == 200
+        prev = r_prev.json()
+        # Выполнено строго 2 по-дневных вызова LLM (День 1 и День 2)
+        assert len(per_day_prompts) == 2
+        assert prev["intro_logistics_saved"] is True
+        # Сопоставлены 3 существующих точки (включая Сант-Анна по координатам 40.8453, 14.2508!), новая только 1 (опциональное Палаццо искусств)
+        assert prev["matched_existing_count"] == 3
+        assert prev["new_places_to_create_count"] == 1
+        assert prev["optional_pool_count"] == 1
+
+        # Ни "Как добраться", ни "15 €", ни отвергнутый капсульный отель НЕ попали в items!
+        preview_names = [it["name"] for it in prev["items"]]
+        assert not any("Как добраться" in n for n in preview_names)
+        assert not any("€" in n for n in preview_names)
+        assert not any("BenBo" in n for n in preview_names)
+
+        # Применяем план в режиме rebuild
+        r_apply = await client.post(
+            f"/api/trips/{slug}/schedule-import/apply",
+            json={
+                "items": prev["items"],
+                "apply_mode": "rebuild",
+                "active_day_number": 1,
+                "intro_logistics_notes": prev["intro_logistics_notes"],
+            },
+        )
+        assert r_apply.status_code == 200
+        # Новая точка Палаццо искусств имела встроенные координаты (40.8371, 14.2355) -> 0 сетевых вызовов геокодера!
+        assert geocoder_calls == 0
+
+        # Проверяем День 1:
+        # 1) точки отсортированы хронологически по ориентиру прогулки: сначала 15:30 (Сант-Анна), затем 16:50 (Плебишито);
+        # 2) fixed_time_slot у обеих точек РАВЕН None (никаких ложных билетных слотов на прогулке!);
+        # 3) опциональное Палаццо искусств НЕ вставлено в day_stops Дня 1.
+        r_d1 = await client.get(f"/api/trips/{slug}/days/1/context")
+        d1_stops = r_d1.json()["stops"]
+        assert [s["place_id"] for s in d1_stops] == [lombardi_id, plebiscito_id]
+        assert all(s["fixed_time_slot"] is None for s in d1_stops)
+
+        # А в Дне 2 у купленного билета (Бурбонский туннель) fixed_time_slot == "10:00"!
+        r_d2 = await client.get(f"/api/trips/{slug}/days/2/context")
+        d2_stops = r_d2.json()["stops"]
+        assert len(d2_stops) == 1
+        assert d2_stops[0]["place_id"] == tunnel_id
+        assert d2_stops[0]["fixed_time_slot"] == "10:00"
+
+        # Подпункт "Как добраться: 8 минут..." приклеился в user_notes точки Сант-Анна!
+        with create_session_for_trip(slug) as db:
+            lomb_db = db.query(Place).filter(Place.id == lombardi_id).one()
+            assert "ризница Вазари" in (lomb_db.user_notes or "")
+            assert "Как добраться: 8 минут" in (lomb_db.user_notes or "")
+
+        # Проверяем кнопку «Очистить маршрут дня» (DELETE /days/1/stops) — точки уходят из дня, но остаются в places
+        r_clear = await client.delete(f"/api/trips/{slug}/days/1/stops?keep_purchased_tickets=true")
+        assert r_clear.status_code == 200
+        assert r_clear.json()["removed_stops_count"] == 2
+        assert r_clear.json()["context"]["stops"] == []
+
+        # Проверяем полный сброс импорта расписания (POST /schedule-import/reset) — удаляет точки schedule_doc, сохраняя google_list и билет Дня 2
+        r_reset = await client.post(
+            f"/api/trips/{slug}/schedule-import/reset",
+            json={"delete_imported_places": True, "keep_purchased_tickets": True, "active_day_number": 2},
+        )
+        assert r_reset.status_code == 200
+        assert r_reset.json()["removed_places_count"] == 1  # Удалено только Палаццо искусств (schedule_doc)
+        assert len(r_reset.json()["context"]["stops"]) == 1  # Билет Дня 2 сохранен!

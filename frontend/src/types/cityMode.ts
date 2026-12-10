@@ -82,6 +82,8 @@ export interface ScheduleImportPreviewItem {
   local_name: string | null;
   matched_place_id: number | null;
   is_new_place: boolean;
+  lat?: number | null;
+  lng?: number | null;
   doc_day_number: number | null;
   target_day_number: number | null;
   requested_time: string | null;
@@ -97,6 +99,8 @@ export interface ScheduleImportPreviewItem {
 /** Ответ эндпоинта `POST /api/trips/{slug}/schedule-import/preview`. */
 export interface ScheduleImportPreviewResponse {
   source_label: string;
+  intro_logistics_saved?: boolean;
+  intro_logistics_notes?: string | null;
   total_items_count: number;
   matched_existing_count: number;
   new_places_to_create_count: number;

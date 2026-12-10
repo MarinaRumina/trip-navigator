@@ -313,6 +313,7 @@ export async function applyTripScheduleImport(
     items: ScheduleImportPreviewItem[];
     apply_mode: "append" | "rebuild";
     active_day_number?: number;
+    intro_logistics_notes?: string | null;
   }
 ): Promise<{
   apply_mode: "append" | "rebuild";
@@ -326,6 +327,41 @@ export async function applyTripScheduleImport(
   return requestVaultJson(`/api/trips/${tripSlug}/schedule-import/apply`, {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+/** Очищает остановки выбранного дня (`DELETE /days/{day}/stops?keep_purchased_tickets=...`), возвращая точки в пул опций. */
+export async function clearCityDayStopsApi(
+  tripSlug: string,
+  dayNumber: number,
+  keepPurchasedTickets = true
+): Promise<{
+  removed_stops_count: number;
+  context: DayContextResponse;
+}> {
+  const qs = `?keep_purchased_tickets=${keepPurchasedTickets ? "true" : "false"}`;
+  return requestVaultJson(
+    `/api/trips/${tripSlug}/days/${dayNumber}/stops${qs}`,
+    { method: "DELETE" }
+  );
+}
+
+/** Сбрасывает последствия импорта расписания по всей поездке (`POST /schedule-import/reset`). */
+export async function resetTripScheduleImportApi(
+  tripSlug: string,
+  payload?: {
+    delete_imported_places?: boolean;
+    keep_purchased_tickets?: boolean;
+    active_day_number?: number;
+  }
+): Promise<{
+  removed_stops_count: number;
+  removed_places_count: number;
+  context: DayContextResponse | null;
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/schedule-import/reset`, {
+    method: "POST",
+    body: JSON.stringify(payload || {}),
   });
 }
 

@@ -237,19 +237,54 @@ def merge_booking_fields_into_existing(target: Booking, incoming: dict[str, Any]
     if not target.google_place_id and incoming.get("google_place_id"):
         target.google_place_id = str(incoming["google_place_id"]).strip()
 
-    # Предпочитаем datetime с реальным временем (например T11:00 или T15:00) вместо T00:00
+    # Предпочитаем точные даты и часы check-in / check-out из письма бронирования (Gmail / ваучера)
+    # перед цельнодневными датами T00:00 из Google Calendar, НО никогда не затираем реальное время (T10:15) заглушкой T00:00!
+    inc_source = str(incoming.get("source") or "").strip().lower()
     inc_start = str(incoming.get("start_datetime") or "").strip()
-    if inc_start and _extract_time_minutes(inc_start) is not None and _extract_time_minutes(target.start_datetime) is None:
-        target.start_datetime = inc_start
+    if inc_start:
+        inc_start_has_time = _extract_time_minutes(inc_start) is not None
+        target_start_has_time = _extract_time_minutes(target.start_datetime) is not None
+        if inc_start_has_time and (not target_start_has_time or target.source == "gcal"):
+            target.start_datetime = inc_start
+        elif (
+            not target_start_has_time
+            and target.source == "gcal"
+            and inc_source
+            and inc_source != "gcal"
+        ):
+            target.start_datetime = inc_start
 
     inc_end = str(incoming.get("end_datetime") or "").strip()
     if inc_end:
-        if not target.end_datetime or (
-            _extract_time_minutes(inc_end) is not None
-            and _extract_time_minutes(target.end_datetime) is None
-            and _extract_date(inc_end) == _extract_date(target.end_datetime or inc_end)
+        target_end_d = _extract_date(target.end_datetime)
+        inc_end_d = _extract_date(inc_end)
+        inc_has_time = _extract_time_minutes(inc_end) is not None
+        target_has_time = _extract_time_minutes(target.end_datetime) is not None
+
+        if not target.end_datetime:
+            target.end_datetime = inc_end
+        elif inc_has_time and (not target_has_time or target.source == "gcal"):
+            # Точный check-out с часами из письма/ваучера всегда приоритетнее all-day T00:00 из календаря
+            target.end_datetime = inc_end
+        elif (
+            not target_has_time
+            and target.source == "gcal"
+            and inc_source
+            and inc_source != "gcal"
         ):
             target.end_datetime = inc_end
+        elif (
+            target.booking_type == "accommodation"
+            and target_end_d
+            and inc_end_d
+            and not target_has_time
+            and inc_source != "gcal"
+            and (target_end_d - inc_end_d).days == 1
+        ):
+            target.end_datetime = inc_end
+
+    if inc_source and inc_source != "gcal" and target.source == "gcal":
+        target.source = inc_source
 
     if target.price_amount is None and incoming.get("price_amount") is not None:
         try:
@@ -283,6 +318,7 @@ def deduplicate_existing_bookings_in_db(db: Session) -> int:
 
     for bk in rows:
         bk_dict = {
+            "source": bk.source,
             "booking_type": bk.booking_type,
             "status": bk.status,
             "title": bk.title,

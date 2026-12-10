@@ -129,6 +129,7 @@ def _upsert_or_merge_parsed_booking(
         .all()
     )
     enriched_payload = dict(parsed)
+    enriched_payload.setdefault("source", source)
     if attachment_path and not enriched_payload.get("attachment_path"):
         enriched_payload["attachment_path"] = attachment_path
 
@@ -365,6 +366,21 @@ async def sync_bookings_from_google(
             continue
 
         b_type_val = str(parsed.get("booking_type") or "other").strip().lower()
+        # Если событие пришло из Google Calendar как цельнодневное жилье (all-day) и LLM оставил exclusive дату выезда,
+        # принудительно корректируем дату выезда по уже скорректированному gcal_adjusted_end_date!
+        if (
+            src == "gcal"
+            and b_type_val == "accommodation"
+            and item.get("is_gcal_all_day")
+            and item.get("gcal_adjusted_end_date")
+        ):
+            adj_end = str(item["gcal_adjusted_end_date"]).strip()[:10]
+            gcal_start = str(item.get("gcal_start_date") or "").strip()[:10]
+            cur_end = str(parsed.get("end_datetime") or "").strip()
+            if not cur_end or cur_end[:10] > adj_end:
+                if not gcal_start or adj_end > gcal_start:
+                    parsed["end_datetime"] = f"{adj_end}T00:00"
+
         booking_rec, was_merged = _upsert_or_merge_parsed_booking(
             db=db,
             parsed=parsed,
