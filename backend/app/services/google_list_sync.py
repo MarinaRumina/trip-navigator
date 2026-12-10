@@ -18,7 +18,9 @@ import html
 import json
 import re
 from typing import Any
+from urllib.parse import quote, urlsplit
 import httpx
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.config import get_trip_dir
@@ -30,6 +32,17 @@ from app.services.place_layers import map_v2_category_to_legacy_layer, sync_plac
 from app.services.quota_guard import QuotaExceededError
 
 BULK_IMPORT_DEFER_THRESHOLD = 10
+EMPTY_GOOGLE_LIST_DETAIL = (
+    "Не удалось извлечь места по ссылке. Проверьте, что доступ к списку открыт по ссылке, или экспортируйте KML."
+)
+GOOGLE_CONSENT_COOKIES = {
+    "SOCS": "CAISHAgBEhJnd3NfMjAyNDA1MTQtMF9SQzIaAmVuIAEaBgiA_LyaBg",
+    "CONSENT": "YES+cb",
+}
+DESKTOP_BROWSER_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 
 @dataclass
@@ -52,33 +65,137 @@ def _normalize_place_title(title: str) -> str:
 
 
 def _infer_category_from_text(name: str, note: str | None = None) -> str:
-    """Определяет базовую категорию v2 по ключевым словам названия или заметки из списка без вызова ИИ."""
+    """Определяет базовую категорию v2 по мультиязычным ключевым словам названия или заметки из списка без вызова ИИ."""
     blob = f"{name} {note or ''}".lower()
-    if any(k in blob for k in ("gelat", "caffè", "caffe", "cafe", "coffee", "кофе", "джелат", "пекарн", "pasticceria", "bar ")):
+    if any(
+        k in blob
+        for k in (
+            "gelat", "caffè", "caffe", "café", "cafe", "coffee", "bakery", "pastry", "pasticceria",
+            "кофе", "кофейн", "джелат", "морожен", "пекарн", "кондитер", "קפה", "מאפייה", "גליד",
+        )
+    ):
         return "food_snack"
-    if any(k in blob for k in ("pizzer", "trattor", "osteria", "ristorant", "ресторан", "пиццер", "обед", "ужин")):
+    if any(
+        k in blob
+        for k in (
+            "pizzer", "trattor", "osteria", "ristorant", "restaurant", "bistro", "brasserie", "tavern", "enoteca",
+            "ресторан", "пиццер", "таверн", "бистро", "обед", "ужин", "מסעדה", "פיצה", "טברנה",
+        )
+    ):
         return "food_meal"
-    if any(k in blob for k in ("belvedere", "viewpoint", "смотров", "панорам", "вид на")):
+    if any(
+        k in blob
+        for k in ("belvedere", "viewpoint", "mirador", "panorama", "смотров", "панорам", "вид на", "תצפית")
+    ):
         return "viewpoint"
-    if any(k in blob for k in ("mercato", "market", "shop", "рынок", "магазин")):
+    if any(
+        k in blob
+        for k in ("mercato", "market", "mall", "shop", "boutique", "рынок", "магазин", "торгов", "שוק", "קניון")
+    ):
         return "shopping"
-    if any(k in blob for k in ("stazione", "funicolare", "metro", "porto", "вокзал", "фуникулер", "причал")):
+    if any(
+        k in blob
+        for k in (
+            "stazione", "station", "funicolare", "funicular", "ascensore", "metro", "porto", "airport", "terminal",
+            "вокзал", "станци", "фуникулер", "лифт", "причал", "аэропорт", "תחנה", "רכבל", "נמל",
+        )
+    ):
         return "transport"
     return "sight"
 
 
+def _strip_google_xssi_prefix(raw_text: str) -> str:
+    """Удаляет защитный XSSI-префикс Google `)]}'` перед разбором JSON."""
+    stripped = (raw_text or "").lstrip()
+    if stripped.startswith(")]}'"):
+        parts = stripped.split("\n", 1)
+        return parts[1].strip() if len(parts) > 1 else stripped[4:].strip()
+    return stripped
+
+
+def _parse_entitylist_getlist_array(parsed: Any) -> list[SavedListPlaceItem]:
+    """Разбирает вложенный массив ответа `/maps/preview/entitylist/getlist` публичного списка Google Maps."""
+    if not isinstance(parsed, list) or not parsed:
+        return []
+    root = parsed[0] if isinstance(parsed[0], list) else None
+    if not isinstance(root, list) or len(root) <= 8 or not isinstance(root[8], list):
+        return []
+
+    out: list[SavedListPlaceItem] = []
+    seen: set[tuple[str, float, float]] = set()
+    for entry in root[8]:
+        if not isinstance(entry, list) or len(entry) < 3:
+            continue
+        loc_meta = entry[1] if isinstance(entry[1], list) else []
+        title = str(entry[2] or "").strip()
+        if not title and len(loc_meta) > 4 and isinstance(loc_meta[4], str):
+            title = loc_meta[4].strip()
+        if not title:
+            continue
+
+        coords = loc_meta[5] if len(loc_meta) > 5 and isinstance(loc_meta[5], list) else []
+        lat_val: float | None = None
+        lng_val: float | None = None
+        if len(coords) >= 4 and coords[2] is not None and coords[3] is not None:
+            try:
+                lat_val = float(coords[2])
+                lng_val = float(coords[3])
+            except (TypeError, ValueError):
+                lat_val, lng_val = None, None
+
+        address_val: str | None = None
+        if len(loc_meta) > 2 and isinstance(loc_meta[2], str) and loc_meta[2].strip():
+            address_val = loc_meta[2].strip()
+        elif len(loc_meta) > 4 and isinstance(loc_meta[4], str) and loc_meta[4].strip() and loc_meta[4].strip() != title:
+            address_val = loc_meta[4].strip()
+
+        # Извлекаем ChIJ place_id (если присутствует), иначе оставляем None, чтобы не вызывать Place Details с синтетическим ID
+        place_id_val: str | None = None
+        if len(loc_meta) > 0 and isinstance(loc_meta[0], str) and loc_meta[0].startswith("ChIJ"):
+            place_id_val = loc_meta[0].strip()
+        elif len(loc_meta) > 7 and isinstance(loc_meta[7], str) and loc_meta[7].startswith("ChIJ"):
+            place_id_val = loc_meta[7].strip()
+
+        note_val: str | None = None
+        if len(entry) > 3 and isinstance(entry[3], str) and entry[3].strip():
+            note_val = entry[3].strip()
+
+        if lat_val is not None and lng_val is not None:
+            dedup_key = (_normalize_place_title(title), round(lat_val, 5), round(lng_val, 5))
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+
+        out.append(
+            SavedListPlaceItem(
+                name=title,
+                lat=lat_val,
+                lng=lng_val,
+                google_place_id=place_id_val,
+                user_note=note_val,
+                address=address_val,
+                category_hint=_infer_category_from_text(title, note_val),
+            )
+        )
+    return out
+
+
 def parse_google_saved_list_payload(raw_content: str) -> list[SavedListPlaceItem]:
-    """Извлекает элементы `SavedListPlaceItem` из HTML/JSON-ответа публичного списка Google Maps."""
-    text = (raw_content or "").strip()
+    """Извлекает элементы `SavedListPlaceItem` из ответа `entitylist/getlist`, JSON или HTML публичного списка Google Maps."""
+    text = _strip_google_xssi_prefix(raw_content or "")
     if not text:
         return []
 
     items: list[SavedListPlaceItem] = []
 
-    # Вариант 1: Структурированный JSON (массив или объект с ключом places / items / features)
+    # Вариант 1: Ответ entitylist/getlist или структурированный JSON (массив / объект с ключом places / items / features)
     if text.startswith("{") or text.startswith("["):
         try:
             parsed = json.loads(text)
+            entitylist_items = _parse_entitylist_getlist_array(parsed)
+            if entitylist_items:
+                return entitylist_items
+
             raw_list = (
                 parsed
                 if isinstance(parsed, list)
@@ -90,7 +207,6 @@ def parse_google_saved_list_payload(raw_content: str) -> list[SavedListPlaceItem
                 for entry in raw_list:
                     if not isinstance(entry, dict):
                         continue
-                    # Поддержка GeoJSON Feature и плоских объектов списка
                     props = entry.get("properties") if isinstance(entry.get("properties"), dict) else entry
                     geom = entry.get("geometry") if isinstance(entry.get("geometry"), dict) else {}
                     coords = geom.get("coordinates") if isinstance(geom.get("coordinates"), list) else []
@@ -118,7 +234,6 @@ def parse_google_saved_list_payload(raw_content: str) -> list[SavedListPlaceItem
             pass
 
     # Вариант 2: Парсинг HTML-страницы публичного списка Google Maps (блоки данных с координатами и заметками)
-    # Поддержка script-блоков application/json и массивов вида [null,[null,null,40.8493,14.2549],...,"Name","Note",...,"ChIJ..."]
     for block_match in re.finditer(
         r'<script[^>]*type=["\']application/json["\'][^>]*>(.*?)</script>',
         text,
@@ -158,16 +273,77 @@ def parse_google_saved_list_payload(raw_content: str) -> list[SavedListPlaceItem
     return items
 
 
+def _extract_entitylist_getlist_url(html_text: str, final_url: str) -> str | None:
+    """Находит preload-ссылку `/maps/preview/entitylist/getlist?...` в HTML или строит её по `list_id` из URL."""
+    link_match = re.search(
+        r'<link[^>]+href=["\'](/maps/preview/entitylist/getlist\?[^"\']+)["\']',
+        html_text or "",
+        flags=re.IGNORECASE,
+    )
+    if link_match:
+        rel = html.unescape(link_match.group(1)).strip()
+        return f"https://www.google.com{rel}"
+
+    # Фоллбэк: извлекаем list_id из URL вида `/maps/placelists/list/<LIST_ID>` или `!2s<LIST_ID>!3e`
+    list_id: str | None = None
+    m_placelist = re.search(r"/maps/placelists/list/([A-Za-z0-9_-]{12,})", final_url or "")
+    if m_placelist:
+        list_id = m_placelist.group(1)
+    else:
+        m_data = re.search(r"!11m2!2s([A-Za-z0-9_-]{12,})!3e", final_url or "")
+        if m_data:
+            list_id = m_data.group(1)
+
+    if list_id:
+        pb = f"!1m4!1s{list_id}!2e1!3m1!1e1!2e2!3e2!4i500!16b1"
+        return f"https://www.google.com/maps/preview/entitylist/getlist?authuser=0&hl=ru&pb={quote(pb, safe='')}"
+    return None
+
+
 async def fetch_remote_google_saved_list(list_url: str) -> str:
-    """Загружает публичную страницу списка сохраненных мест Google Maps по URL."""
+    """Разворачивает короткие ссылки `maps.app.goo.gl`, обходит экран согласия EU и скачивает JSON списка `entitylist/getlist`."""
+    clean_url = (list_url or "").strip()
+    parsed_host = (urlsplit(clean_url).hostname or "").lower()
+
+    # Шаг 1. Короткие ссылки Firebase Dynamic Links (`maps.app.goo.gl` / `goo.gl`) отдают HTTP 302 Location
+    # для легких HTTP-клиентов, тогда как на десктопный Chrome возвращают пустую JS-оболочку DurableDeepLinkUi
+    if parsed_host in ("maps.app.goo.gl", "goo.gl"):
+        async with httpx.AsyncClient(
+            timeout=10.0,
+            follow_redirects=False,
+            headers={"User-Agent": "curl/8.7.1"},
+        ) as short_client:
+            hop = await short_client.get(clean_url)
+            while hop.status_code in (301, 302, 303, 307, 308) and hop.headers.get("location"):
+                loc = hop.headers["location"]
+                clean_url = loc if loc.startswith("http") else f"https://{parsed_host}{loc}"
+                if (urlsplit(clean_url).hostname or "").lower() not in ("maps.app.goo.gl", "goo.gl"):
+                    break
+                hop = await short_client.get(clean_url)
+
+    # Шаг 2. Загружаем страницу списка Google Maps с браузерным User-Agent и cookie обхода EU Consent
     headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; TripPilotListSync/2.0)",
-        "Accept-Language": "ru,en;q=0.9",
+        "User-Agent": DESKTOP_BROWSER_UA,
+        "Accept-Language": "ru,en;q=0.9,he;q=0.8",
     }
-    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as http_client:
-        resp = await http_client.get(list_url.strip(), headers=headers)
+    async with httpx.AsyncClient(
+        timeout=15.0,
+        follow_redirects=True,
+        headers=headers,
+        cookies=GOOGLE_CONSENT_COOKIES,
+    ) as http_client:
+        resp = await http_client.get(clean_url)
         resp.raise_for_status()
-        return resp.text
+        page_text = resp.text
+        final_url = str(resp.url)
+
+        getlist_url = _extract_entitylist_getlist_url(page_text, final_url)
+        if getlist_url:
+            gl_resp = await http_client.get(getlist_url)
+            if gl_resp.status_code == 200 and gl_resp.text.strip():
+                return gl_resp.text
+
+        return page_text
 
 
 def _find_matching_existing_place(
@@ -223,6 +399,8 @@ async def sync_google_saved_list_to_trip(
         else await fetch_remote_google_saved_list(list_url)
     )
     parsed_items = parse_google_saved_list_payload(content)
+    if not parsed_items:
+        raise HTTPException(status_code=422, detail=EMPTY_GOOGLE_LIST_DETAIL)
 
     existing_places = db.query(Place).all()
     existing_slugs = {p.slug for p in existing_places}

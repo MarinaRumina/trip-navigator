@@ -46,7 +46,7 @@ class TripV2CreateRequest(BaseModel):
     base_city_name: Optional[str] = Field(None, description="Базовый город проживания")
     base_lat: Optional[float] = None
     base_lng: Optional[float] = None
-    timezone: str = Field("Europe/Rome", description="Часовой пояс IANA")
+    timezone: str = Field("UTC", description="Часовой пояс IANA")
     base_currency: str = Field("EUR", description="Базовая валюта поездки")
     start_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="Дата начала YYYY-MM-DD")
     end_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="Дата окончания YYYY-MM-DD")
@@ -63,6 +63,13 @@ class TripMemberInviteRequest(BaseModel):
         None,
         description="Опциональное историческое имя участника ('Марина', 'Дима' и т.д.) для маппинга трат",
     )
+
+
+class TripMemberRoleUpdateRequest(BaseModel):
+    """Запрос на изменение роли или отображаемого имени участника поездки (`PATCH /members/{target_user_id}`)."""
+
+    role: Optional[MemberRoleType] = None
+    display_name_alias: Optional[str] = None
 
 
 class TripMemberDetailSchema(BaseModel):

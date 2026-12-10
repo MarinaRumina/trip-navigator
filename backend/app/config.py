@@ -7,6 +7,7 @@
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -197,26 +198,84 @@ _CYRILLIC_TO_LATIN_MAP: dict[str, str] = {
     "я": "ya",
 }
 
+_HEBREW_TO_LATIN_MAP: dict[str, str] = {
+    "א": "a",
+    "ב": "b",
+    "ג": "g",
+    "ד": "d",
+    "ה": "h",
+    "ו": "v",
+    "ז": "z",
+    "ח": "kh",
+    "ט": "t",
+    "י": "y",
+    "כ": "k",
+    "ך": "k",
+    "ל": "l",
+    "מ": "m",
+    "ם": "m",
+    "נ": "n",
+    "ן": "n",
+    "ס": "s",
+    "ע": "a",
+    "פ": "p",
+    "ף": "f",
+    "צ": "ts",
+    "ץ": "ts",
+    "ק": "k",
+    "ר": "r",
+    "ש": "sh",
+    "ת": "t",
+}
+
+_SPECIAL_LATIN_TO_ASCII_MAP: dict[str, str] = {
+    "ß": "ss",
+    "ł": "l",
+    "đ": "d",
+    "ø": "o",
+    "æ": "ae",
+    "œ": "oe",
+    "þ": "th",
+    "ð": "d",
+    "ı": "i",
+}
+
 
 def transliterate_to_slug(raw_text: str) -> str:
-    """Транслитерирует произвольное название (включая кириллицу) в безопасный читаемый ASCII-slug.
+    """Транслитерирует название на любом языке (иврит א–ת с конечными ך/ם/ן/ף/ץ, кириллица, европейская диакритика) в ASCII-slug.
 
     Примеры:
-    - `'Неаполь 12-2026'` -> `'neapol-12-2026'`
-    - `'Неаполь'` -> `'neapol'`
+    - `'תל אביב 2027'` -> `'tl-abyb-2027'` / `'ירושלים'` -> `'yrvshlym'`
+    - `'Čičmany & Kraków'` -> `'cicmany-krakow'`
+    - `'München Straße'` -> `'munchen-strasse'`
 
-    Если строка не содержит ни кириллицы, ни латиницы/цифр, возвращает резервный `trip-<timestamp>`,
+    Если строка не содержит букв или цифр, возвращает резервный `trip-<timestamp>`,
     чтобы генерация идентификатора поездки никогда не завершалась ошибкой `ValueError`.
     """
-    lowered = (raw_text or "").strip().lower()
+    normalized = unicodedata.normalize("NFKC", (raw_text or "").strip().lower())
     pieces: list[str] = []
-    for ch in lowered:
+    for ch in normalized:
+        if "\u0591" <= ch <= "\u05c7":
+            # Пропускаем диакритические огласовки (никур/кантилляция) иврита
+            continue
         if ch in _CYRILLIC_TO_LATIN_MAP:
             pieces.append(_CYRILLIC_TO_LATIN_MAP[ch])
+        elif ch in _HEBREW_TO_LATIN_MAP:
+            pieces.append(_HEBREW_TO_LATIN_MAP[ch])
+        elif ch in _SPECIAL_LATIN_TO_ASCII_MAP:
+            pieces.append(_SPECIAL_LATIN_TO_ASCII_MAP[ch])
         elif ("a" <= ch <= "z") or ("0" <= ch <= "9"):
             pieces.append(ch)
-        elif ch in (" ", "-", "_", ".", "/", "\\"):
+        elif ch in (" ", "-", "_", ".", "/", "\\", "&", "+", ":", ","):
             pieces.append("-")
+        else:
+            # Снимаем диакритические знаки европейских латинских алфавитов (č->c, ó->o, ü->u, ñ->n и т.д.)
+            decomposed = unicodedata.normalize("NFKD", ch)
+            ascii_base = "".join(
+                sub for sub in decomposed if not unicodedata.combining(sub) and "a" <= sub <= "z"
+            )
+            if ascii_base:
+                pieces.append(ascii_base)
     candidate = re.sub(r"-{2,}", "-", "".join(pieces)).strip("-_")[:64]
     if not candidate:
         candidate = f"trip-{int(time.time())}"

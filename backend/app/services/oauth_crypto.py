@@ -12,6 +12,7 @@
 import base64
 import hashlib
 import hmac
+import json
 import os
 from typing import Any
 from urllib.parse import urlencode
@@ -19,6 +20,7 @@ import httpx
 
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_ENDPOINT = "https://www.googleapis.com/oauth2/v3/userinfo"
 
 GOOGLE_BOOKING_SYNC_SCOPES: tuple[str, ...] = (
     "openid",
@@ -164,6 +166,91 @@ def build_google_offline_consent_url(
     if login_hint:
         params["login_hint"] = login_hint.strip()
     return f"{GOOGLE_AUTH_ENDPOINT}?{urlencode(params)}"
+
+
+def pack_oauth_state(
+    frontend_origin: str | None = None,
+    trip_slug: str | None = None,
+    user_id: int | None = None,
+    email: str | None = None,
+) -> str:
+    """Упаковывает параметры возврата фронтенда (`frontend_origin`, `trip_slug`, `user_id`, `email`) в подписанный `state`."""
+    payload = {
+        "frontend_origin": (frontend_origin or "http://localhost:5173").strip().rstrip("/"),
+        "trip_slug": (trip_slug or "").strip(),
+        "user_id": user_id,
+        "email": (email or "").strip().lower(),
+    }
+    raw_b64 = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    secret = _get_encryption_secret().encode("utf-8")
+    sig = hmac.new(secret, raw_b64.encode("ascii"), hashlib.sha256).digest()
+    sig_b64 = base64.urlsafe_b64encode(sig[:16]).decode("ascii").rstrip("=")
+    return f"st1.{raw_b64}.{sig_b64}"
+
+
+def unpack_oauth_state(state: str | None) -> dict[str, Any]:
+    """Проверяет подпись `state` и возвращает словарь параметров возврата (или безопасные значения по умолчанию)."""
+    default_state: dict[str, Any] = {
+        "frontend_origin": os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").strip().rstrip("/"),
+        "trip_slug": "",
+        "user_id": None,
+        "email": "",
+    }
+    raw = (state or "").strip()
+    if not raw.startswith("st1."):
+        return default_state
+    parts = raw.split(".")
+    if len(parts) != 3:
+        return default_state
+    raw_b64, sig_b64 = parts[1], parts[2]
+    secret = _get_encryption_secret().encode("utf-8")
+    expected = hmac.new(secret, raw_b64.encode("ascii"), hashlib.sha256).digest()
+    expected_b64 = base64.urlsafe_b64encode(expected[:16]).decode("ascii").rstrip("=")
+    if not hmac.compare_digest(sig_b64, expected_b64):
+        return default_state
+    padding = "=" * ((4 - len(raw_b64) % 4) % 4)
+    try:
+        parsed = json.loads(base64.urlsafe_b64decode(raw_b64 + padding).decode("utf-8"))
+        if isinstance(parsed, dict):
+            origin = str(parsed.get("frontend_origin") or default_state["frontend_origin"]).strip().rstrip("/")
+            if not origin.startswith(("http://", "https://")):
+                origin = default_state["frontend_origin"]
+            return {
+                "frontend_origin": origin,
+                "trip_slug": str(parsed.get("trip_slug") or "").strip(),
+                "user_id": int(parsed["user_id"]) if parsed.get("user_id") is not None else None,
+                "email": str(parsed.get("email") or "").strip().lower(),
+            }
+    except Exception:
+        pass
+    return default_state
+
+
+async def fetch_google_userinfo(access_token: str) -> dict[str, str]:
+    """Запрашивает профиль пользователя (`sub`, `email`, `name`, `picture`) по `access_token`, если `id_token` не содержит email."""
+    if not access_token or not access_token.strip():
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as http_client:
+            resp = await http_client.get(
+                GOOGLE_USERINFO_ENDPOINT,
+                headers={"Authorization": f"Bearer {access_token.strip()}"},
+            )
+            if resp.status_code >= 400:
+                return {}
+            data = resp.json()
+            if isinstance(data, dict):
+                return {
+                    "sub": str(data.get("sub") or ""),
+                    "email": str(data.get("email") or ""),
+                    "name": str(data.get("name") or ""),
+                    "picture": str(data.get("picture") or ""),
+                }
+    except Exception:
+        pass
+    return {}
 
 
 async def exchange_google_auth_code(

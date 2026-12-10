@@ -37,6 +37,9 @@
                     <a class="function" href="#get_engine_for_trip">get_engine_for_trip</a>
             </li>
             <li>
+                    <a class="function" href="#evict_trip_engine">evict_trip_engine</a>
+            </li>
+            <li>
                     <a class="function" href="#create_session_for_trip">create_session_for_trip</a>
             </li>
             <li>
@@ -265,7 +268,7 @@
 </span><span id="L-179"><a href="#L-179"><span class="linenos">179</span></a>                <span class="n">slug</span><span class="o">=</span><span class="n">safe_slug</span><span class="p">,</span>
 </span><span id="L-180"><a href="#L-180"><span class="linenos">180</span></a>                <span class="n">trip_mode</span><span class="o">=</span><span class="s2">"roadtrip"</span> <span class="k">if</span> <span class="n">is_legacy_default</span> <span class="k">else</span> <span class="s2">"city"</span><span class="p">,</span>
 </span><span id="L-181"><a href="#L-181"><span class="linenos">181</span></a>                <span class="n">map_provider</span><span class="o">=</span><span class="s2">"leaflet"</span> <span class="k">if</span> <span class="n">is_legacy_default</span> <span class="k">else</span> <span class="s2">"google"</span><span class="p">,</span>
-</span><span id="L-182"><a href="#L-182"><span class="linenos">182</span></a>                <span class="n">timezone</span><span class="o">=</span><span class="s2">"Europe/Bratislava"</span> <span class="k">if</span> <span class="n">is_legacy_default</span> <span class="k">else</span> <span class="s2">"Europe/Rome"</span><span class="p">,</span>
+</span><span id="L-182"><a href="#L-182"><span class="linenos">182</span></a>                <span class="n">timezone</span><span class="o">=</span><span class="s2">"Europe/Bratislava"</span> <span class="k">if</span> <span class="n">is_legacy_default</span> <span class="k">else</span> <span class="s2">"UTC"</span><span class="p">,</span>
 </span><span id="L-183"><a href="#L-183"><span class="linenos">183</span></a>                <span class="n">base_currency</span><span class="o">=</span><span class="n">DEFAULT_BASE_CURRENCY</span><span class="p">,</span>
 </span><span id="L-184"><a href="#L-184"><span class="linenos">184</span></a>                <span class="n">start_date</span><span class="o">=</span><span class="n">DEFAULT_START_DATE</span><span class="p">,</span>
 </span><span id="L-185"><a href="#L-185"><span class="linenos">185</span></a>                <span class="n">end_date</span><span class="o">=</span><span class="n">DEFAULT_END_DATE</span><span class="p">,</span>
@@ -319,54 +322,67 @@
 </span><span id="L-233"><a href="#L-233"><span class="linenos">233</span></a>        <span class="n">_backfill_places_categories_and_stories</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">trip_dir</span><span class="p">)</span>
 </span><span id="L-234"><a href="#L-234"><span class="linenos">234</span></a>
 </span><span id="L-235"><a href="#L-235"><span class="linenos">235</span></a>
-</span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
-</span><span id="L-237"><a href="#L-237"><span class="linenos">237</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для заданной поездки (`trip.db`)."""</span>
-</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_engine_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
-</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
-</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
-</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>
-</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a>
-</span><span id="L-243"><a href="#L-243"><span class="linenos">243</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-</span><span id="L-244"><a href="#L-244"><span class="linenos">244</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию БД для `trip_slug` из URL."""</span>
-</span><span id="L-245"><a href="#L-245"><span class="linenos">245</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
-</span><span id="L-246"><a href="#L-246"><span class="linenos">246</span></a>    <span class="k">try</span><span class="p">:</span>
-</span><span id="L-247"><a href="#L-247"><span class="linenos">247</span></a>        <span class="k">yield</span> <span class="n">db</span>
-</span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a>    <span class="k">finally</span><span class="p">:</span>
-</span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-</span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a>
-</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>
-</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_global_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
-</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для глобальной БД пользователей (`users.db`)."""</span>
-</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_global_engine</span><span class="p">()</span>
-</span><span id="L-255"><a href="#L-255"><span class="linenos">255</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
-</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
-</span><span id="L-257"><a href="#L-257"><span class="linenos">257</span></a>
-</span><span id="L-258"><a href="#L-258"><span class="linenos">258</span></a>
-</span><span id="L-259"><a href="#L-259"><span class="linenos">259</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_global_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-</span><span id="L-260"><a href="#L-260"><span class="linenos">260</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию глобальной БД пользователей (`UserAccount`)."""</span>
-</span><span id="L-261"><a href="#L-261"><span class="linenos">261</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_global_session</span><span class="p">()</span>
-</span><span id="L-262"><a href="#L-262"><span class="linenos">262</span></a>    <span class="k">try</span><span class="p">:</span>
-</span><span id="L-263"><a href="#L-263"><span class="linenos">263</span></a>        <span class="k">yield</span> <span class="n">db</span>
-</span><span id="L-264"><a href="#L-264"><span class="linenos">264</span></a>    <span class="k">finally</span><span class="p">:</span>
-</span><span id="L-265"><a href="#L-265"><span class="linenos">265</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-</span><span id="L-266"><a href="#L-266"><span class="linenos">266</span></a>
-</span><span id="L-267"><a href="#L-267"><span class="linenos">267</span></a>
-</span><span id="L-268"><a href="#L-268"><span class="linenos">268</span></a><span class="k">def</span><span class="w"> </span><span class="nf">log_audit</span><span class="p">(</span>
-</span><span id="L-269"><a href="#L-269"><span class="linenos">269</span></a>    <span class="n">db</span><span class="p">:</span> <span class="n">Session</span><span class="p">,</span>
-</span><span id="L-270"><a href="#L-270"><span class="linenos">270</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a>    <span class="n">action_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a>    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="L-273"><a href="#L-273"><span class="linenos">273</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AuditLog</span><span class="p">:</span>
-</span><span id="L-274"><a href="#L-274"><span class="linenos">274</span></a><span class="w">    </span><span class="sd">"""Записывает действие пользователя в таблицу `AuditLog` текущей поездки."""</span>
-</span><span id="L-275"><a href="#L-275"><span class="linenos">275</span></a>    <span class="n">entry</span> <span class="o">=</span> <span class="n">AuditLog</span><span class="p">(</span>
-</span><span id="L-276"><a href="#L-276"><span class="linenos">276</span></a>        <span class="n">user_name</span><span class="o">=</span><span class="n">user_name</span> <span class="ow">or</span> <span class="s2">"Марина"</span><span class="p">,</span>
-</span><span id="L-277"><a href="#L-277"><span class="linenos">277</span></a>        <span class="n">action_type</span><span class="o">=</span><span class="n">action_type</span><span class="p">,</span>
-</span><span id="L-278"><a href="#L-278"><span class="linenos">278</span></a>        <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
-</span><span id="L-279"><a href="#L-279"><span class="linenos">279</span></a>    <span class="p">)</span>
-</span><span id="L-280"><a href="#L-280"><span class="linenos">280</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
-</span><span id="L-281"><a href="#L-281"><span class="linenos">281</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
-</span><span id="L-282"><a href="#L-282"><span class="linenos">282</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
-</span><span id="L-283"><a href="#L-283"><span class="linenos">283</span></a>    <span class="k">return</span> <span class="n">entry</span>
+</span><span id="L-236"><a href="#L-236"><span class="linenos">236</span></a><span class="k">def</span><span class="w"> </span><span class="nf">evict_trip_engine</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="L-237"><a href="#L-237"><span class="linenos">237</span></a><span class="w">    </span><span class="sd">"""Закрывает и удаляет закэшированный SQLAlchemy Engine поездки перед удалением её папки на диске."""</span>
+</span><span id="L-238"><a href="#L-238"><span class="linenos">238</span></a>    <span class="n">safe_slug</span> <span class="o">=</span> <span class="n">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="L-239"><a href="#L-239"><span class="linenos">239</span></a>    <span class="n">db_path</span> <span class="o">=</span> <span class="p">(</span><span class="n">get_data_root</span><span class="p">()</span> <span class="o">/</span> <span class="n">safe_slug</span> <span class="o">/</span> <span class="s2">"trip.db"</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+</span><span id="L-240"><a href="#L-240"><span class="linenos">240</span></a>    <span class="n">cache_key</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">db_path</span><span class="p">)</span>
+</span><span id="L-241"><a href="#L-241"><span class="linenos">241</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">_ENGINE_CACHE</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">cache_key</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="L-242"><a href="#L-242"><span class="linenos">242</span></a>    <span class="k">if</span> <span class="n">engine</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="L-243"><a href="#L-243"><span class="linenos">243</span></a>        <span class="k">try</span><span class="p">:</span>
+</span><span id="L-244"><a href="#L-244"><span class="linenos">244</span></a>            <span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</span><span id="L-245"><a href="#L-245"><span class="linenos">245</span></a>        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+</span><span id="L-246"><a href="#L-246"><span class="linenos">246</span></a>            <span class="k">pass</span>
+</span><span id="L-247"><a href="#L-247"><span class="linenos">247</span></a>
+</span><span id="L-248"><a href="#L-248"><span class="linenos">248</span></a>
+</span><span id="L-249"><a href="#L-249"><span class="linenos">249</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
+</span><span id="L-250"><a href="#L-250"><span class="linenos">250</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для заданной поездки (`trip.db`)."""</span>
+</span><span id="L-251"><a href="#L-251"><span class="linenos">251</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_engine_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="L-252"><a href="#L-252"><span class="linenos">252</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+</span><span id="L-253"><a href="#L-253"><span class="linenos">253</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
+</span><span id="L-254"><a href="#L-254"><span class="linenos">254</span></a>
+</span><span id="L-255"><a href="#L-255"><span class="linenos">255</span></a>
+</span><span id="L-256"><a href="#L-256"><span class="linenos">256</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+</span><span id="L-257"><a href="#L-257"><span class="linenos">257</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию БД для `trip_slug` из URL."""</span>
+</span><span id="L-258"><a href="#L-258"><span class="linenos">258</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="L-259"><a href="#L-259"><span class="linenos">259</span></a>    <span class="k">try</span><span class="p">:</span>
+</span><span id="L-260"><a href="#L-260"><span class="linenos">260</span></a>        <span class="k">yield</span> <span class="n">db</span>
+</span><span id="L-261"><a href="#L-261"><span class="linenos">261</span></a>    <span class="k">finally</span><span class="p">:</span>
+</span><span id="L-262"><a href="#L-262"><span class="linenos">262</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</span><span id="L-263"><a href="#L-263"><span class="linenos">263</span></a>
+</span><span id="L-264"><a href="#L-264"><span class="linenos">264</span></a>
+</span><span id="L-265"><a href="#L-265"><span class="linenos">265</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_global_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
+</span><span id="L-266"><a href="#L-266"><span class="linenos">266</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для глобальной БД пользователей (`users.db`)."""</span>
+</span><span id="L-267"><a href="#L-267"><span class="linenos">267</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_global_engine</span><span class="p">()</span>
+</span><span id="L-268"><a href="#L-268"><span class="linenos">268</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+</span><span id="L-269"><a href="#L-269"><span class="linenos">269</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
+</span><span id="L-270"><a href="#L-270"><span class="linenos">270</span></a>
+</span><span id="L-271"><a href="#L-271"><span class="linenos">271</span></a>
+</span><span id="L-272"><a href="#L-272"><span class="linenos">272</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_global_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+</span><span id="L-273"><a href="#L-273"><span class="linenos">273</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию глобальной БД пользователей (`UserAccount`)."""</span>
+</span><span id="L-274"><a href="#L-274"><span class="linenos">274</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_global_session</span><span class="p">()</span>
+</span><span id="L-275"><a href="#L-275"><span class="linenos">275</span></a>    <span class="k">try</span><span class="p">:</span>
+</span><span id="L-276"><a href="#L-276"><span class="linenos">276</span></a>        <span class="k">yield</span> <span class="n">db</span>
+</span><span id="L-277"><a href="#L-277"><span class="linenos">277</span></a>    <span class="k">finally</span><span class="p">:</span>
+</span><span id="L-278"><a href="#L-278"><span class="linenos">278</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</span><span id="L-279"><a href="#L-279"><span class="linenos">279</span></a>
+</span><span id="L-280"><a href="#L-280"><span class="linenos">280</span></a>
+</span><span id="L-281"><a href="#L-281"><span class="linenos">281</span></a><span class="k">def</span><span class="w"> </span><span class="nf">log_audit</span><span class="p">(</span>
+</span><span id="L-282"><a href="#L-282"><span class="linenos">282</span></a>    <span class="n">db</span><span class="p">:</span> <span class="n">Session</span><span class="p">,</span>
+</span><span id="L-283"><a href="#L-283"><span class="linenos">283</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="L-284"><a href="#L-284"><span class="linenos">284</span></a>    <span class="n">action_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="L-285"><a href="#L-285"><span class="linenos">285</span></a>    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="L-286"><a href="#L-286"><span class="linenos">286</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AuditLog</span><span class="p">:</span>
+</span><span id="L-287"><a href="#L-287"><span class="linenos">287</span></a><span class="w">    </span><span class="sd">"""Записывает действие пользователя в таблицу `AuditLog` текущей поездки."""</span>
+</span><span id="L-288"><a href="#L-288"><span class="linenos">288</span></a>    <span class="n">entry</span> <span class="o">=</span> <span class="n">AuditLog</span><span class="p">(</span>
+</span><span id="L-289"><a href="#L-289"><span class="linenos">289</span></a>        <span class="n">user_name</span><span class="o">=</span><span class="n">user_name</span> <span class="ow">or</span> <span class="s2">"Марина"</span><span class="p">,</span>
+</span><span id="L-290"><a href="#L-290"><span class="linenos">290</span></a>        <span class="n">action_type</span><span class="o">=</span><span class="n">action_type</span><span class="p">,</span>
+</span><span id="L-291"><a href="#L-291"><span class="linenos">291</span></a>        <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
+</span><span id="L-292"><a href="#L-292"><span class="linenos">292</span></a>    <span class="p">)</span>
+</span><span id="L-293"><a href="#L-293"><span class="linenos">293</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+</span><span id="L-294"><a href="#L-294"><span class="linenos">294</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</span><span id="L-295"><a href="#L-295"><span class="linenos">295</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+</span><span id="L-296"><a href="#L-296"><span class="linenos">296</span></a>    <span class="k">return</span> <span class="n">entry</span>
 </span></pre></div>
 
 
@@ -483,6 +499,36 @@
 
 
                 </section>
+                <section id="evict_trip_engine">
+                            <input id="evict_trip_engine-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">evict_trip_engine</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+                <label class="view-source-button" for="evict_trip_engine-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#evict_trip_engine"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="evict_trip_engine-237"><a href="#evict_trip_engine-237"><span class="linenos">237</span></a><span class="k">def</span><span class="w"> </span><span class="nf">evict_trip_engine</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="evict_trip_engine-238"><a href="#evict_trip_engine-238"><span class="linenos">238</span></a><span class="w">    </span><span class="sd">"""Закрывает и удаляет закэшированный SQLAlchemy Engine поездки перед удалением её папки на диске."""</span>
+</span><span id="evict_trip_engine-239"><a href="#evict_trip_engine-239"><span class="linenos">239</span></a>    <span class="n">safe_slug</span> <span class="o">=</span> <span class="n">sanitize_trip_slug</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="evict_trip_engine-240"><a href="#evict_trip_engine-240"><span class="linenos">240</span></a>    <span class="n">db_path</span> <span class="o">=</span> <span class="p">(</span><span class="n">get_data_root</span><span class="p">()</span> <span class="o">/</span> <span class="n">safe_slug</span> <span class="o">/</span> <span class="s2">"trip.db"</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+</span><span id="evict_trip_engine-241"><a href="#evict_trip_engine-241"><span class="linenos">241</span></a>    <span class="n">cache_key</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">db_path</span><span class="p">)</span>
+</span><span id="evict_trip_engine-242"><a href="#evict_trip_engine-242"><span class="linenos">242</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">_ENGINE_CACHE</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">cache_key</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="evict_trip_engine-243"><a href="#evict_trip_engine-243"><span class="linenos">243</span></a>    <span class="k">if</span> <span class="n">engine</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="evict_trip_engine-244"><a href="#evict_trip_engine-244"><span class="linenos">244</span></a>        <span class="k">try</span><span class="p">:</span>
+</span><span id="evict_trip_engine-245"><a href="#evict_trip_engine-245"><span class="linenos">245</span></a>            <span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</span><span id="evict_trip_engine-246"><a href="#evict_trip_engine-246"><span class="linenos">246</span></a>        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+</span><span id="evict_trip_engine-247"><a href="#evict_trip_engine-247"><span class="linenos">247</span></a>            <span class="k">pass</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Закрывает и удаляет закэшированный SQLAlchemy Engine поездки перед удалением её папки на диске.</p>
+</div>
+
+
+                </section>
                 <section id="create_session_for_trip">
                             <input id="create_session_for_trip-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
 <div class="attr function">
@@ -494,11 +540,11 @@
 
     </div>
     <a class="headerlink" href="#create_session_for_trip"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="create_session_for_trip-237"><a href="#create_session_for_trip-237"><span class="linenos">237</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
-</span><span id="create_session_for_trip-238"><a href="#create_session_for_trip-238"><span class="linenos">238</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для заданной поездки (`trip.db`)."""</span>
-</span><span id="create_session_for_trip-239"><a href="#create_session_for_trip-239"><span class="linenos">239</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_engine_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
-</span><span id="create_session_for_trip-240"><a href="#create_session_for_trip-240"><span class="linenos">240</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
-</span><span id="create_session_for_trip-241"><a href="#create_session_for_trip-241"><span class="linenos">241</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="create_session_for_trip-250"><a href="#create_session_for_trip-250"><span class="linenos">250</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
+</span><span id="create_session_for_trip-251"><a href="#create_session_for_trip-251"><span class="linenos">251</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для заданной поездки (`trip.db`)."""</span>
+</span><span id="create_session_for_trip-252"><a href="#create_session_for_trip-252"><span class="linenos">252</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_engine_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="create_session_for_trip-253"><a href="#create_session_for_trip-253"><span class="linenos">253</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+</span><span id="create_session_for_trip-254"><a href="#create_session_for_trip-254"><span class="linenos">254</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
 </span></pre></div>
 
 
@@ -518,13 +564,13 @@
 
     </div>
     <a class="headerlink" href="#get_db"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="get_db-244"><a href="#get_db-244"><span class="linenos">244</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-</span><span id="get_db-245"><a href="#get_db-245"><span class="linenos">245</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию БД для `trip_slug` из URL."""</span>
-</span><span id="get_db-246"><a href="#get_db-246"><span class="linenos">246</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
-</span><span id="get_db-247"><a href="#get_db-247"><span class="linenos">247</span></a>    <span class="k">try</span><span class="p">:</span>
-</span><span id="get_db-248"><a href="#get_db-248"><span class="linenos">248</span></a>        <span class="k">yield</span> <span class="n">db</span>
-</span><span id="get_db-249"><a href="#get_db-249"><span class="linenos">249</span></a>    <span class="k">finally</span><span class="p">:</span>
-</span><span id="get_db-250"><a href="#get_db-250"><span class="linenos">250</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="get_db-257"><a href="#get_db-257"><span class="linenos">257</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+</span><span id="get_db-258"><a href="#get_db-258"><span class="linenos">258</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию БД для `trip_slug` из URL."""</span>
+</span><span id="get_db-259"><a href="#get_db-259"><span class="linenos">259</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_session_for_trip</span><span class="p">(</span><span class="n">trip_slug</span><span class="p">)</span>
+</span><span id="get_db-260"><a href="#get_db-260"><span class="linenos">260</span></a>    <span class="k">try</span><span class="p">:</span>
+</span><span id="get_db-261"><a href="#get_db-261"><span class="linenos">261</span></a>        <span class="k">yield</span> <span class="n">db</span>
+</span><span id="get_db-262"><a href="#get_db-262"><span class="linenos">262</span></a>    <span class="k">finally</span><span class="p">:</span>
+</span><span id="get_db-263"><a href="#get_db-263"><span class="linenos">263</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </span></pre></div>
 
 
@@ -544,11 +590,11 @@
 
     </div>
     <a class="headerlink" href="#create_global_session"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="create_global_session-253"><a href="#create_global_session-253"><span class="linenos">253</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_global_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
-</span><span id="create_global_session-254"><a href="#create_global_session-254"><span class="linenos">254</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для глобальной БД пользователей (`users.db`)."""</span>
-</span><span id="create_global_session-255"><a href="#create_global_session-255"><span class="linenos">255</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_global_engine</span><span class="p">()</span>
-</span><span id="create_global_session-256"><a href="#create_global_session-256"><span class="linenos">256</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
-</span><span id="create_global_session-257"><a href="#create_global_session-257"><span class="linenos">257</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="create_global_session-266"><a href="#create_global_session-266"><span class="linenos">266</span></a><span class="k">def</span><span class="w"> </span><span class="nf">create_global_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Session</span><span class="p">:</span>
+</span><span id="create_global_session-267"><a href="#create_global_session-267"><span class="linenos">267</span></a><span class="w">    </span><span class="sd">"""Создает и возвращает новую сессию SQLAlchemy для глобальной БД пользователей (`users.db`)."""</span>
+</span><span id="create_global_session-268"><a href="#create_global_session-268"><span class="linenos">268</span></a>    <span class="n">engine</span> <span class="o">=</span> <span class="n">get_global_engine</span><span class="p">()</span>
+</span><span id="create_global_session-269"><a href="#create_global_session-269"><span class="linenos">269</span></a>    <span class="n">session_factory</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+</span><span id="create_global_session-270"><a href="#create_global_session-270"><span class="linenos">270</span></a>    <span class="k">return</span> <span class="n">session_factory</span><span class="p">()</span>
 </span></pre></div>
 
 
@@ -568,13 +614,13 @@
 
     </div>
     <a class="headerlink" href="#get_global_db"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="get_global_db-260"><a href="#get_global_db-260"><span class="linenos">260</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_global_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-</span><span id="get_global_db-261"><a href="#get_global_db-261"><span class="linenos">261</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию глобальной БД пользователей (`UserAccount`)."""</span>
-</span><span id="get_global_db-262"><a href="#get_global_db-262"><span class="linenos">262</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_global_session</span><span class="p">()</span>
-</span><span id="get_global_db-263"><a href="#get_global_db-263"><span class="linenos">263</span></a>    <span class="k">try</span><span class="p">:</span>
-</span><span id="get_global_db-264"><a href="#get_global_db-264"><span class="linenos">264</span></a>        <span class="k">yield</span> <span class="n">db</span>
-</span><span id="get_global_db-265"><a href="#get_global_db-265"><span class="linenos">265</span></a>    <span class="k">finally</span><span class="p">:</span>
-</span><span id="get_global_db-266"><a href="#get_global_db-266"><span class="linenos">266</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="get_global_db-273"><a href="#get_global_db-273"><span class="linenos">273</span></a><span class="k">def</span><span class="w"> </span><span class="nf">get_global_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">Session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+</span><span id="get_global_db-274"><a href="#get_global_db-274"><span class="linenos">274</span></a><span class="w">    </span><span class="sd">"""FastAPI-зависимость (Dependency), предоставляющая сессию глобальной БД пользователей (`UserAccount`)."""</span>
+</span><span id="get_global_db-275"><a href="#get_global_db-275"><span class="linenos">275</span></a>    <span class="n">db</span> <span class="o">=</span> <span class="n">create_global_session</span><span class="p">()</span>
+</span><span id="get_global_db-276"><a href="#get_global_db-276"><span class="linenos">276</span></a>    <span class="k">try</span><span class="p">:</span>
+</span><span id="get_global_db-277"><a href="#get_global_db-277"><span class="linenos">277</span></a>        <span class="k">yield</span> <span class="n">db</span>
+</span><span id="get_global_db-278"><a href="#get_global_db-278"><span class="linenos">278</span></a>    <span class="k">finally</span><span class="p">:</span>
+</span><span id="get_global_db-279"><a href="#get_global_db-279"><span class="linenos">279</span></a>        <span class="n">db</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </span></pre></div>
 
 
@@ -594,22 +640,22 @@
 
     </div>
     <a class="headerlink" href="#log_audit"></a>
-            <div class="pdoc-code codehilite"><pre><span></span><span id="log_audit-269"><a href="#log_audit-269"><span class="linenos">269</span></a><span class="k">def</span><span class="w"> </span><span class="nf">log_audit</span><span class="p">(</span>
-</span><span id="log_audit-270"><a href="#log_audit-270"><span class="linenos">270</span></a>    <span class="n">db</span><span class="p">:</span> <span class="n">Session</span><span class="p">,</span>
-</span><span id="log_audit-271"><a href="#log_audit-271"><span class="linenos">271</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="log_audit-272"><a href="#log_audit-272"><span class="linenos">272</span></a>    <span class="n">action_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="log_audit-273"><a href="#log_audit-273"><span class="linenos">273</span></a>    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="log_audit-274"><a href="#log_audit-274"><span class="linenos">274</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AuditLog</span><span class="p">:</span>
-</span><span id="log_audit-275"><a href="#log_audit-275"><span class="linenos">275</span></a><span class="w">    </span><span class="sd">"""Записывает действие пользователя в таблицу `AuditLog` текущей поездки."""</span>
-</span><span id="log_audit-276"><a href="#log_audit-276"><span class="linenos">276</span></a>    <span class="n">entry</span> <span class="o">=</span> <span class="n">AuditLog</span><span class="p">(</span>
-</span><span id="log_audit-277"><a href="#log_audit-277"><span class="linenos">277</span></a>        <span class="n">user_name</span><span class="o">=</span><span class="n">user_name</span> <span class="ow">or</span> <span class="s2">"Марина"</span><span class="p">,</span>
-</span><span id="log_audit-278"><a href="#log_audit-278"><span class="linenos">278</span></a>        <span class="n">action_type</span><span class="o">=</span><span class="n">action_type</span><span class="p">,</span>
-</span><span id="log_audit-279"><a href="#log_audit-279"><span class="linenos">279</span></a>        <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
-</span><span id="log_audit-280"><a href="#log_audit-280"><span class="linenos">280</span></a>    <span class="p">)</span>
-</span><span id="log_audit-281"><a href="#log_audit-281"><span class="linenos">281</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
-</span><span id="log_audit-282"><a href="#log_audit-282"><span class="linenos">282</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
-</span><span id="log_audit-283"><a href="#log_audit-283"><span class="linenos">283</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
-</span><span id="log_audit-284"><a href="#log_audit-284"><span class="linenos">284</span></a>    <span class="k">return</span> <span class="n">entry</span>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="log_audit-282"><a href="#log_audit-282"><span class="linenos">282</span></a><span class="k">def</span><span class="w"> </span><span class="nf">log_audit</span><span class="p">(</span>
+</span><span id="log_audit-283"><a href="#log_audit-283"><span class="linenos">283</span></a>    <span class="n">db</span><span class="p">:</span> <span class="n">Session</span><span class="p">,</span>
+</span><span id="log_audit-284"><a href="#log_audit-284"><span class="linenos">284</span></a>    <span class="n">user_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="log_audit-285"><a href="#log_audit-285"><span class="linenos">285</span></a>    <span class="n">action_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="log_audit-286"><a href="#log_audit-286"><span class="linenos">286</span></a>    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="log_audit-287"><a href="#log_audit-287"><span class="linenos">287</span></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AuditLog</span><span class="p">:</span>
+</span><span id="log_audit-288"><a href="#log_audit-288"><span class="linenos">288</span></a><span class="w">    </span><span class="sd">"""Записывает действие пользователя в таблицу `AuditLog` текущей поездки."""</span>
+</span><span id="log_audit-289"><a href="#log_audit-289"><span class="linenos">289</span></a>    <span class="n">entry</span> <span class="o">=</span> <span class="n">AuditLog</span><span class="p">(</span>
+</span><span id="log_audit-290"><a href="#log_audit-290"><span class="linenos">290</span></a>        <span class="n">user_name</span><span class="o">=</span><span class="n">user_name</span> <span class="ow">or</span> <span class="s2">"Марина"</span><span class="p">,</span>
+</span><span id="log_audit-291"><a href="#log_audit-291"><span class="linenos">291</span></a>        <span class="n">action_type</span><span class="o">=</span><span class="n">action_type</span><span class="p">,</span>
+</span><span id="log_audit-292"><a href="#log_audit-292"><span class="linenos">292</span></a>        <span class="n">description</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
+</span><span id="log_audit-293"><a href="#log_audit-293"><span class="linenos">293</span></a>    <span class="p">)</span>
+</span><span id="log_audit-294"><a href="#log_audit-294"><span class="linenos">294</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+</span><span id="log_audit-295"><a href="#log_audit-295"><span class="linenos">295</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</span><span id="log_audit-296"><a href="#log_audit-296"><span class="linenos">296</span></a>    <span class="n">db</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+</span><span id="log_audit-297"><a href="#log_audit-297"><span class="linenos">297</span></a>    <span class="k">return</span> <span class="n">entry</span>
 </span></pre></div>
 
 

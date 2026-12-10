@@ -257,7 +257,7 @@ async def build_morning_briefing(
         MorningBriefingResponse: Полная модель сводки погоды и маршрута дня.
     """
     settings = db.query(TripSettings).first()
-    trip_name = settings.name if settings else "Словакия 2026"
+    trip_name = settings.name if settings else "TripPilot"
     route_res = await calculate_day_route(db=db, day_number=day_number, start_time=start_time)
     weather_res = await get_day_weather_forecast(
         db=db, day_number=day_number, start_time=start_time, date_mode=date_mode

@@ -30,6 +30,7 @@ from app.schemas_v2 import (
     TripInviteTokenResponse,
     TripMemberDetailSchema,
     TripMemberInviteRequest,
+    TripMemberRoleUpdateRequest,
 )
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/members", tags=["Trip Members"])
@@ -365,6 +366,59 @@ def accept_trip_invite(
     db.commit()
     db.refresh(member)
     return _serialize_member(member, actor)
+
+
+@router.patch("/{target_user_id}", response_model=TripMemberDetailSchema)
+def update_trip_member_role(
+    trip_slug: str,
+    target_user_id: int,
+    payload: TripMemberRoleUpdateRequest,
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    db: Session = Depends(get_global_db),
+) -> TripMemberDetailSchema:
+    """Изменяет роль (`owner` | `editor` | `viewer`) или псевдоним участника поездки (доступно владельцу `owner`)."""
+    safe_slug = sanitize_trip_slug(trip_slug)
+    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
+    _require_trip_owner(db, safe_slug, actor)
+
+    target_member = (
+        db.query(TripMember)
+        .filter(
+            TripMember.trip_slug == safe_slug,
+            TripMember.user_id == target_user_id,
+        )
+        .first()
+    )
+    if not target_member:
+        raise HTTPException(status_code=404, detail="Участник поездки не найден")
+
+    target_user = db.query(UserAccount).filter(UserAccount.id == target_user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Профиль пользователя не найден")
+
+    if payload.role and payload.role in ("owner", "editor", "viewer"):
+        if target_member.role == "owner" and payload.role != "owner":
+            owners_count = (
+                db.query(TripMember)
+                .filter(TripMember.trip_slug == safe_slug, TripMember.role == "owner")
+                .count()
+            )
+            if owners_count <= 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Нельзя понизить роль единственного владельца (owner) поездки",
+                )
+        target_member.role = payload.role
+
+    if payload.display_name_alias is not None:
+        alias_clean = payload.display_name_alias.strip()
+        target_member.display_name_alias = alias_clean or None
+
+    db.commit()
+    db.refresh(target_member)
+    return _serialize_member(target_member, target_user)
 
 
 @router.delete("/{target_user_id}")

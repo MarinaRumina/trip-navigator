@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from "react";
 import { MapContainer, TileLayer, useMap } from "react-leaflet";
 import {
+  AlertTriangle,
   Archive,
   Calendar,
   Car,
@@ -15,8 +16,13 @@ import {
   Compass,
   FolderPlus,
   Landmark,
+  Loader2,
+  Settings,
+  Trash2,
 } from "lucide-react";
+import { deleteExistingTrip } from "../../api";
 import { TripSettings } from "../../types";
+import { extractApiErrorMessage } from "../../utils/apiError";
 import { classifyTripsByDate, getLocalTodayIso } from "../../utils/tripSelection";
 
 export interface TripHubViewProps {
@@ -24,6 +30,9 @@ export interface TripHubViewProps {
   todayIso?: string;
   onOpenTrip: (slug: string) => void;
   onOpenCreateWizard: () => void;
+  onEditTrip?: (trip: TripSettings) => void;
+  onTripDeleted?: (deletedSlug: string) => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 const HubGeolocationCenterer: React.FC<{ coords: [number, number] | null }> = ({
@@ -49,10 +58,16 @@ export const TripHubView: React.FC<TripHubViewProps> = ({
   todayIso = getLocalTodayIso(),
   onOpenTrip,
   onOpenCreateWizard,
+  onEditTrip,
+  onTripDeleted,
+  onNotify,
 }) => {
   const [browserCoords, setBrowserCoords] = useState<[number, number] | null>(
     null
   );
+  const [confirmDeleteTrip, setConfirmDeleteTrip] =
+    useState<TripSettings | null>(null);
+  const [deletingSlug, setDeletingSlug] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) return;
@@ -73,44 +88,127 @@ export const TripHubView: React.FC<TripHubViewProps> = ({
   );
   const currentAndFuture = [...activeTrips, ...upcomingTrips];
 
+  const handleDeleteTripConfirmed = async (tr: TripSettings) => {
+    setDeletingSlug(tr.slug);
+    try {
+      await deleteExistingTrip(tr.slug);
+      setConfirmDeleteTrip(null);
+      onNotify?.(`Поездка «${tr.name}» удалена`);
+      if (onTripDeleted) {
+        await onTripDeleted(tr.slug);
+      }
+    } catch (err) {
+      onNotify?.(`Не удалось удалить поездку: ${extractApiErrorMessage(err)}`);
+    } finally {
+      setDeletingSlug(null);
+    }
+  };
+
   const renderTripRow = (tr: TripSettings, isArchive: boolean) => {
     const isCity = tr.trip_mode === "city";
+    const isConfirming = confirmDeleteTrip?.slug === tr.slug;
     return (
-      <button
-        key={tr.slug}
-        type="button"
-        data-testid={`hub-trip-card-${tr.slug}`}
-        onClick={() => onOpenTrip(tr.slug)}
-        className="w-full p-3 rounded-xl bg-surface hover:bg-muted border border-border flex items-center justify-between gap-3 transition-colors text-start"
-      >
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-1.5">
-            {isCity ? (
-              <Landmark className="w-4 h-4 text-primary shrink-0" />
-            ) : (
-              <Car className="w-4 h-4 text-primary shrink-0" />
+      <div key={tr.slug} className="space-y-1.5">
+        <div className="w-full p-3 rounded-xl bg-surface hover:bg-muted border border-border flex items-center justify-between gap-2 transition-colors">
+          <button
+            type="button"
+            data-testid={`hub-trip-card-${tr.slug}`}
+            onClick={() => onOpenTrip(tr.slug)}
+            className="flex-1 min-w-0 space-y-1 text-start"
+          >
+            <div className="flex items-center gap-1.5">
+              {isCity ? (
+                <Landmark className="w-4 h-4 text-primary shrink-0" />
+              ) : (
+                <Car className="w-4 h-4 text-primary shrink-0" />
+              )}
+              <span className="text-sm font-bold text-foreground truncate">
+                {tr.name}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-md bg-card border border-border text-[10px] font-semibold text-muted-foreground shrink-0">
+                {isCity ? "City" : "Roadtrip"}
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {tr.start_date} — {tr.end_date}
+              </span>
+              {tr.base_city_name && <span>• {tr.base_city_name}</span>}
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onEditTrip && (
+              <button
+                type="button"
+                aria-label={`Настройки ${tr.name}`}
+                data-testid={`hub-edit-trip-${tr.slug}`}
+                onClick={() => onEditTrip(tr)}
+                className="p-1.5 rounded-lg bg-card hover:bg-surface text-muted-foreground hover:text-foreground border border-border"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
             )}
-            <span className="text-sm font-bold text-foreground truncate">
-              {tr.name}
-            </span>
-            <span className="px-1.5 py-0.5 rounded-md bg-card border border-border text-[10px] font-semibold text-muted-foreground shrink-0">
-              {isCity ? "City" : "Roadtrip"}
-            </span>
-          </div>
-          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Calendar className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {tr.start_date} — {tr.end_date}
-            </span>
-            {tr.base_city_name && <span>• {tr.base_city_name}</span>}
+            {onTripDeleted && (
+              <button
+                type="button"
+                aria-label={`Удалить ${tr.name}`}
+                data-testid={`hub-delete-trip-${tr.slug}`}
+                onClick={() =>
+                  setConfirmDeleteTrip((prev) =>
+                    prev?.slug === tr.slug ? null : tr
+                  )
+                }
+                className="p-1.5 rounded-lg bg-card hover:bg-surface text-red-500 border border-border"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenTrip(tr.slug)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-primary ps-1"
+            >
+              <span>{isArchive ? "Архив (Д1)" : "Открыть"}</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary shrink-0">
-          <span>{isArchive ? "Архив (Д1)" : "Открыть"}</span>
-          <ChevronRight className="w-4 h-4" />
-        </span>
-      </button>
+        {isConfirming && (
+          <div
+            data-testid={`hub-confirm-delete-${tr.slug}`}
+            className="p-2.5 rounded-xl bg-card border border-red-500/60 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <span className="inline-flex items-center gap-1.5 font-semibold text-red-500">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>Удалить поездку «{tr.name}» навсегда?</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteTrip(null)}
+                className="px-2.5 py-1 rounded-lg bg-surface text-foreground border border-border font-semibold"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                data-testid={`hub-confirm-delete-yes-${tr.slug}`}
+                disabled={deletingSlug === tr.slug}
+                onClick={() => void handleDeleteTripConfirmed(tr)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-accent-foreground font-bold disabled:opacity-50"
+              >
+                {deletingSlug === tr.slug && (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                )}
+                <span>Удалить</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     );
   };
 

@@ -29,7 +29,7 @@ import {
   runDraftAutoGroupingByDays,
 } from "../services/cityModeApi";
 import { fetchTripBookings } from "../services/ticketsAndImportsApi";
-import { Place, SupportedLocale, TripSettings } from "../types";
+import { Place, SupportedLocale, TripSettings, UserAccount } from "../types";
 import {
   AutocompleteSuggestion,
   BookingConflictItem,
@@ -63,12 +63,15 @@ export type MobileSheetSnapLevel = 20 | 50 | 90;
 
 export interface CityModeWorkspaceProps {
   trip: TripSettings;
+  userAccount?: UserAccount | null;
+  activeUserName?: string;
   initialDayNumber?: number;
   openImportsSignal?: number;
   places: Place[];
   locale: SupportedLocale;
   onRefreshPlacesAndTrips: () => Promise<void>;
   onPlaceUpdatedInList: (updated: Place) => void;
+  onOpenTripSettingsModal?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -83,12 +86,15 @@ const SNAP_HEIGHT_CLASS: Record<MobileSheetSnapLevel, string> = {
  */
 export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   trip,
+  userAccount,
+  activeUserName,
   initialDayNumber = 1,
   openImportsSignal = 0,
   places,
   locale,
   onRefreshPlacesAndTrips,
   onPlaceUpdatedInList,
+  onOpenTripSettingsModal,
   onNotify,
 }) => {
   const [publicConfig, setPublicConfig] = useState<PublicClientConfig | null>(
@@ -241,8 +247,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     }
     const firstStop = dayContext?.stops[0];
     if (firstStop) return [firstStop.lat, firstStop.lng];
-    return [40.8518, 14.2681];
-  }, [dayContext, trip.base_lat, trip.base_lng]);
+    const firstPlace = places[0];
+    if (firstPlace) return [firstPlace.lat, firstPlace.lng];
+    return [48.2082, 16.3738];
+  }, [dayContext, trip.base_lat, trip.base_lng, places]);
 
   const triggerFocus = (lat: number, lng: number, source: "pin" | "list") => {
     focusSeqRef.current += 1;
@@ -795,12 +803,17 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       <TripImportsAndMembersModal
         isOpen={isImportsModalOpen}
         tripSlug={trip.slug}
+        trip={trip}
+        userAccount={userAccount}
+        activeUserName={activeUserName}
+        hasGoogleListPlaces={places.some((p) => p.source === "google_list")}
         initialSavedListUrl={trip.google_saved_list_url}
         mapProvider={mapProvider}
         bookings={bookings}
         bookingConflicts={bookingConflicts}
         onClose={() => setIsImportsModalOpen(false)}
         onChangeMapProvider={handleChangeProvider}
+        onOpenTripSettingsModal={onOpenTripSettingsModal}
         onDataSynced={async () => {
           await onRefreshPlacesAndTrips();
           await loadDaysAndBookings();

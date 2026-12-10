@@ -17,7 +17,9 @@ import hashlib
 import json
 import os
 from typing import Optional
+from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -36,6 +38,9 @@ from app.services.oauth_crypto import (
     build_google_offline_consent_url,
     encrypt_refresh_token,
     exchange_google_auth_code,
+    fetch_google_userinfo,
+    pack_oauth_state,
+    unpack_oauth_state,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -288,21 +293,171 @@ def google_login(
 
 @router.get("/google/consent-url", response_model=GoogleOfflineAuthUrlResponse)
 def get_google_offline_consent_url(
-    state: str = Query("booking_sync", description="Параметр состояния OAuth"),
+    state: Optional[str] = Query(None, description="Параметр состояния OAuth"),
+    frontend_origin: Optional[str] = Query(None, description="Origin фронтенда для обратного редиректа"),
+    trip_slug: Optional[str] = Query(None, description="Идентификатор текущей поездки"),
     redirect_uri: Optional[str] = Query(None, description="Переопределение Redirect URI"),
     login_hint: Optional[str] = Query(None, description="Email-подсказка аккаунта"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    db: Session = Depends(get_global_db),
 ) -> GoogleOfflineAuthUrlResponse:
     """Возвращает ссылку на экран согласия Google OAuth (`offline` + `consent`) для Gmail/Calendar."""
+    current_user = resolve_current_user(
+        db,
+        email=login_hint,
+        x_user_id=x_user_id,
+        x_user_email=x_user_email,
+        authorization=authorization,
+    )
+    resolved_state = state or pack_oauth_state(
+        frontend_origin=frontend_origin,
+        trip_slug=trip_slug,
+        user_id=current_user.id if current_user else None,
+        email=(login_hint or (current_user.email if current_user else "")),
+    )
     url = build_google_offline_consent_url(
         redirect_uri=redirect_uri,
-        state=state,
-        login_hint=login_hint,
+        state=resolved_state,
+        login_hint=login_hint or (current_user.email if current_user else None),
     )
     return GoogleOfflineAuthUrlResponse(
         authorization_url=url,
         scopes=list(GOOGLE_BOOKING_SYNC_SCOPES),
-        state=state,
+        state=resolved_state,
     )
+
+
+def _upsert_user_with_google_claims_and_refresh_token(
+    db: Session,
+    claims: dict[str, str],
+    refresh_token: str,
+    fallback_user_id: Optional[int] = None,
+    fallback_email: Optional[str] = None,
+    trip_slug: Optional[str] = None,
+) -> UserAccount:
+    """Находит или создает `UserAccount` (склеивая `pending:`-записи по email) и сохраняет зашифрованный `refresh_token`."""
+    claim_email = (claims.get("email") or fallback_email or "").strip().lower()
+    claim_sub = (claims.get("sub") or "").strip()
+    claim_name = (claims.get("name") or "").strip()
+    claim_picture = (claims.get("picture") or "").strip()
+
+    user: Optional[UserAccount] = None
+    if claim_sub:
+        user = db.query(UserAccount).filter(UserAccount.google_sub == claim_sub).first()
+    if not user and claim_email:
+        user = (
+            db.query(UserAccount)
+            .filter(func.lower(UserAccount.email) == claim_email)
+            .first()
+        )
+    if not user:
+        user = resolve_current_user(db, user_id=fallback_user_id, email=claim_email or None)
+
+    if not user and claim_email:
+        _enforce_email_approval(claim_email, None)
+        user = UserAccount(
+            google_sub=claim_sub
+            or f"google-{hashlib.sha256(claim_email.encode('utf-8')).hexdigest()[:16]}",
+            email=claim_email,
+            name=claim_name or claim_email.split("@")[0].replace(".", " ").title(),
+            picture_url=claim_picture,
+            active_trip_slug=trip_slug or None,
+            is_approved=True,
+        )
+        db.add(user)
+        db.flush()
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Не удалось определить пользователя для привязки Google Refresh Token",
+        )
+
+    _enforce_email_approval(claim_email or user.email, user)
+
+    # Корректная склейка пред-одобренной `pending:`-записи с реальным Google профилем (с сохранением user.id и trip_members)
+    if claim_sub and (not user.google_sub or user.google_sub.startswith("pending:")):
+        user.google_sub = claim_sub
+    if claim_email and (not user.email or user.email.lower() == claim_email):
+        user.email = claim_email
+    if claim_name:
+        user.name = claim_name
+    if claim_picture:
+        user.picture_url = claim_picture
+    if trip_slug:
+        try:
+            user.active_trip_slug = sanitize_trip_slug(trip_slug)
+        except ValueError:
+            pass
+
+    if refresh_token:
+        user.google_refresh_token_enc = encrypt_refresh_token(refresh_token)
+    elif not getattr(user, "google_refresh_token_enc", None):
+        raise HTTPException(
+            status_code=400,
+            detail="Сервер Google не вернул refresh_token (повторите подключение с согласием на доступ)",
+        )
+
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.get("/google/callback")
+async def google_oauth_redirect_callback(
+    code: Optional[str] = Query(None, description="Authorization code от Google"),
+    state: Optional[str] = Query(None, description="Подписанный state с frontend_origin и trip_slug"),
+    error: Optional[str] = Query(None, description="Код ошибки отказа/сбоя OAuth"),
+    db: Session = Depends(get_global_db),
+) -> RedirectResponse:
+    """Обрабатывает GET-редирект от Google OAuth, сохраняет `google_refresh_token_enc` и возвращает пользователя во фронтенд."""
+    state_meta = unpack_oauth_state(state)
+    frontend_origin = state_meta["frontend_origin"]
+    trip_slug = state_meta["trip_slug"]
+
+    def _build_redirect(params: dict[str, str]) -> RedirectResponse:
+        if trip_slug:
+            params["trip"] = trip_slug
+        return RedirectResponse(url=f"{frontend_origin}/?{urlencode(params)}", status_code=302)
+
+    if error:
+        return _build_redirect({"oauth_error": f"Доступ отклонен в Google OAuth ({error})"})
+
+    if not code or not code.strip():
+        return _build_redirect({"oauth_error": "Отсутствует код авторизации Google (code)"})
+
+    try:
+        token_data = await exchange_google_auth_code(code=code.strip())
+    except RuntimeError as exc:
+        return _build_redirect({"oauth_error": str(exc)})
+
+    claims = (
+        _decode_jwt_payload(str(token_data["id_token"]))
+        if token_data.get("id_token")
+        else {}
+    )
+    if not claims.get("email") and token_data.get("access_token"):
+        userinfo = await fetch_google_userinfo(str(token_data["access_token"]))
+        for k, v in userinfo.items():
+            if v and not claims.get(k):
+                claims[k] = v
+
+    refresh_token = str(token_data.get("refresh_token") or "").strip()
+    try:
+        user = _upsert_user_with_google_claims_and_refresh_token(
+            db=db,
+            claims=claims,
+            refresh_token=refresh_token,
+            fallback_user_id=state_meta.get("user_id"),
+            fallback_email=state_meta.get("email"),
+            trip_slug=trip_slug,
+        )
+    except HTTPException as exc:
+        return _build_redirect({"oauth_error": str(exc.detail)})
+
+    return _build_redirect({"oauth_connected": "1", "email": user.email})
 
 
 @router.post("/google/exchange-code", response_model=UserAccountResponse)

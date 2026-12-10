@@ -1,15 +1,17 @@
 /**
- * Двухшаговый модальный Визард создания новой поездки (`CreateTripWizardModal`) с мгновенным импортом:
- * - Шаг 1 (Параметры): название, базовый город (живой автопоиск `base_lat/lng` и `timezone` за 0 платных квот),
+ * Двухшаговый модальный Визард создания новой поездки (`CreateTripWizardModal`) с контролем дубликатов `409 Conflict`:
+ * - Шаг 1 (Параметры): название, базовый город (живой автопоиск `base_lat/lng` и `timezone`),
  *   даты `start_date..end_date`, режим (`Городской / City` по умолчанию или `Автомаршрут / Roadtrip`),
  *   валюта и приглашение участников `trip_members`.
- * - Шаг 2 (Импорт данных за 0 лишних шагов):
+ *   При `HTTP 409 Conflict` показывает диалог выбора: «Открыть существующую поездку» или «Создать еще одну с таким же именем».
+ * - Шаг 2 (Импорт данных):
  *   1) Публичная ссылка на список сохраненных мест Google Maps (`sync-google-list`);
  *   2) Файл `.kml` / `.kmz` (сохраняет точки в пул опций с `user_notes` за 0 платных вызовов);
- *   3) Импорт подтвержденных броней из Gmail / Google Calendar (`sync-google`) или текста/PDF ваучера (`import-document`).
+ *   3) Подключение и импорт подтвержденных броней из Gmail / Google Calendar (`sync-google`) или PDF/текста ваучера.
  */
 import React, { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   CalendarCheck,
   Car,
   CheckCircle2,
@@ -17,8 +19,8 @@ import {
   FolderPlus,
   Landmark,
   Link2,
+  Loader2,
   MapPin,
-  RefreshCw,
   Upload,
   Users,
   X,
@@ -26,20 +28,28 @@ import {
 import { createNewTrip, importKmlFile } from "../../api";
 import { fetchCityPresets } from "../../services/cityModeApi";
 import {
+  fetchGoogleOfflineConsentUrl,
   importTripBookingDocument,
   syncGoogleMapsSavedList,
   syncTripBookingsFromGoogle,
 } from "../../services/ticketsAndImportsApi";
-import { CurrencyCode, TripSettings } from "../../types";
+import { CurrencyCode, TripSettings, UserAccount } from "../../types";
 import { CityPresetItem } from "../../types/cityMode";
+import {
+  ApiHttpError,
+  extractApiErrorMessage,
+  resolveBrowserTimezone,
+} from "../../utils/apiError";
 import { getLocalTodayIso } from "../../utils/tripSelection";
 
 export interface CreateTripWizardModalProps {
   isOpen: boolean;
   activeUserName: string;
   activeUserEmail?: string | null;
+  userAccount?: UserAccount | null;
   onClose: () => void;
   onTripCreatedAndReady: (created: TripSettings) => Promise<void>;
+  onOpenExistingTrip?: (existingSlug: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -56,8 +66,10 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
   isOpen,
   activeUserName,
   activeUserEmail,
+  userAccount,
   onClose,
   onTripCreatedAndReady,
+  onOpenExistingTrip,
   onNotify,
 }) => {
   const defaultStart = addDaysIso(getLocalTodayIso(), 14);
@@ -77,16 +89,22 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
   const [currency, setCurrency] = useState<CurrencyCode>("EUR");
   const [memberEmailsRaw, setMemberEmailsRaw] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const [duplicateConflictTrip, setDuplicateConflictTrip] =
+    useState<TripSettings | null>(null);
+  const [duplicateConflictMessage, setDuplicateConflictMessage] = useState("");
 
   // Поля Шага 2 (Импорт)
-  const [importTab, setImportTab] = useState<"google_list" | "kml" | "bookings">(
-    "google_list"
-  );
+  const [importTab, setImportTab] = useState<
+    "google_list" | "kml" | "bookings"
+  >("google_list");
   const [googleListUrl, setGoogleListUrl] = useState("");
   const [kmlFile, setKmlFile] = useState<File | null>(null);
   const [voucherText, setVoucherText] = useState("");
   const [voucherFile, setVoucherFile] = useState<File | null>(null);
-  const [importBusy, setImportBusy] = useState(false);
+  const [importBusyStatus, setImportBusyStatus] = useState<string | null>(null);
+  const [hasLoadedListInWizard, setHasLoadedListInWizard] = useState(false);
+  const [hasLoadedBookingsInWizard, setHasLoadedBookingsInWizard] =
+    useState(false);
   const [importLog, setImportLog] = useState<string[]>([]);
 
   useEffect(() => {
@@ -94,6 +112,10 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
     setStep(1);
     setCreatedTrip(null);
     setImportLog([]);
+    setDuplicateConflictTrip(null);
+    setDuplicateConflictMessage("");
+    setHasLoadedListInWizard(false);
+    setHasLoadedBookingsInWizard(false);
   }, [isOpen]);
 
   useEffect(() => {
@@ -113,6 +135,8 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
 
   if (!isOpen) return null;
 
+  const isGoogleConnected = Boolean(userAccount?.has_google_sync_token);
+
   const handlePickCityPreset = (preset: CityPresetItem) => {
     setSelectedCity(preset);
     setCityQuery(`${preset.city}, ${preset.country}`);
@@ -121,8 +145,7 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
     }
   };
 
-  const handleStep1Create = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCreateTrip = async (confirmDuplicate: boolean) => {
     if (!name.trim()) return;
     setIsCreating(true);
     try {
@@ -138,97 +161,143 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
         base_city_name: selectedCity?.city || cityQuery.trim() || null,
         base_lat: selectedCity?.lat ?? null,
         base_lng: selectedCity?.lng ?? null,
-        timezone:
-          selectedCity?.timezone ||
-          (tripMode === "city" ? "Europe/Rome" : "Europe/Bratislava"),
+        timezone: selectedCity?.timezone || resolveBrowserTimezone(),
         base_currency: currency,
         start_date: startDate,
         end_date: endDate < startDate ? startDate : endDate,
         creator_email: activeUserEmail || null,
         member_emails: emails,
+        confirm_duplicate: confirmDuplicate,
       });
 
+      setDuplicateConflictTrip(null);
+      setDuplicateConflictMessage("");
       setCreatedTrip(created);
       setStep(2);
-      onNotify(`Поездка «${created.name}» создана. Теперь можно импортировать точки и брони.`);
+      onNotify(
+        `Поездка «${created.name}» создана. Теперь можно загрузить места и брони.`
+      );
     } catch (err) {
-      onNotify(`Ошибка создания поездки: ${(err as Error).message}`);
+      if (err instanceof ApiHttpError && err.status === 409) {
+        const detailRec =
+          err.detail && typeof err.detail === "object"
+            ? (err.detail as Record<string, unknown>)
+            : {};
+        const existing = detailRec.existing_trip as TripSettings | undefined;
+        setDuplicateConflictTrip(existing || null);
+        setDuplicateConflictMessage(err.message);
+        return;
+      }
+      onNotify(`Ошибка создания поездки: ${extractApiErrorMessage(err)}`);
     } finally {
       setIsCreating(false);
     }
   };
 
+  const handleStep1Create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCreateTrip(false);
+  };
+
   const handleImportGoogleList = async () => {
     if (!createdTrip || !googleListUrl.trim()) return;
-    setImportBusy(true);
+    setImportBusyStatus("Загружаем места из списка Google Maps...");
     try {
       const res = await syncGoogleMapsSavedList(
         createdTrip.slug,
         googleListUrl.trim()
       );
-      setImportLog((prev) => [
-        ...prev,
-        `Список Google Maps: добавлено ${res.created_count} мест (пропущено дубликатов: ${res.skipped_existing_count})`,
-      ]);
+      setHasLoadedListInWizard(true);
+      const summary =
+        res.created_count > 0
+          ? `Список Google Maps: добавлено ${res.created_count} мест (пропущено существующих: ${res.skipped_existing_count})`
+          : `Все места из списка (${res.skipped_existing_count}) уже присутствуют в поездке`;
+      setImportLog((prev) => [...prev, summary]);
+      onNotify(summary);
       setGoogleListUrl("");
     } catch (err) {
-      onNotify(`Ошибка синхронизации списка: ${(err as Error).message}`);
+      onNotify(`Не удалось загрузить список: ${extractApiErrorMessage(err)}`);
     } finally {
-      setImportBusy(false);
+      setImportBusyStatus(null);
     }
   };
 
   const handleImportKmlOrKmz = async () => {
     if (!createdTrip || !kmlFile) return;
-    setImportBusy(true);
+    setImportBusyStatus(`Разбираем файл «${kmlFile.name}»...`);
     try {
-      const res = await importKmlFile(createdTrip.slug, kmlFile, activeUserName);
-      setImportLog((prev) => [
-        ...prev,
-        `Файл ${kmlFile.name}: импортировано ${res.created} новых и обновлено ${res.updated} точек (0 платных вызовов)`,
-      ]);
+      const res = await importKmlFile(
+        createdTrip.slug,
+        kmlFile,
+        activeUserName
+      );
+      const summary = `Файл ${kmlFile.name}: добавлено ${res.created} новых и обновлено ${res.updated} точек (0 платных вызовов)`;
+      setImportLog((prev) => [...prev, summary]);
+      onNotify(summary);
       setKmlFile(null);
     } catch (err) {
-      onNotify(`Ошибка импорта KML/KMZ: ${(err as Error).message}`);
+      onNotify(`Ошибка импорта KML/KMZ: ${extractApiErrorMessage(err)}`);
     } finally {
-      setImportBusy(false);
+      setImportBusyStatus(null);
+    }
+  };
+
+  const handleConnectGoogleOAuth = async () => {
+    if (!createdTrip) return;
+    setImportBusyStatus("Переходим к подключению Google...");
+    try {
+      const res = await fetchGoogleOfflineConsentUrl({
+        loginHint: userAccount?.email || activeUserEmail || undefined,
+        frontendOrigin: window.location.origin,
+        tripSlug: createdTrip.slug,
+      });
+      window.location.assign(res.authorization_url);
+    } catch (err) {
+      onNotify(
+        `Не удалось открыть авторизацию Google: ${extractApiErrorMessage(err)}`
+      );
+      setImportBusyStatus(null);
     }
   };
 
   const handleSyncGmailBookings = async () => {
     if (!createdTrip) return;
-    setImportBusy(true);
+    setImportBusyStatus("Проверяем письма Gmail и события Google Calendar...");
     try {
       const res = await syncTripBookingsFromGoogle(createdTrip.slug);
-      setImportLog((prev) => [
-        ...prev,
-        `Gmail / Calendar: импортировано броней ${res.imported_count}`,
-      ]);
+      setHasLoadedBookingsInWizard(true);
+      const summary =
+        res.imported_count > 0
+          ? `Gmail / Calendar: загружено новых броней ${res.imported_count}`
+          : res.skipped_duplicates > 0
+          ? `Новых броней нет (ранее загружено: ${res.skipped_duplicates})`
+          : "Подтвержденных писем или событий бронирования на даты поездки не найдено";
+      setImportLog((prev) => [...prev, summary]);
+      onNotify(summary);
     } catch (err) {
-      onNotify(`Ошибка импорта Gmail/Calendar: ${(err as Error).message}`);
+      onNotify(`Ошибка загрузки броней: ${extractApiErrorMessage(err)}`);
     } finally {
-      setImportBusy(false);
+      setImportBusyStatus(null);
     }
   };
 
   const handleImportVoucherDoc = async () => {
     if (!createdTrip || (!voucherFile && !voucherText.trim())) return;
-    setImportBusy(true);
+    setImportBusyStatus("Распознаем данные ваучера...");
     try {
       const res = await importTripBookingDocument(createdTrip.slug, {
         file: voucherFile,
         rawText: voucherText,
       });
-      setImportLog((prev) => [
-        ...prev,
-        `Ваучер «${res.booking.title}» сохранен и привязан к календарю дней`,
-      ]);
+      const summary = `Ваучер «${res.booking.title}» сохранен и привязан к календарю дней`;
+      setImportLog((prev) => [...prev, summary]);
+      onNotify(summary);
       setVoucherFile(null);
       setVoucherText("");
     } catch (err) {
-      onNotify(`Ошибка разбора ваучера: ${(err as Error).message}`);
+      onNotify(`Ошибка разбора ваучера: ${extractApiErrorMessage(err)}`);
     } finally {
-      setImportBusy(false);
+      setImportBusyStatus(null);
     }
   };
 
@@ -238,6 +307,8 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
     }
     onClose();
   };
+
+  const isBusy = importBusyStatus !== null;
 
   return (
     <div
@@ -266,7 +337,6 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
 
         {step === 1 ? (
           <form onSubmit={handleStep1Create} className="space-y-3.5">
-            {/* Выбор режима: City по умолчанию или Roadtrip */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -307,7 +377,6 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
               </button>
             </div>
 
-            {/* Базовый город с автопоиском координат и timezone */}
             <div className="space-y-1.5">
               <label className="font-bold text-foreground block">
                 Базовый город (автопоиск координат и часового пояса)
@@ -320,7 +389,7 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                   setCityQuery(e.target.value);
                   setSelectedCity(null);
                 }}
-                placeholder="Например: Неаполь, Рим, Барселона, Прага..."
+                placeholder="Введите город на любом языке (RU / EN / עברית)..."
                 className="w-full bg-surface text-foreground border border-border rounded-xl px-3 py-2"
               />
               {cityPresets.length > 0 && !selectedCity && (
@@ -343,7 +412,6 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
               )}
             </div>
 
-            {/* Название поездки */}
             <div className="space-y-1">
               <label className="font-bold text-foreground block">
                 Название поездки *
@@ -353,16 +421,63 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                 required
                 data-testid="wizard-trip-name-input"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Неаполь и Амальфи 2027"
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setDuplicateConflictMessage("");
+                }}
+                placeholder="Введите название путешествия..."
                 className="w-full bg-surface text-foreground border border-border rounded-xl px-3 py-2 font-semibold"
               />
             </div>
 
-            {/* Даты и базовая валюта */}
+            {/* Диалог подтверждения при HTTP 409 Conflict (дубликат имени поездки) */}
+            {duplicateConflictMessage && (
+              <div
+                data-testid="wizard-duplicate-conflict-dialog"
+                className="p-3 rounded-xl bg-surface border border-amber-500/70 space-y-2.5"
+              >
+                <div className="flex items-start gap-2 text-amber-500 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    {duplicateConflictMessage} Открыть существующую поездку или создать еще одну с таким же именем?
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {duplicateConflictTrip && onOpenExistingTrip && (
+                    <button
+                      type="button"
+                      data-testid="wizard-open-existing-trip-btn"
+                      disabled={isCreating}
+                      onClick={() => {
+                        onOpenExistingTrip(duplicateConflictTrip.slug);
+                        onClose();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-card hover:bg-muted text-primary border border-border font-bold"
+                    >
+                      Открыть существующую
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="wizard-confirm-duplicate-btn"
+                    disabled={isCreating}
+                    onClick={() => void submitCreateTrip(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-accent-foreground font-bold disabled:opacity-50"
+                  >
+                    {isCreating && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    )}
+                    <span>Создать еще одну с таким же именем</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="space-y-1">
-                <span className="font-bold text-foreground block">Дата начала</span>
+                <span className="font-bold text-foreground block">
+                  Дата начала
+                </span>
                 <input
                   type="date"
                   data-testid="wizard-start-date-input"
@@ -372,7 +487,9 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-bold text-foreground block">Дата окончания</span>
+                <span className="font-bold text-foreground block">
+                  Дата окончания
+                </span>
                 <input
                   type="date"
                   data-testid="wizard-end-date-input"
@@ -395,11 +512,12 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
               </label>
             </div>
 
-            {/* Участники trip_members */}
             <div className="space-y-1">
               <label className="inline-flex items-center gap-1.5 font-bold text-foreground">
                 <Users className="w-3.5 h-3.5 text-primary" />
-                <span>Участники поездки (email через запятую, опционально)</span>
+                <span>
+                  Участники поездки (email через запятую, опционально)
+                </span>
               </label>
               <input
                 type="text"
@@ -413,8 +531,9 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
               <button
                 type="button"
+                disabled={isCreating}
                 onClick={onClose}
-                className="px-3 py-2 rounded-xl bg-surface hover:bg-muted text-foreground border border-border font-semibold"
+                className="px-3 py-2 rounded-xl bg-surface hover:bg-muted text-foreground border border-border font-semibold disabled:opacity-50"
               >
                 Отмена
               </button>
@@ -422,15 +541,19 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                 type="submit"
                 disabled={isCreating || !name.trim()}
                 data-testid="wizard-submit-step1-btn"
-                className="px-4 py-2 rounded-xl bg-accent text-accent-foreground font-bold disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-accent-foreground font-bold disabled:opacity-50"
               >
-                {isCreating ? "Создание..." : "Далее: Импорт мест и броней"}
+                {isCreating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {isCreating
+                    ? "Создаем поездку..."
+                    : "Далее: Импорт мест и броней"}
+                </span>
               </button>
             </div>
           </form>
         ) : (
           <div className="space-y-4">
-            {/* Вкладки импорта Шага 2 */}
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface border border-border font-bold">
               <button
                 type="button"
@@ -473,6 +596,16 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
               </button>
             </div>
 
+            {importBusyStatus && (
+              <div
+                role="status"
+                className="p-2.5 rounded-xl bg-surface border border-border inline-flex items-center gap-2 text-primary font-semibold w-full"
+              >
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>{importBusyStatus}</span>
+              </div>
+            )}
+
             {importTab === "google_list" && (
               <div className="p-3 rounded-xl bg-surface border border-border space-y-2">
                 <p className="text-muted-foreground">
@@ -488,12 +621,20 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                   />
                   <button
                     type="button"
-                    disabled={importBusy || !googleListUrl.trim()}
+                    disabled={isBusy || !googleListUrl.trim()}
                     onClick={handleImportGoogleList}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-accent text-accent-foreground font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-accent text-accent-foreground font-semibold disabled:opacity-50"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Импорт</span>
+                    {isBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {hasLoadedListInWizard
+                        ? "Обновить список"
+                        : "Загрузить список"}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -515,11 +656,15 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                   <button
                     type="button"
                     data-testid="wizard-import-kml-btn"
-                    disabled={importBusy || !kmlFile}
+                    disabled={isBusy || !kmlFile}
                     onClick={handleImportKmlOrKmz}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-accent text-accent-foreground font-semibold disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-accent text-accent-foreground font-semibold disabled:opacity-50"
                   >
-                    <Upload className="w-3.5 h-3.5" />
+                    {isBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
                     <span>Загрузить KML / KMZ</span>
                   </button>
                 </div>
@@ -528,26 +673,51 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
 
             {importTab === "bookings" && (
               <div className="p-3 rounded-xl bg-surface border border-border space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">
-                    Автоимпорт из подключенных Gmail и Google Calendar
-                  </span>
-                  <button
-                    type="button"
-                    disabled={importBusy}
-                    onClick={handleSyncGmailBookings}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-accent text-accent-foreground font-semibold"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Синхр. Google</span>
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-foreground block">
+                      Автоимпорт из Gmail и Google Calendar
+                    </span>
+                    <span className="text-[11px] text-muted-foreground block">
+                      {isGoogleConnected
+                        ? `Подключено: ${userAccount?.email}`
+                        : "Сначала подключите Google аккаунт для автоматического чтения писем и календаря."}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={handleConnectGoogleOAuth}
+                      className="px-2.5 py-1.5 rounded-xl bg-card hover:bg-muted text-foreground border border-border font-semibold disabled:opacity-50"
+                    >
+                      {isGoogleConnected
+                        ? "Переподключить Google"
+                        : "Подключить Gmail/Calendar"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy || !isGoogleConnected}
+                      onClick={handleSyncGmailBookings}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-accent-foreground font-semibold disabled:opacity-50"
+                    >
+                      {isBusy && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      )}
+                      <span>
+                        {hasLoadedBookingsInWizard
+                          ? "Обновить брони"
+                          : "Загрузить брони"}
+                      </span>
+                    </button>
+                  </div>
                 </div>
                 <div className="border-t border-border pt-2 space-y-2">
                   <textarea
                     rows={2}
                     value={voucherText}
                     onChange={(e) => setVoucherText(e.target.value)}
-                    placeholder="Или вставьте текст ваучера Booking/Airbnb/авиабилета либо выберите PDF..."
+                    placeholder="Или вставьте текст подтверждения отеля/авиабилета либо выберите PDF ваучер..."
                     className="w-full bg-card text-foreground border border-border rounded-xl p-2"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -561,9 +731,11 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                     />
                     <button
                       type="button"
-                      disabled={importBusy}
+                      disabled={
+                        isBusy || (!voucherFile && !voucherText.trim())
+                      }
                       onClick={handleImportVoucherDoc}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-card hover:bg-muted text-primary border border-border font-semibold"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-card hover:bg-muted text-primary border border-border font-semibold disabled:opacity-50"
                     >
                       <FileUp className="w-3.5 h-3.5" />
                       <span>Разобрать ваучер</span>
@@ -590,9 +762,10 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
               <button
                 type="button"
+                disabled={isBusy}
                 data-testid="wizard-finish-open-trip-btn"
                 onClick={handleFinishWizard}
-                className="px-4 py-2 rounded-xl bg-accent text-accent-foreground font-bold"
+                className="px-4 py-2 rounded-xl bg-accent text-accent-foreground font-bold disabled:opacity-50"
               >
                 Открыть поездку и перейти к распределению точек
               </button>

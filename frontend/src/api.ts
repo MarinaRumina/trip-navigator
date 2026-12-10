@@ -25,6 +25,7 @@ import {
   SupportedLocale,
   UserAccount,
 } from "./types";
+import { throwApiHttpError } from "./utils/apiError";
 
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
@@ -45,20 +46,7 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
     ...options,
   });
   if (!res.ok) {
-    const errText = await res.text();
-    try {
-      const parsed = JSON.parse(errText);
-      if (parsed && typeof parsed.detail === "string") {
-        throw new Error(parsed.detail);
-      }
-    } catch (parseErr) {
-      if (parseErr instanceof Error && parseErr.message !== errText && !errText.startsWith("{")) {
-        /* ignore JSON parse error for plain text */
-      } else if (parseErr instanceof Error && !errText.includes(parseErr.message) && parseErr.name !== "SyntaxError") {
-        throw parseErr;
-      }
-    }
-    throw new Error(errText || `HTTP error ${res.status}`);
+    await throwApiHttpError(res);
   }
   return res.json() as Promise<T>;
 }
@@ -84,11 +72,45 @@ export async function createNewTrip(payload: {
   google_saved_list_url?: string | null;
   creator_email?: string | null;
   member_emails?: string[];
+  confirm_duplicate?: boolean;
 }): Promise<TripSettings> {
   return requestJson<TripSettings>("/api/trips", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+/** Редактирует параметры существующей поездки (`PATCH /api/trips/{tripSlug}`). */
+export async function updateExistingTrip(
+  tripSlug: string,
+  payload: {
+    name?: string;
+    trip_mode?: "city" | "roadtrip";
+    map_provider?: "google" | "leaflet";
+    base_city_name?: string | null;
+    base_lat?: number | null;
+    base_lng?: number | null;
+    timezone?: string;
+    base_currency?: CurrencyCode;
+    start_date?: string;
+    end_date?: string;
+    google_saved_list_url?: string | null;
+  }
+): Promise<TripSettings> {
+  return requestJson<TripSettings>(`/api/trips/${tripSlug}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Полностью удаляет поездку, её директорию данных и записи участников (`DELETE /api/trips/{tripSlug}`). */
+export async function deleteExistingTrip(
+  tripSlug: string
+): Promise<{ status: string; slug: string }> {
+  return requestJson<{ status: string; slug: string }>(
+    `/api/trips/${tripSlug}`,
+    { method: "DELETE" }
+  );
 }
 
 /** Загружает KML-карту для неразрушающего Upsert. */
@@ -104,7 +126,7 @@ export async function importKmlFile(
     method: "POST",
     body: form,
   });
-  if (!res.ok) throw new Error("Ошибка импорта KML");
+  if (!res.ok) await throwApiHttpError(res);
   return res.json();
 }
 
@@ -222,7 +244,7 @@ export async function uploadPlacePhoto(
       body: form,
     }
   );
-  if (!res.ok) throw new Error("Не удалось загрузить фото");
+  if (!res.ok) await throwApiHttpError(res);
   return res.json();
 }
 

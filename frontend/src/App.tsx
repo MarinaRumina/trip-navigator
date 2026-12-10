@@ -1,7 +1,7 @@
 /**
- * Корневой компонент приложения `App` («TripPilot — Словакия 2026»).
- * Объединяет управление поездками, интерактивную карту `MapView`, симулятор
- * дневного маршрута `DayTimelineSheet`, карточку места `PlaceCardModal`,
+ * Корневой компонент приложения `App` («TripPilot»).
+ * Объединяет управление поездками, интерактивную карту `MapView` / `CityModeWorkspace`,
+ * симулятор дневного маршрута `DayTimelineSheet`, карточку места `PlaceCardModal`,
  * баннер незапланированных остановок `UnplannedStopsBar`, ИИ-штурмана `GeminiChatDrawer`
  * и генератор отчетов `StatsExportModal` с полной поддержкой тем (Light/Dark) и RTL (иврит).
  */
@@ -51,6 +51,7 @@ import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
 import { HeaderBar } from "./components/HeaderBar";
 import { CreateTripWizardModal } from "./components/hub/CreateTripWizardModal";
 import { TripHubView } from "./components/hub/TripHubView";
+import { TripSettingsEditModal } from "./components/hub/TripSettingsEditModal";
 import { MapView } from "./components/MapView";
 import {
   MorningBriefingModal,
@@ -106,6 +107,8 @@ export const App: React.FC = () => {
   const [activeTripSlug, setActiveTripSlug] = useState("");
   const [isTripHubOpen, setIsTripHubOpen] = useState(false);
   const [isCreateWizardOpen, setIsCreateWizardOpen] = useState(false);
+  const [editingTripSettings, setEditingTripSettings] =
+    useState<TripSettings | null>(null);
   const [cityImportsSignal, setCityImportsSignal] = useState(0);
   const [showArchivedGpsMarkers, setShowArchivedGpsMarkers] = useState(false);
   const hasResolvedEntryRef = useRef(false);
@@ -188,6 +191,15 @@ export const App: React.FC = () => {
   const activeTripObj =
     trips.find((tr) => tr.slug === activeTripSlug) || null;
   const isArchivedCurrentTrip = isTripArchived(activeTripObj);
+
+  // Динамическое формирование document.title без географического хардкода
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.title =
+      activeTripObj && !isTripHubOpen
+        ? `TripPilot — ${activeTripObj.name}`
+        : "TripPilot";
+  }, [activeTripObj, isTripHubOpen]);
 
   // Автоматическое открытие «Утренней сводки дня» утром ТОЛЬКО для идущей сегодня поездки (не в Trip Hub и не в архиве)
   useEffect(() => {
@@ -320,8 +332,27 @@ export const App: React.FC = () => {
     refreshTripData();
   }, [refreshTripData]);
 
-  // Восстановление авторизованного профиля Google при загрузке (без перезаписи умного выбора Trip Hub)
+  // Восстановление авторизованного профиля Google и обработка редиректа OAuth Callback (?oauth_connected=1 / ?oauth_error=...)
   useEffect(() => {
+    let oauthReturnTrip = "";
+    try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const oauthConnected = searchParams.get("oauth_connected");
+      const oauthError = searchParams.get("oauth_error");
+      oauthReturnTrip = searchParams.get("trip") || "";
+      if (oauthConnected || oauthError) {
+        if (oauthConnected === "1") {
+          pushActionToast("Google Calendar и Gmail подключены");
+        } else if (oauthError) {
+          pushActionToast(`Ошибка подключения Google: ${oauthError}`);
+        }
+        const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+        window.history.replaceState({}, "", cleanUrl || "/");
+      }
+    } catch {
+      /* безопасно в окружениях без window.history */
+    }
+
     fetchCurrentUser()
       .then((account) => {
         if (account) {
@@ -334,7 +365,14 @@ export const App: React.FC = () => {
       .catch(() => {
         /* Пользователь еще не вошел в аккаунт */
       });
-  }, []);
+
+    if (oauthReturnTrip) {
+      hasResolvedEntryRef.current = true;
+      setActiveTripSlug(oauthReturnTrip);
+      setIsTripHubOpen(false);
+      setCityImportsSignal((c) => c + 1);
+    }
+  }, [pushActionToast]);
 
   const handleSelectTrip = useCallback(
     (slug: string, explicitTrip?: TripSettings) => {
@@ -611,9 +649,9 @@ export const App: React.FC = () => {
 
   const activeDayPlan: DayPlan = {
     day_number: activeDay ?? 1,
-    date: routeResult?.date_str || "2026-10-24",
+    date: routeResult?.date_str || activeTripObj?.start_date || getLocalTodayIso(),
     title: `День ${activeDay ?? 1}`,
-    region: "Словакия",
+    region: activeTripObj?.base_city_name || activeTripObj?.name || "",
     start_time: "09:00",
   };
 
@@ -1443,6 +1481,9 @@ export const App: React.FC = () => {
         onOpenCreateTripWizard={() => setIsCreateWizardOpen(true)}
         onOpenTripHub={() => setIsTripHubOpen(true)}
         onOpenCityImportsModal={() => setCityImportsSignal((c) => c + 1)}
+        onOpenEditTripSettings={
+          activeTripObj ? () => setEditingTripSettings(activeTripObj) : undefined
+        }
         onImportKml={handleImportKml}
         onEnrichPlacesAi={handleEnrichPlacesAi}
         activeUser={activeUser}
@@ -1546,10 +1587,22 @@ export const App: React.FC = () => {
             trips={trips}
             onOpenTrip={(slug) => handleSelectTrip(slug)}
             onOpenCreateWizard={() => setIsCreateWizardOpen(true)}
+            onEditTrip={(tr) => setEditingTripSettings(tr)}
+            onTripDeleted={async (deletedSlug) => {
+              setTrips((prev) => prev.filter((item) => item.slug !== deletedSlug));
+              if (activeTripSlug === deletedSlug) {
+                setActiveTripSlug("");
+                setIsTripHubOpen(true);
+              }
+              await refreshTripData();
+            }}
+            onNotify={(msg) => pushActionToast(msg)}
           />
         ) : isCityTripMode ? (
           <CityModeWorkspace
             trip={activeTripObj}
+            userAccount={userAccount}
+            activeUserName={activeUser}
             initialDayNumber={activeDay ?? 1}
             openImportsSignal={cityImportsSignal}
             places={places}
@@ -1562,6 +1615,9 @@ export const App: React.FC = () => {
                   : [...prev, upd]
               );
             }}
+            onOpenTripSettingsModal={() =>
+              setEditingTripSettings(activeTripObj)
+            }
             onNotify={(msg) => pushActionToast(msg)}
           />
         ) : (
@@ -1805,7 +1861,9 @@ export const App: React.FC = () => {
         isOpen={isCreateWizardOpen}
         activeUserName={activeUser}
         activeUserEmail={userAccount?.email || null}
+        userAccount={userAccount}
         onClose={() => setIsCreateWizardOpen(false)}
+        onOpenExistingTrip={(existingSlug) => handleSelectTrip(existingSlug)}
         onTripCreatedAndReady={async (created) => {
           setTrips((prev) =>
             prev.some((tItem) => tItem.slug === created.slug)
@@ -1813,6 +1871,28 @@ export const App: React.FC = () => {
               : [...prev, created]
           );
           handleSelectTrip(created.slug, created);
+        }}
+        onNotify={(msg) => pushActionToast(msg)}
+      />
+
+      <TripSettingsEditModal
+        isOpen={Boolean(editingTripSettings)}
+        trip={editingTripSettings}
+        onClose={() => setEditingTripSettings(null)}
+        onTripUpdated={async (updated) => {
+          setTrips((prev) =>
+            prev.map((item) => (item.slug === updated.slug ? updated : item))
+          );
+          await refreshTripData();
+        }}
+        onTripDeleted={async (deletedSlug) => {
+          setTrips((prev) => prev.filter((item) => item.slug !== deletedSlug));
+          if (activeTripSlug === deletedSlug) {
+            setActiveTripSlug("");
+            setPlaces([]);
+            setIsTripHubOpen(true);
+          }
+          await refreshTripData();
         }}
         onNotify={(msg) => pushActionToast(msg)}
       />

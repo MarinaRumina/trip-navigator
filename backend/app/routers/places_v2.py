@@ -273,6 +273,8 @@ async def sync_google_saved_list_endpoint(
             list_url=payload.url,
             raw_override_payload=payload.raw_payload,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=400,

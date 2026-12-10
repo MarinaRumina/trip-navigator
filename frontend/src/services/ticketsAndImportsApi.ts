@@ -8,6 +8,7 @@ import {
   TicketItem,
   TripMemberItem,
 } from "../types/cityMode";
+import { throwApiHttpError } from "../utils/apiError";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
@@ -20,8 +21,7 @@ async function requestVaultJson<T>(path: string, options?: RequestInit): Promise
     ...options,
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `HTTP error ${res.status}`);
+    await throwApiHttpError(res);
   }
   return res.json() as Promise<T>;
 }
@@ -98,7 +98,7 @@ export async function uploadTicketAttachment(
     }
   );
   if (!res.ok) {
-    throw new Error(await res.text());
+    await throwApiHttpError(res);
   }
   return res.json() as Promise<TicketItem>;
 }
@@ -128,11 +128,17 @@ export async function syncGoogleMapsSavedList(
   });
 }
 
-/** Запрашивает URL подключения Google Calendar + Gmail (`offline` + `consent`). */
-export async function fetchGoogleOfflineConsentUrl(
-  loginHint?: string
-): Promise<{ authorization_url: string; scopes: string[] }> {
-  const qs = loginHint ? `?login_hint=${encodeURIComponent(loginHint)}` : "";
+/** Запрашивает URL подключения Google Calendar + Gmail (`offline` + `consent`) с параметрами возврата во фронтенд. */
+export async function fetchGoogleOfflineConsentUrl(params?: {
+  loginHint?: string | null;
+  frontendOrigin?: string;
+  tripSlug?: string;
+}): Promise<{ authorization_url: string; scopes: string[]; state: string }> {
+  const search = new URLSearchParams();
+  if (params?.loginHint) search.set("login_hint", params.loginHint);
+  if (params?.frontendOrigin) search.set("frontend_origin", params.frontendOrigin);
+  if (params?.tripSlug) search.set("trip_slug", params.tripSlug);
+  const qs = search.toString() ? `?${search.toString()}` : "";
   return requestVaultJson(`/api/auth/google/consent-url${qs}`);
 }
 
@@ -185,7 +191,7 @@ export async function importTripBookingDocument(
       body: form,
     }
   );
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) await throwApiHttpError(res);
   return res.json();
 }
 
@@ -217,5 +223,30 @@ export async function addTripMemberByEmail(
   return requestVaultJson<TripMemberItem>(`/api/trips/${tripSlug}/members`, {
     method: "POST",
     body: JSON.stringify({ email, role }),
+  });
+}
+
+/** Изменяет роль доступа участника поездки (`owner` | `editor` | `viewer`). */
+export async function updateTripMemberRole(
+  tripSlug: string,
+  targetUserId: number,
+  role: "owner" | "editor" | "viewer"
+): Promise<TripMemberItem> {
+  return requestVaultJson<TripMemberItem>(
+    `/api/trips/${tripSlug}/members/${targetUserId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }
+  );
+}
+
+/** Удаляет участника из состава поездки (`DELETE /api/trips/{tripSlug}/members/{targetUserId}`). */
+export async function removeTripMemberById(
+  tripSlug: string,
+  targetUserId: number
+): Promise<{ status: string; user_id: number }> {
+  return requestVaultJson(`/api/trips/${tripSlug}/members/${targetUserId}`, {
+    method: "DELETE",
   });
 }

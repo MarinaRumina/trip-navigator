@@ -28,7 +28,7 @@ class TripCreateRequest(BaseModel):
     base_city_name: Optional[str] = Field(None, description="Базовый город проживания")
     base_lat: Optional[float] = Field(None, description="Широта базового города")
     base_lng: Optional[float] = Field(None, description="Долгота базового города")
-    timezone: str = Field("Europe/Rome", description="Часовой пояс IANA")
+    timezone: str = Field("UTC", description="Часовой пояс IANA (определяется по городу поездки или браузеру)")
     base_currency: str = Field("EUR", description="Базовая валюта (EUR, USD, ILS)")
     start_date: str = Field("2026-10-24", description="Дата начала YYYY-MM-DD")
     end_date: str = Field("2026-10-31", description="Дата окончания YYYY-MM-DD")
@@ -39,10 +39,30 @@ class TripCreateRequest(BaseModel):
         default_factory=list,
         description="Список email участников для добавления или пред-одобрения при создании поездки",
     )
+    confirm_duplicate: bool = Field(
+        False,
+        description="Явное подтверждение создания еще одной поездки с тем же названием после HTTP 409 Conflict",
+    )
+
+
+class TripUpdateRequest(BaseModel):
+    """Запрос на редактирование параметров существующей поездки (`PATCH /api/trips/{trip_slug}`)."""
+
+    name: Optional[str] = Field(None, min_length=1, description="Новое название поездки")
+    trip_mode: Optional[str] = Field(None, description="Режим ('city' | 'roadtrip')")
+    map_provider: Optional[str] = Field(None, description="Движок карты ('google' | 'leaflet')")
+    base_city_name: Optional[str] = Field(None, description="Базовый город")
+    base_lat: Optional[float] = None
+    base_lng: Optional[float] = None
+    timezone: Optional[str] = None
+    base_currency: Optional[str] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    google_saved_list_url: Optional[str] = None
 
 
 class TripSettingsResponse(BaseModel):
-    """Ответ с настройками поездки, режимом маршрутизации и курсами валют."""
+    """Ответ с настройками поездки, режимом маршрутизации, штампами синхронизации и курсами валют."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -54,12 +74,14 @@ class TripSettingsResponse(BaseModel):
     base_city_name: Optional[str] = None
     base_lat: Optional[float] = None
     base_lng: Optional[float] = None
-    timezone: str = "Europe/Bratislava"
+    timezone: str = "UTC"
     base_currency: str
     start_date: str
     end_date: str
     fx_rates: dict[str, float]
     google_saved_list_url: Optional[str] = None
+    last_list_sync_at: Optional[datetime] = None
+    last_booking_sync_at: Optional[datetime] = None
 
 
 class PlaceLayerCreateRequest(BaseModel):

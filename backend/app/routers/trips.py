@@ -42,11 +42,15 @@ from app.database import (
 from app.models import AuditLog, Expense, Place, TripMember, TripSettings
 from app.routers.auth import resolve_current_user
 from app.routers.trip_members import ensure_or_invite_trip_member_by_email
-from app.schemas import TripCreateRequest, TripSettingsResponse
-from app.services.city_presets import search_city_presets
+from app.schemas import TripCreateRequest, TripSettingsResponse, TripUpdateRequest
+from app.services.city_presets import infer_timezone_from_coords, search_city_presets
 from app.services.elevation_walking import backfill_places_elevations
 from app.services.gemini_agent import load_trip_context
 from app.services.kml_importer import import_kml_to_trip, slugify
+from app.services.trip_lifecycle_service import (
+    apply_trip_settings_patch,
+    delete_trip_completely,
+)
 
 router = APIRouter(prefix="/api/trips", tags=["Trips"])
 
@@ -73,12 +77,14 @@ def _serialize_settings(settings: TripSettings) -> TripSettingsResponse:
         base_city_name=getattr(settings, "base_city_name", None),
         base_lat=getattr(settings, "base_lat", None),
         base_lng=getattr(settings, "base_lng", None),
-        timezone=getattr(settings, "timezone", None) or "Europe/Bratislava",
+        timezone=getattr(settings, "timezone", None) or "UTC",
         base_currency=settings.base_currency,
         start_date=settings.start_date,
         end_date=settings.end_date,
         fx_rates=rates,
         google_saved_list_url=getattr(settings, "google_saved_list_url", None),
+        last_list_sync_at=getattr(settings, "last_list_sync_at", None),
+        last_booking_sync_at=getattr(settings, "last_booking_sync_at", None),
     )
 
 
@@ -119,6 +125,26 @@ async def lookup_city_presets(
     return await search_city_presets(q)
 
 
+def _find_duplicate_trip(name: str, base_slug: str) -> Optional[TripSettingsResponse]:
+    """Ищет уже существующую на диске поездку с таким же нормализованным названием или базовым `slug`."""
+    norm_name = " ".join((name or "").strip().lower().split())
+    root = get_data_root()
+    for folder in sorted(root.iterdir()):
+        if not folder.is_dir() or not (folder / "trip.db").exists():
+            continue
+        try:
+            with create_session_for_trip(folder.name) as db:
+                settings = db.query(TripSettings).first()
+                if not settings:
+                    continue
+                existing_norm = " ".join((settings.name or "").strip().lower().split())
+                if existing_norm == norm_name or settings.slug == base_slug:
+                    return _serialize_settings(settings)
+        except Exception:
+            continue
+    return None
+
+
 @router.post("", response_model=TripSettingsResponse)
 def create_trip(
     payload: TripCreateRequest,
@@ -126,19 +152,34 @@ def create_trip(
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ) -> TripSettingsResponse:
-    """Создает новую изолированную поездку с транслитерацией кириллицы в `slug`, собственной БД `trip.db`,
-    автогенерацией `trip_days` и безопасным пред-одобрением участников `member_emails`.
+    """Создает новую изолированную поездку с мультиязычной транслитерацией `slug`, проверкой дубликатов `409 Conflict`
+    (пока не передан `confirm_duplicate=True`), автогенерацией `trip_days` и пред-одобрением `member_emails`.
     """
+    data_root = get_data_root()
     if payload.slug and payload.slug.strip():
-        safe_slug = transliterate_to_slug(payload.slug)
+        base_slug = transliterate_to_slug(payload.slug)
     else:
         base_slug = transliterate_to_slug(payload.name)
-        safe_slug = base_slug
-        data_root = get_data_root()
-        suffix = 2
-        while (data_root / safe_slug / "trip.db").exists():
-            safe_slug = sanitize_trip_slug(f"{base_slug[:56]}-{suffix}")
-            suffix += 1
+
+    duplicate = _find_duplicate_trip(payload.name, base_slug)
+    if duplicate is not None and not payload.confirm_duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "duplicate_trip_name",
+                "message": (
+                    f"Поездка с названием «{duplicate.name}» уже существует "
+                    f"(даты {duplicate.start_date} — {duplicate.end_date})."
+                ),
+                "existing_trip": duplicate.model_dump(mode="json"),
+            },
+        )
+
+    safe_slug = base_slug
+    suffix = 2
+    while (data_root / safe_slug / "trip.db").exists():
+        safe_slug = sanitize_trip_slug(f"{base_slug[:56]}-{suffix}")
+        suffix += 1
 
     trip_dir = get_trip_dir(safe_slug, create_if_missing=True)
 
@@ -244,7 +285,10 @@ def create_trip(
         settings.base_city_name = payload.base_city_name
         settings.base_lat = float(payload.base_lat) if payload.base_lat is not None else None
         settings.base_lng = float(payload.base_lng) if payload.base_lng is not None else None
-        settings.timezone = payload.timezone or ("Europe/Rome" if mode_val == "city" else "Europe/Bratislava")
+        resolved_tz = (payload.timezone or "").strip()
+        if (not resolved_tz or resolved_tz == "UTC") and payload.base_lat is not None and payload.base_lng is not None:
+            resolved_tz = infer_timezone_from_coords(float(payload.base_lat), float(payload.base_lng))
+        settings.timezone = resolved_tz or "UTC"
         settings.base_currency = (payload.base_currency or "EUR").strip().upper()
         settings.start_date = start_val
         settings.end_date = end_val
@@ -311,41 +355,49 @@ def get_trip_details(
     }
 
 
+@router.patch("/{trip_slug}", response_model=TripSettingsResponse)
+def update_trip_endpoint(
+    trip_slug: str,
+    payload: TripUpdateRequest,
+    db: Session = Depends(get_db),
+) -> TripSettingsResponse:
+    """Редактирует параметры существующей поездки (название, базовый город/координаты/часовой пояс, даты с сохранением остановок, валюту и режим)."""
+    _ = trip_slug
+    settings = db.query(TripSettings).first()
+    if not settings:
+        raise HTTPException(status_code=404, detail="Поездка не найдена")
+
+    patch_dict = payload.model_dump(exclude_unset=True)
+    updated = apply_trip_settings_patch(db=db, settings=settings, patch_data=patch_dict)
+    return _serialize_settings(updated)
+
+
 @router.patch("/{trip_slug}/settings", response_model=TripSettingsResponse)
 def update_trip_settings_v2(
     trip_slug: str,
     payload: dict[str, Any],
     db: Session = Depends(get_db),
 ) -> TripSettingsResponse:
-    """Обновляет настройки поездки (`map_provider`, `trip_mode`, `base_city_name`, `timezone`, `google_saved_list_url`)."""
+    """Алиас частичного обновления настроек поездки (`PATCH /api/trips/{trip_slug}/settings`)."""
     _ = trip_slug
     settings = db.query(TripSettings).first()
     if not settings:
         raise HTTPException(status_code=404, detail="Поездка не найдена")
 
-    if "map_provider" in payload and payload["map_provider"] in ("google", "leaflet"):
-        settings.map_provider = str(payload["map_provider"])
-    if "trip_mode" in payload and payload["trip_mode"] in ("city", "roadtrip"):
-        settings.trip_mode = str(payload["trip_mode"])
-    if "name" in payload and str(payload["name"]).strip():
-        settings.name = str(payload["name"]).strip()
-    if "base_city_name" in payload:
-        settings.base_city_name = str(payload["base_city_name"]).strip() if payload["base_city_name"] else None
-    if "base_lat" in payload and payload["base_lat"] is not None:
-        settings.base_lat = float(payload["base_lat"])
-    if "base_lng" in payload and payload["base_lng"] is not None:
-        settings.base_lng = float(payload["base_lng"])
-    if "timezone" in payload and str(payload["timezone"]).strip():
-        settings.timezone = str(payload["timezone"]).strip()
-    if "google_saved_list_url" in payload:
-        settings.google_saved_list_url = (
-            str(payload["google_saved_list_url"]).strip()
-            if payload["google_saved_list_url"]
-            else None
-        )
-    db.commit()
-    db.refresh(settings)
-    return _serialize_settings(settings)
+    updated = apply_trip_settings_patch(db=db, settings=settings, patch_data=payload)
+    return _serialize_settings(updated)
+
+
+@router.delete("/{trip_slug}")
+def delete_trip_endpoint(
+    trip_slug: str,
+) -> dict[str, Any]:
+    """Полностью удаляет поездку (`data/trips/{trip_slug}` и все её записи в `trip_members`)."""
+    safe_slug = sanitize_trip_slug(trip_slug)
+    trip_dir = get_data_root() / safe_slug
+    if not trip_dir.exists():
+        raise HTTPException(status_code=404, detail="Поездка не найдена")
+    return delete_trip_completely(safe_slug)
 
 
 @router.put("/{trip_slug}/context")

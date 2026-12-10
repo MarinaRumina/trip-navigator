@@ -1,22 +1,26 @@
 /**
  * Компактная модалка импорта данных, броней, настроек карты и участников поездки (`TripImportsAndMembersModal`).
  *
- * Покрывает:
- * - Дельта-синхронизацию публичного списка сохраненных мест Google Maps (`POST /places/sync-google-list`);
- * - Подключение Google Calendar + Gmail (`consent-url` + `exchange-code`), автоимпорт броней (`POST /bookings/sync-google`)
- *   и загрузку отдельного PDF/текста ваучера (`import-document`) с разрешением конфликтов черновых отелей;
- * - Переключение провайдера карты в настройках поездки (`google` / `leaflet`);
- * - Просмотр и приглашение участников поездки по email (`trip_members`).
+ * Соблюдает стандарты `.antigravityrules`:
+ * - Контекстные подписи кнопок: «Загрузить список» vs «Обновить список» и «Загрузить брони» vs «Обновить брони»;
+ * - Прямой серверный поток OAuth (`consent-url` -> `GET /api/auth/google/callback` -> возврат во фронтенд)
+ *   с явным бейджем подключения и блокировкой кнопки синхронизации броней до подключения аккаунта;
+ * - Блокировка повторной отправки (`disabled`) + спиннер и статус процесса + человекочитаемые ошибки;
+ * - Управление ролями и удаление участников поездки (`trip_members`).
  */
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   BedDouble,
   CalendarCheck,
+  CheckCircle2,
   FileUp,
   Link2,
+  Loader2,
   Map,
   RefreshCw,
+  Settings,
+  Trash2,
   Upload,
   UserPlus,
   Users,
@@ -25,30 +29,38 @@ import {
 import { importKmlFile } from "../../api";
 import {
   addTripMemberByEmail,
-  exchangeGoogleOfflineAuthCode,
   fetchGoogleOfflineConsentUrl,
   fetchTripMembersList,
   importTripBookingDocument,
   patchTripBooking,
+  removeTripMemberById,
   syncGoogleMapsSavedList,
   syncTripBookingsFromGoogle,
+  updateTripMemberRole,
 } from "../../services/ticketsAndImportsApi";
+import { TripSettings, UserAccount } from "../../types";
 import {
   BookingConflictItem,
   BookingItem,
   MapProviderId,
   TripMemberItem,
 } from "../../types/cityMode";
+import { extractApiErrorMessage } from "../../utils/apiError";
 
 export interface TripImportsAndMembersModalProps {
   isOpen: boolean;
   tripSlug: string;
+  trip?: TripSettings | null;
+  userAccount?: UserAccount | null;
+  activeUserName?: string;
+  hasGoogleListPlaces?: boolean;
   initialSavedListUrl?: string | null;
   mapProvider: MapProviderId;
   bookings: BookingItem[];
   bookingConflicts: BookingConflictItem[];
   onClose: () => void;
   onChangeMapProvider: (provider: MapProviderId) => Promise<void>;
+  onOpenTripSettingsModal?: () => void;
   onDataSynced: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -61,24 +73,31 @@ export const TripImportsAndMembersModal: React.FC<
 > = ({
   isOpen,
   tripSlug,
+  trip,
+  userAccount,
+  activeUserName = "Путешественник",
+  hasGoogleListPlaces = false,
   initialSavedListUrl,
   mapProvider,
   bookings,
   bookingConflicts,
   onClose,
   onChangeMapProvider,
+  onOpenTripSettingsModal,
   onDataSynced,
   onNotify,
 }) => {
   const [savedListUrl, setSavedListUrl] = useState(initialSavedListUrl || "");
   const [kmlFile, setKmlFile] = useState<File | null>(null);
-  const [oauthCode, setOauthCode] = useState("");
   const [voucherText, setVoucherText] = useState("");
   const [voucherFile, setVoucherFile] = useState<File | null>(null);
   const [members, setMembers] = useState<TripMemberItem[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [syncedListInSession, setSyncedListInSession] = useState(false);
+  const [syncedBookingsInSession, setSyncedBookingsInSession] = useState(false);
 
   useEffect(() => {
     setSavedListUrl(initialSavedListUrl || "");
@@ -86,6 +105,7 @@ export const TripImportsAndMembersModal: React.FC<
 
   useEffect(() => {
     if (!isOpen) return;
+    setStatusMessage(null);
     fetchTripMembersList(tripSlug)
       .then(setMembers)
       .catch(() => setMembers([]));
@@ -93,63 +113,89 @@ export const TripImportsAndMembersModal: React.FC<
 
   if (!isOpen) return null;
 
+  const isGoogleConnected = Boolean(userAccount?.has_google_sync_token);
+  const hasPreviousListSync = Boolean(
+    syncedListInSession || trip?.last_list_sync_at || hasGoogleListPlaces
+  );
+  const hasPreviousBookingSync = Boolean(
+    syncedBookingsInSession ||
+      trip?.last_booking_sync_at ||
+      bookings.length > 0
+  );
+
+  const listButtonLabel = hasPreviousListSync
+    ? "Обновить список"
+    : "Загрузить список";
+  const bookingsButtonLabel = hasPreviousBookingSync
+    ? "Обновить брони"
+    : "Загрузить брони";
+
   const handleSyncSavedList = async () => {
     if (!savedListUrl.trim()) return;
     setBusyKey("list");
+    setStatusMessage("Загружаем места из списка Google Maps...");
     try {
       const res = await syncGoogleMapsSavedList(tripSlug, savedListUrl.trim());
-      onNotify(
-        `Список синхронизирован: новых точек ${res.created_count}, пропущено дубликатов ${res.skipped_existing_count}`
-      );
+      setSyncedListInSession(true);
+      const msg =
+        res.created_count > 0
+          ? `Список загружен: новых мест ${res.created_count}, уже были в поездке ${res.skipped_existing_count}`
+          : `Новых мест нет: все точки из списка (${res.skipped_existing_count}) уже есть в поездке`;
+      onNotify(msg);
       await onDataSynced();
     } catch (e) {
-      onNotify(`Ошибка синхронизации списка: ${(e as Error).message}`);
+      onNotify(`Не удалось загрузить список: ${extractApiErrorMessage(e)}`);
     } finally {
       setBusyKey(null);
+      setStatusMessage(null);
     }
   };
 
   const handleOpenConsent = async () => {
+    setBusyKey("consent");
+    setStatusMessage("Открываем экран подключения Google OAuth...");
     try {
-      const res = await fetchGoogleOfflineConsentUrl();
-      window.open(res.authorization_url, "_blank", "noopener,noreferrer");
+      const res = await fetchGoogleOfflineConsentUrl({
+        loginHint: userAccount?.email || undefined,
+        frontendOrigin: window.location.origin,
+        tripSlug,
+      });
+      window.location.assign(res.authorization_url);
     } catch (e) {
-      onNotify(`Не удалось получить ссылку Google OAuth: ${(e as Error).message}`);
-    }
-  };
-
-  const handleExchangeCode = async () => {
-    if (!oauthCode.trim()) return;
-    setBusyKey("oauth");
-    try {
-      await exchangeGoogleOfflineAuthCode(oauthCode.trim());
-      setOauthCode("");
-      onNotify("Доступ к Google Calendar и Gmail успешно подключен");
-    } catch (e) {
-      onNotify(`Ошибка обмена кода OAuth: ${(e as Error).message}`);
-    } finally {
+      onNotify(
+        `Не удалось получить ссылку Google OAuth: ${extractApiErrorMessage(e)}`
+      );
       setBusyKey(null);
+      setStatusMessage(null);
     }
   };
 
   const handleSyncGoogleBookings = async () => {
     setBusyKey("bookings");
+    setStatusMessage("Проверяем письма Gmail и события Google Calendar...");
     try {
       const res = await syncTripBookingsFromGoogle(tripSlug);
-      onNotify(
-        `Импортировано броней: ${res.imported_count} (пропущено дубликатов: ${res.skipped_duplicates})`
-      );
+      setSyncedBookingsInSession(true);
+      const msg =
+        res.imported_count > 0
+          ? `Загружено броней: ${res.imported_count} (пропущено дубликатов: ${res.skipped_duplicates})`
+          : res.skipped_duplicates > 0
+          ? `Новых броней нет (ранее загружено: ${res.skipped_duplicates})`
+          : "Новых писем или событий бронирования на даты поездки не найдено";
+      onNotify(msg);
       await onDataSynced();
     } catch (e) {
-      onNotify(`Ошибка импорта из Gmail/Calendar: ${(e as Error).message}`);
+      onNotify(`Ошибка загрузки броней: ${extractApiErrorMessage(e)}`);
     } finally {
       setBusyKey(null);
+      setStatusMessage(null);
     }
   };
 
   const handleImportVoucher = async () => {
     if (!voucherFile && !voucherText.trim()) return;
     setBusyKey("voucher");
+    setStatusMessage("Распознаем бронь из документа...");
     try {
       const res = await importTripBookingDocument(tripSlug, {
         file: voucherFile,
@@ -160,9 +206,10 @@ export const TripImportsAndMembersModal: React.FC<
       onNotify(`Бронь «${res.booking.title}» сохранена и привязана к дням`);
       await onDataSynced();
     } catch (e) {
-      onNotify(`Ошибка разбора ваучера: ${(e as Error).message}`);
+      onNotify(`Ошибка разбора ваучера: ${extractApiErrorMessage(e)}`);
     } finally {
       setBusyKey(null);
+      setStatusMessage(null);
     }
   };
 
@@ -173,7 +220,7 @@ export const TripImportsAndMembersModal: React.FC<
       onNotify("Черновой отель скрыт в пользу подтвержденной брони");
       await onDataSynced();
     } catch (e) {
-      onNotify(`Не удалось обновить бронь: ${(e as Error).message}`);
+      onNotify(`Не удалось обновить бронь: ${extractApiErrorMessage(e)}`);
     } finally {
       setBusyKey(null);
     }
@@ -188,15 +235,57 @@ export const TripImportsAndMembersModal: React.FC<
         inviteEmail.trim(),
         inviteRole
       );
-      setMembers((prev) => [...prev, added]);
+      setMembers((prev) => {
+        const exists = prev.some((m) => m.user_id === added.user_id);
+        return exists
+          ? prev.map((m) => (m.user_id === added.user_id ? added : m))
+          : [...prev, added];
+      });
       setInviteEmail("");
       onNotify(`Участник ${added.email} добавлен (${added.role})`);
     } catch (e) {
-      onNotify(`Не удалось добавить участника: ${(e as Error).message}`);
+      onNotify(`Не удалось добавить участника: ${extractApiErrorMessage(e)}`);
     } finally {
       setBusyKey(null);
     }
   };
+
+  const handleRoleChange = async (
+    targetUserId: number,
+    nextRole: "owner" | "editor" | "viewer"
+  ) => {
+    setBusyKey(`role-${targetUserId}`);
+    try {
+      const updated = await updateTripMemberRole(
+        tripSlug,
+        targetUserId,
+        nextRole
+      );
+      setMembers((prev) =>
+        prev.map((m) => (m.user_id === targetUserId ? updated : m))
+      );
+      onNotify(`Роль участника ${updated.name} изменена на ${updated.role}`);
+    } catch (e) {
+      onNotify(`Не удалось сменить роль: ${extractApiErrorMessage(e)}`);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRemoveMember = async (member: TripMemberItem) => {
+    setBusyKey(`remove-${member.user_id}`);
+    try {
+      await removeTripMemberById(tripSlug, member.user_id);
+      setMembers((prev) => prev.filter((m) => m.user_id !== member.user_id));
+      onNotify(`Участник ${member.name} удален из поездки`);
+    } catch (e) {
+      onNotify(`Не удалось удалить участника: ${extractApiErrorMessage(e)}`);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const isAnyBusy = busyKey !== null;
 
   return (
     <div
@@ -204,19 +293,46 @@ export const TripImportsAndMembersModal: React.FC<
       className="fixed inset-0 z-[1200] bg-background/80 backdrop-blur-sm flex items-center justify-center p-3"
     >
       <div className="w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-2xl bg-card border border-border shadow-xl p-4 space-y-4 text-xs">
-        <div className="flex items-center justify-between border-b border-border pb-2.5">
+        <div className="flex items-center justify-between border-b border-border pb-2.5 gap-2">
           <h2 className="text-sm font-bold text-foreground">
             Импорт данных, Брони и Участники поездки
           </h2>
-          <button
-            type="button"
-            aria-label="Закрыть окно импорта"
-            onClick={onClose}
-            className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onOpenTripSettingsModal && (
+              <button
+                type="button"
+                data-testid="open-trip-edit-from-imports-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenTripSettingsModal();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-semibold"
+              >
+                <Settings className="w-3.5 h-3.5 text-primary" />
+                <span>Настройки поездки</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Закрыть окно импорта"
+              onClick={onClose}
+              className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        {statusMessage && (
+          <div
+            role="status"
+            data-testid="imports-async-status-banner"
+            className="p-2.5 rounded-xl bg-surface border border-border inline-flex items-center gap-2 text-primary font-semibold w-full"
+          >
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span>{statusMessage}</span>
+          </div>
+        )}
 
         {/* 1. Провайдер карты поездки */}
         <section className="p-3 rounded-xl bg-surface border border-border space-y-2">
@@ -230,7 +346,8 @@ export const TripImportsAndMembersModal: React.FC<
                 <button
                   key={prov}
                   type="button"
-                  onClick={() => onChangeMapProvider(prov)}
+                  disabled={isAnyBusy}
+                  onClick={() => void onChangeMapProvider(prov)}
                   className={`px-2.5 py-1 rounded-md font-semibold ${
                     mapProvider === prov
                       ? "bg-accent text-accent-foreground"
@@ -244,15 +361,16 @@ export const TripImportsAndMembersModal: React.FC<
           </div>
         </section>
 
-        {/* 2. Папка сохраненных мест Google Maps */}
+        {/* 2. Папка сохраненных мест Google Maps + KML/KMZ */}
         <section className="p-3 rounded-xl bg-surface border border-border space-y-2">
           <div className="inline-flex items-center gap-1.5 font-bold text-foreground">
             <Link2 className="w-3.5 h-3.5 text-primary" />
-            <span>Папка сохраненных мест Google Maps (дельта-импорт)</span>
+            <span>Папка сохраненных мест Google Maps</span>
           </div>
           <div className="flex items-center gap-1.5">
             <input
               type="url"
+              data-testid="google-saved-list-url-input"
               value={savedListUrl}
               onChange={(e) => setSavedListUrl(e.target.value)}
               placeholder="https://maps.app.goo.gl/... (Поделиться списком)"
@@ -260,16 +378,22 @@ export const TripImportsAndMembersModal: React.FC<
             />
             <button
               type="button"
-              disabled={busyKey === "list"}
+              data-testid="sync-google-list-submit-btn"
+              disabled={isAnyBusy || !savedListUrl.trim()}
               onClick={handleSyncSavedList}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-accent text-accent-foreground font-semibold"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-accent-foreground font-semibold disabled:opacity-50"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Синхр.</span>
+              {busyKey === "list" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : hasPreviousListSync ? (
+                <RefreshCw className="w-3.5 h-3.5" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              <span>{listButtonLabel}</span>
             </button>
           </div>
 
-          {/* Импорт KML / KMZ файла прямо в пул опций за 0 платных вызовов */}
           <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
             <input
               type="file"
@@ -280,26 +404,36 @@ export const TripImportsAndMembersModal: React.FC<
             />
             <button
               type="button"
-              disabled={busyKey === "kml" || !kmlFile}
+              disabled={isAnyBusy || !kmlFile}
               onClick={async () => {
                 if (!kmlFile) return;
                 setBusyKey("kml");
+                setStatusMessage(`Импортируем точки из «${kmlFile.name}»...`);
                 try {
-                  const res = await importKmlFile(tripSlug, kmlFile, "Марина");
+                  const res = await importKmlFile(
+                    tripSlug,
+                    kmlFile,
+                    activeUserName
+                  );
                   setKmlFile(null);
                   onNotify(
                     `KML/KMZ импортирован в пул опций: новых ${res.created}, обновлено ${res.updated}`
                   );
                   await onDataSynced();
                 } catch (err) {
-                  onNotify(`Ошибка KML/KMZ: ${(err as Error).message}`);
+                  onNotify(`Ошибка KML/KMZ: ${extractApiErrorMessage(err)}`);
                 } finally {
                   setBusyKey(null);
+                  setStatusMessage(null);
                 }
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-card hover:bg-muted text-primary border border-border font-semibold disabled:opacity-50"
             >
-              <Upload className="w-3.5 h-3.5" />
+              {busyKey === "kml" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
               <span>Импорт KML / KMZ</span>
             </button>
           </div>
@@ -308,51 +442,63 @@ export const TripImportsAndMembersModal: React.FC<
         {/* 3. Брони жилья и рейсов (Gmail / Calendar / PDF ваучер) */}
         <section className="p-3 rounded-xl bg-surface border border-border space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
-              <CalendarCheck className="w-3.5 h-3.5 text-primary" />
-              <span>Подтвержденные брони (жилье, перелеты, поезда)</span>
-            </span>
+            <div className="space-y-0.5">
+              <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                <CalendarCheck className="w-3.5 h-3.5 text-primary" />
+                <span>Подтвержденные брони (жилье, перелеты, поезда)</span>
+              </span>
+              <div data-testid="google-oauth-connection-badge">
+                {isGoogleConnected ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-green-500 font-semibold">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>Подключено: {userAccount?.email}</span>
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-muted-foreground">
+                    Подключите аккаунт Google, чтобы автоматически загрузить брони из писем и календаря.
+                  </span>
+                )}
+              </div>
+            </div>
+
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                data-testid="connect-google-oauth-btn"
+                disabled={isAnyBusy}
                 onClick={handleOpenConsent}
-                className="px-2 py-1 rounded-lg bg-card hover:bg-muted text-foreground border border-border font-semibold"
+                className="px-2.5 py-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border font-semibold disabled:opacity-50"
               >
-                Подключить Gmail/Calendar
+                {isGoogleConnected
+                  ? "Переподключить Google"
+                  : "Подключить Gmail/Calendar"}
               </button>
               <button
                 type="button"
-                disabled={busyKey === "bookings"}
+                data-testid="sync-google-bookings-btn"
+                disabled={isAnyBusy || !isGoogleConnected}
+                title={
+                  isGoogleConnected
+                    ? bookingsButtonLabel
+                    : "Сначала подключите Gmail и Google Calendar"
+                }
                 onClick={handleSyncGoogleBookings}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-accent-foreground font-semibold"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-accent text-accent-foreground font-semibold disabled:opacity-50"
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>Синхр. Google</span>
+                {busyKey === "bookings" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : hasPreviousBookingSync ? (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>{bookingsButtonLabel}</span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              value={oauthCode}
-              onChange={(e) => setOauthCode(e.target.value)}
-              placeholder="Код авторизации Google (если перенаправлено вручную)"
-              className="flex-1 bg-card text-foreground border border-border rounded-lg px-2 py-1"
-            />
-            {oauthCode.trim() && (
-              <button
-                type="button"
-                onClick={handleExchangeCode}
-                className="px-2.5 py-1 rounded-lg bg-card border border-border font-semibold text-primary"
-              >
-                Сохранить код
-              </button>
-            )}
-          </div>
-
           {/* Ручная загрузка PDF/текста ваучера */}
-          <div className="space-y-1.5 pt-1 border-t border-border">
+          <div className="space-y-1.5 pt-2 border-t border-border">
             <textarea
               rows={2}
               value={voucherText}
@@ -369,11 +515,15 @@ export const TripImportsAndMembersModal: React.FC<
               />
               <button
                 type="button"
-                disabled={busyKey === "voucher"}
+                disabled={isAnyBusy || (!voucherFile && !voucherText.trim())}
                 onClick={handleImportVoucher}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-primary border border-border font-semibold"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-primary border border-border font-semibold disabled:opacity-50"
               >
-                <FileUp className="w-3.5 h-3.5" />
+                {busyKey === "voucher" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileUp className="w-3.5 h-3.5" />
+                )}
                 <span>Разобрать ваучер</span>
               </button>
             </div>
@@ -395,8 +545,11 @@ export const TripImportsAndMembersModal: React.FC<
               {cf.draft_booking_id && (
                 <button
                   type="button"
-                  onClick={() => handleResolveDraftConflict(cf.draft_booking_id!)}
-                  className="px-2 py-1 rounded-lg bg-accent text-accent-foreground font-semibold shrink-0"
+                  disabled={isAnyBusy}
+                  onClick={() =>
+                    handleResolveDraftConflict(cf.draft_booking_id!)
+                  }
+                  className="px-2 py-1 rounded-lg bg-accent text-accent-foreground font-semibold shrink-0 disabled:opacity-50"
                 >
                   Скрыть черновик
                 </button>
@@ -427,7 +580,7 @@ export const TripImportsAndMembersModal: React.FC<
           )}
         </section>
 
-        {/* 4. Участники поездки (trip_members) */}
+        {/* 4. Участники поездки (trip_members): роли и удаление */}
         <section className="p-3 rounded-xl bg-surface border border-border space-y-2">
           <div className="inline-flex items-center gap-1.5 font-bold text-foreground">
             <Users className="w-3.5 h-3.5 text-primary" />
@@ -453,23 +606,58 @@ export const TripImportsAndMembersModal: React.FC<
             </select>
             <button
               type="button"
-              disabled={busyKey === "invite"}
+              disabled={isAnyBusy || !inviteEmail.trim()}
               onClick={handleInviteMember}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-accent text-accent-foreground font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-accent text-accent-foreground font-semibold disabled:opacity-50"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              {busyKey === "invite" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UserPlus className="w-3.5 h-3.5" />
+              )}
               <span>Добавить</span>
             </button>
           </div>
           {members.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1">
+            <div className="space-y-1 pt-1">
               {members.map((m) => (
-                <span
+                <div
                   key={m.user_id}
-                  className="px-2 py-0.5 rounded-full bg-card border border-border text-foreground font-medium"
+                  className="px-2.5 py-1.5 rounded-lg bg-card border border-border flex items-center justify-between gap-2"
                 >
-                  {m.name} ({m.role})
-                </span>
+                  <div className="min-w-0 truncate">
+                    <span className="font-semibold text-foreground">
+                      {m.name}
+                    </span>{" "}
+                    <span className="text-muted-foreground">({m.email})</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <select
+                      value={m.role}
+                      disabled={isAnyBusy}
+                      onChange={(e) =>
+                        void handleRoleChange(
+                          m.user_id,
+                          e.target.value as "owner" | "editor" | "viewer"
+                        )
+                      }
+                      className="bg-surface text-foreground border border-border rounded-md px-1.5 py-0.5 text-[11px]"
+                    >
+                      <option value="owner">Владелец</option>
+                      <option value="editor">Редактор</option>
+                      <option value="viewer">Просмотр</option>
+                    </select>
+                    <button
+                      type="button"
+                      aria-label={`Удалить ${m.name}`}
+                      disabled={isAnyBusy}
+                      onClick={() => void handleRemoveMember(m)}
+                      className="p-1 rounded-md bg-surface hover:bg-muted text-red-500 border border-border disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               ))}
             </div>
           )}

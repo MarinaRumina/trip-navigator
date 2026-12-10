@@ -29,9 +29,16 @@ GCAL_EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/even
 GMAIL_MESSAGES_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 
 BOOKING_GMAIL_PROVIDERS_QUERY = (
-    '(from:booking.com OR from:agoda OR from:airbnb OR from:wizzair OR from:ryanair '
-    'OR from:trenitalia OR from:italotreno OR subject:booking OR subject:confirmation '
-    'OR subject:reservation OR subject:voucher OR subject:"бронирование")'
+    '(from:booking.com OR from:agoda OR from:airbnb OR from:expedia OR from:hotels.com '
+    'OR from:trip.com OR from:wizzair OR from:ryanair OR from:easyjet OR from:lufthansa '
+    'OR from:elal OR from:turkishairlines OR from:airfrance OR from:klm OR from:britishairways '
+    'OR from:trainline OR from:omio OR from:flixbus OR from:eurail OR from:trenitalia '
+    'OR from:italotreno OR from:bahn.de OR from:sncf OR from:renfe '
+    'OR subject:booking OR subject:confirmation OR subject:reservation OR subject:itinerary '
+    'OR subject:voucher OR subject:"e-ticket" OR subject:"boarding pass" OR subject:"check-in" '
+    'OR subject:"бронирование" OR subject:"подтверждение" OR subject:"маршрутная квитанция" OR subject:"билет" '
+    'OR subject:"הזמנה" OR subject:"אישור הזמנה" OR subject:"כרטיס טיסה" '
+    'OR subject:prenotazione OR subject:buchung OR subject:réservation OR subject:reserva)'
 )
 
 
@@ -171,8 +178,12 @@ async def fetch_calendar_candidate_items(
 
     candidates: list[dict[str, str]] = []
     booking_keywords = (
-        "flight", "hotel", "apartment", "check-in", "booking", "airbnb",
-        "agoda", "train", "trenitalia", "wizz", "ryanair", "рейс", "отель", "бронь",
+        "flight", "hotel", "apartment", "hostel", "resort", "check-in", "booking", "reservation",
+        "itinerary", "e-ticket", "airbnb", "agoda", "expedia", "train", "ferry", "airline",
+        "wizz", "ryanair", "easyjet", "el al", "lufthansa",
+        "рейс", "вылет", "перелет", "отель", "гостиниц", "апартамент", "бронь", "бронирован", "поезд",
+        "טיסה", "מלון", "דירה", "הזמנה", "רכבת",
+        "prenotazione", "buchung", "réservation", "reserva",
     )
     for ev in items:
         if not isinstance(ev, dict) or not ev.get("id"):
@@ -258,10 +269,10 @@ async def parse_booking_via_ai(raw_text: str, trip_dir: Path) -> dict[str, Any] 
         '  "status": "confirmed" | "draft" | "cancelled",\n'
         '  "title": "Точное название отеля/апартаментов или номер рейса/поезда",\n'
         '  "confirmation_code": "PNR или код брони",\n'
-        '  "provider_name": "Booking.com / Airbnb / Wizz Air / Trenitalia...",\n'
+        '  "provider_name": "Booking.com / Airbnb / Airline / Rail...",\n'
         '  "address": "Точный адрес (если указан)",\n'
-        '  "lat": 40.8518,\n'
-        '  "lng": 14.2681,\n'
+        '  "lat": null,\n'
+        '  "lng": null,\n'
         '  "start_datetime": "YYYY-MM-DDTHH:MM",\n'
         '  "end_datetime": "YYYY-MM-DDTHH:MM",\n'
         '  "price_amount": 250.0,\n'

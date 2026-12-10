@@ -194,13 +194,13 @@ def compute_city_daylight_times(
     lat: float,
     lng: float,
     date_str: str,
-    timezone_name: str = "Europe/Rome",
+    timezone_name: str = "UTC",
 ) -> dict[str, str]:
     """Рассчитывает точное время заката (`sunset_time`) и гражданских сумерек (`dusk_time`) через `Astral`."""
     try:
-        tz = ZoneInfo(timezone_name or "Europe/Rome")
+        tz = ZoneInfo(timezone_name or "UTC")
     except Exception:
-        tz = ZoneInfo("Europe/Rome")
+        tz = ZoneInfo("UTC")
     try:
         target_d = date.fromisoformat(date_str[:10])
         obs = Observer(latitude=float(lat), longitude=float(lng))
@@ -257,20 +257,23 @@ async def get_base_city_weather_and_daylight(
     db: Session,
     settings: TripSettings | None,
     trip_day: TripDay,
-    fallback_coords: tuple[float, float] = (40.8518, 14.2681),
+    fallback_coords: tuple[float, float] = (48.2082, 16.3738),
 ) -> tuple[dict[str, Any], dict[str, list[Any]], tuple[float, float], float]:
     """Возвращает почасовую шкалу базового города + закат `Astral`, а также сырой 24ч массив и высоту базы."""
+    first_place = None
+    if not settings or settings.base_lat is None or settings.base_lng is None:
+        first_place = db.query(Place).order_by(Place.id.asc()).first()
     base_lat = (
         float(settings.base_lat)
         if settings and settings.base_lat is not None
-        else fallback_coords[0]
+        else (float(first_place.lat) if first_place else fallback_coords[0])
     )
     base_lng = (
         float(settings.base_lng)
         if settings and settings.base_lng is not None
-        else fallback_coords[1]
+        else (float(first_place.lng) if first_place else fallback_coords[1])
     )
-    tz_name = (settings.timezone if settings and settings.timezone else "Europe/Rome")
+    tz_name = (settings.timezone if settings and settings.timezone else "UTC")
     base_elev = get_cached_elevation(db, base_lat, base_lng) or 30.0
 
     hourly = await fetch_open_meteo_hourly(

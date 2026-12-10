@@ -41,6 +41,7 @@ export interface HeaderBarProps {
   onOpenCreateTripWizard?: () => void;
   onOpenTripHub?: () => void;
   onOpenCityImportsModal?: () => void;
+  onOpenEditTripSettings?: () => void;
   onImportKml: (file: File) => Promise<void>;
   onEnrichPlacesAi?: () => Promise<void>;
   activeUser?: ParticipantName;
@@ -90,6 +91,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenCreateTripWizard,
   onOpenTripHub,
   onOpenCityImportsModal,
+  onOpenEditTripSettings,
   onImportKml,
   onEnrichPlacesAi,
   userAccount = null,
@@ -399,7 +401,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
 
-        {/* 3. Справа вплотную к инструментам: [Словакия 2026 ▾] -> [Профиль] */}
+        {/* 3. Справа вплотную к инструментам: [Активная поездка ▾] -> [Профиль] */}
         <div
           data-testid="header-right-group"
           className="flex items-center gap-1.5 flex-nowrap shrink-0"
@@ -417,6 +419,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             }}
             onOpenTripHub={onOpenTripHub}
             onOpenCityImportsModal={onOpenCityImportsModal}
+            onOpenEditTripSettings={onOpenEditTripSettings}
             onTriggerKmlUpload={() => fileInputRef.current?.click()}
             onEnrichPlacesAi={onEnrichPlacesAi}
             enrichProgress={enrichProgress}
@@ -459,7 +462,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="text"
             value={newTripName}
             onChange={(e) => setNewTripName(e.target.value)}
-            placeholder="Название новой поездки (например, Татры Весна 2027)"
+            placeholder="Название новой поездки..."
             data-testid="new-trip-name-input"
             className="flex-1 bg-surface text-foreground border border-border rounded-lg px-2.5 py-1.5 text-xs"
           />

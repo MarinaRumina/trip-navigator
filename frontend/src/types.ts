@@ -49,6 +49,8 @@ export interface UserAccount {
   active_trip_slug?: string | null;
   preferred_lang: SupportedLocale;
   preferred_theme: "light" | "dark";
+  is_approved?: boolean;
+  has_google_sync_token?: boolean;
   created_at?: string;
 }
 
@@ -87,6 +89,8 @@ export interface TripSettings {
   end_date: string;
   fx_rates: Record<string, number>;
   google_saved_list_url?: string | null;
+  last_list_sync_at?: string | null;
+  last_booking_sync_at?: string | null;
 }
 
 /** Элемент мультикатегории места (TripPilot 2.0). */

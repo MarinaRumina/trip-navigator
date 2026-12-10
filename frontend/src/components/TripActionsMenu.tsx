@@ -3,8 +3,8 @@
  * Размещается в `HeaderBar` слева от круглой кнопки профиля пользователя.
  * - Если поездок нет (`trips.length === 0`) — отображает кнопку «Новая поездка» и сразу открывает создание поездки.
  * - Если поездки есть, но ни одна не выбрана — отображает «Поездки» и открывает список `TripsSubmenuList`.
- * - Если выбрана текущая поездка — отображает название поездки (например, «Словакия 2026»)
- *   и открывает меню действий: «Импорт KML», «ИИ-данные», «Отчет» (с подменю «Вся поездка» и «День 1..N») и «Поездки».
+ * - Если выбрана текущая поездка — отображает название поездки
+ *   и открывает меню действий: «Импорт», «Настройки поездки», «ИИ-данные», «Отчет» и «Поездки».
  */
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -15,6 +15,7 @@ import {
   FolderPlus,
   LayoutGrid,
   Loader2,
+  Settings,
   Sparkles,
   Upload,
 } from "lucide-react";
@@ -29,6 +30,7 @@ export interface TripActionsMenuProps {
   onOpenNewTrip: () => void;
   onOpenTripHub?: () => void;
   onOpenCityImportsModal?: () => void;
+  onOpenEditTripSettings?: () => void;
   onTriggerKmlUpload: () => void;
   onEnrichPlacesAi?: () => Promise<void>;
   enrichProgress?: {
@@ -57,6 +59,7 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
   onOpenNewTrip,
   onOpenTripHub,
   onOpenCityImportsModal,
+  onOpenEditTripSettings,
   onTriggerKmlUpload,
   onEnrichPlacesAi,
   enrichProgress,
@@ -183,6 +186,21 @@ export const TripActionsMenu: React.FC<TripActionsMenuProps> = ({
                 <FolderPlus className="w-4 h-4 text-primary shrink-0" />
                 <span>{t.newTrip}</span>
               </button>
+
+              {onOpenEditTripSettings && (
+                <button
+                  type="button"
+                  data-testid="trip-menu-edit-settings"
+                  onClick={() => {
+                    setIsOpen(false);
+                    onOpenEditTripSettings();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-muted text-foreground font-semibold transition-colors text-start"
+                >
+                  <Settings className="w-4 h-4 text-primary shrink-0" />
+                  <span>Настройки и удаление</span>
+                </button>
+              )}
 
               {/* 1. Универсальный импорт (Google List + KML/KMZ + Брони) для City Mode или KML для Roadtrip */}
               {activeTrip.trip_mode === "city" && onOpenCityImportsModal ? (

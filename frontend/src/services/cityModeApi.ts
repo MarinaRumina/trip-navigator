@@ -16,6 +16,7 @@ import {
   NearbyOpenItem,
   PublicClientConfig,
 } from "../types/cityMode";
+import { throwApiHttpError } from "../utils/apiError";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
@@ -28,8 +29,7 @@ async function requestCityJson<T>(path: string, options?: RequestInit): Promise<
     ...options,
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `HTTP error ${res.status}`);
+    await throwApiHttpError(res);
   }
   return res.json() as Promise<T>;
 }

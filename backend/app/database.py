@@ -179,7 +179,7 @@ def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
                 slug=safe_slug,
                 trip_mode="roadtrip" if is_legacy_default else "city",
                 map_provider="leaflet" if is_legacy_default else "google",
-                timezone="Europe/Bratislava" if is_legacy_default else "Europe/Rome",
+                timezone="Europe/Bratislava" if is_legacy_default else "UTC",
                 base_currency=DEFAULT_BASE_CURRENCY,
                 start_date=DEFAULT_START_DATE,
                 end_date=DEFAULT_END_DATE,
@@ -231,6 +231,19 @@ def _seed_initial_data(engine: Engine, safe_slug: str) -> None:
     with engine.begin() as conn:
         _backfill_trip_days_from_settings(conn)
         _backfill_places_categories_and_stories(conn, trip_dir)
+
+
+def evict_trip_engine(trip_slug: str) -> None:
+    """Закрывает и удаляет закэшированный SQLAlchemy Engine поездки перед удалением её папки на диске."""
+    safe_slug = sanitize_trip_slug(trip_slug)
+    db_path = (get_data_root() / safe_slug / "trip.db").resolve()
+    cache_key = str(db_path)
+    engine = _ENGINE_CACHE.pop(cache_key, None)
+    if engine is not None:
+        try:
+            engine.dispose()
+        except Exception:
+            pass
 
 
 def create_session_for_trip(trip_slug: str) -> Session:

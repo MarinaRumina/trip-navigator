@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 64 модульных и интеграционных теста (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 27 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 68 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 31 модульный и компонентный тест на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -136,6 +136,12 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 63. [`test_draft_leg_mode_zero_google_calls_on_mutations_and_exact_route_on_demand`](../backend/tests/test_stage6_hub_kml_draft_routes.py) — доказывает строгие `0` сетевых вызовов к `routes.googleapis.com` и `maps.googleapis.com/maps/api/elevation` при серии `POST /stops`, `PUT /stops/reorder` и `move-to-day` (`estimation_source='draft_haversine'`), и точный расчет полилайна только по явному `POST /days/{day}/calculate-exact-route`.
 64. [`test_create_cyrillic_naples_trip_with_owner_duplicate_and_pending_member_oauth_link`](../backend/tests/test_stage6_hub_kml_draft_routes.py) — проверяет транслитерацию кириллического названия (`"Неаполь 12-2026"` -> `"neapol-12-2026"`, `"Неаполь"` -> `"neapol"`), отсутствие `IntegrityError` при передаче email владельца в `member_emails`, создание пред-одобренного `pending:` аккаунта для второго участника и его бесшовную привязку при первом входе через Google OAuth.
 
+### 2.15. [`backend/tests/test_stage7_oauth_list_crud_i18n.py`](../backend/tests/test_stage7_oauth_list_crud_i18n.py) (4 теста Этапа 7: иврит/диакритика, OAuth Callback, `409`/`PATCH`/`DELETE` поездок и парсинг `entitylist/getlist` + `HTTP 422`)
+65. [`test_transliterate_hebrew_including_final_letters_and_european_diacritics`](../backend/tests/test_stage7_oauth_list_crud_i18n.py) — проверяет транслитерацию иврита (`א–ת`, включая конечные буквы `ך, ם, ן, ף, ץ`) и снятие европейской диакритики (`Čičmany`, `Kraków`, `Łódź`, `München Straße`) в читаемые ASCII-slug.
+66. [`test_google_oauth_callback_exchanges_code_merges_pending_and_redirects`](../backend/tests/test_stage7_oauth_list_crud_i18n.py) — проверяет `GET /api/auth/google/callback`: обмен `code`, склейку `pending:` аккаунта с реальным профилем Google, сохранение `google_refresh_token_enc` и `302 RedirectResponse` обратно во фронтенд (`/?oauth_connected=1&trip=...`).
+67. [`test_duplicate_trip_name_409_conflict_edit_dates_preserving_stops_and_delete`](../backend/tests/test_stage7_oauth_list_crud_i18n.py) — проверяет `HTTP 409 Conflict` при дубликате названия поездки, успешное создание дубликата с `confirm_duplicate=True`, редактирование параметров и дат (`PATCH /api/trips/{slug}`) с сохранением `day_stops` при сокращении дней и полное удаление поездки (`DELETE /api/trips/{slug}`).
+68. [`test_google_saved_list_returns_422_on_empty_extraction_and_parses_entitylist`](../backend/tests/test_stage7_oauth_list_crud_i18n.py) — проверяет возврат `HTTP 422` при `0` извлеченных мест из ссылки Google Maps и разбор реального формата `/maps/preview/entitylist/getlist` с XSSI-префиксом `)]}'` и сохранением комментария на иврите строго в `user_notes`.
+
 ---
 
 ## 3. Полный каталог тестов Фронтенда (`frontend/src/__tests__/`)
@@ -170,3 +176,9 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 ### 3.5. [`frontend/src/__tests__/trip_hub_and_draft_routes.test.tsx`](../frontend/src/__tests__/trip_hub_and_draft_routes.test.tsx) (5 тестов Этапа 6: Trip Hub, Архив, Визард, единый Импорт из шапки и Draft Leg Mode)
 23–24. `Умный выбор стартовой поездки и Архив` — проверяют `resolveInitialTripEntry` (текущая поездка на сегодняшнем дне, ближайшая будущая на Дне 1, только архивные или 0 поездок -> `Trip Hub`), открытие архивной поездки строго на Дне 1 и скрытие live-GPS маркеров по умолчанию (`toggle-archived-gps-btn`).
 25–27. `Визард создания поездки, единый Импорт и UI чернового/точного маршрута` — проверяют переход Шаг 1 -> Шаг 2 (вкладки Список Google, `KML / KMZ`, Отели и Рейсы) в `CreateTripWizardModal`, открытие универсальной модалки `Импорт мест и броней` из меню шапки `TripActionsMenu` в режиме `city`, кнопку «Рассчитать точный маршрут» с бейджем черновых переходов, перенос остановки в другой день и кнопку «Черновая автогруппировка по дням».
+
+### 3.6. [`frontend/src/__tests__/stage7_ux_errors_and_crud.test.tsx`](../frontend/src/__tests__/stage7_ux_errors_and_crud.test.tsx) (4 теста Этапа 7: разбор `detail` без сырого JSON, контекстные кнопки импорта, диалог `409` и редактирование/удаление поездки)
+28. `извлекает чистый текст detail из JSON-ответов FastAPI и массивов Pydantic без сырого JSON` — проверяет `extractApiErrorMessage` на строковом `detail`, вложенном объекте `409 Conflict` и массиве ошибок валидации Pydantic.
+29. `показывает «Загрузить список» / «Загрузить брони» до первой синхронизации и «Обновить...» после нее` — проверяет контекстные названия кнопок, бейдж подключения Google OAuth и блокировку кнопки импорта броней до подключения аккаунта.
+30. `при HTTP 409 Conflict в Визарде показывает диалог дубликата и отправляет confirm_duplicate=true по подтверждению` — проверяет диалог выбора «Открыть существующую» vs «Создать еще одну с таким же именем» в `CreateTripWizardModal`.
+31. `редактирует параметры и удаляет поездку с подтверждением в TripSettingsEditModal` — проверяет сохранение параметров `PATCH /api/trips/{slug}` и двухшаговое удаление поездки `DELETE /api/trips/{slug}`.
