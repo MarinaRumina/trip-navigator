@@ -49,7 +49,7 @@ export interface MapFloatingControlsProps {
 
 /** Единый визуальный класс для всех 4 кнопок управления картой (Поиск, Прицел, +, −). */
 export const MAP_CONTROL_BTN_CLASS =
-  "w-10 h-10 rounded-xl bg-surface/95 backdrop-blur border border-border shadow-md text-text hover:bg-surface-muted flex items-center justify-center transition-colors";
+  "w-10 h-10 rounded-xl bg-card border border-border shadow-md text-text hover:bg-surface flex items-center justify-center transition-colors";
 
 /**
  * Отображает блок из 4 плавающих контролов (Поиск, Прицел, +, −) в левом верхнем углу карты.
@@ -144,7 +144,7 @@ export const MapFloatingControls: React.FC<MapFloatingControlsProps> = ({
         {isSearchExpanded && (
           <div
             data-testid="map-search-expanded"
-            className="absolute start-0 top-0 z-10 h-10 w-72 sm:w-80 bg-surface/95 backdrop-blur text-text border border-border rounded-xl shadow-md px-1.5 flex items-center transition-all"
+            className="absolute start-0 top-0 z-10 h-10 w-72 sm:w-80 bg-card text-text border border-border rounded-xl shadow-md px-1.5 flex items-center transition-all"
           >
             <form
               onSubmit={onSearchSubmit}

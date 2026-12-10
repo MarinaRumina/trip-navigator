@@ -14,6 +14,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
 async function requestVaultJson<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...(options?.headers || {}),
@@ -94,6 +95,7 @@ export async function uploadTicketAttachment(
     `${API_BASE}/api/trips/${tripSlug}/tickets/${ticketId}/file`,
     {
       method: "POST",
+      credentials: "include",
       body: form,
     }
   );
@@ -128,16 +130,18 @@ export async function syncGoogleMapsSavedList(
   });
 }
 
-/** Запрашивает URL подключения Google Calendar + Gmail (`offline` + `consent`) с параметрами возврата во фронтенд. */
+/** Запрашивает URL авторизации Google OAuth (`mode='login'` для Auth Gate или `mode='sync'` для Gmail + Calendar). */
 export async function fetchGoogleOfflineConsentUrl(params?: {
   loginHint?: string | null;
   frontendOrigin?: string;
   tripSlug?: string;
+  mode?: "login" | "sync";
 }): Promise<{ authorization_url: string; scopes: string[]; state: string }> {
   const search = new URLSearchParams();
   if (params?.loginHint) search.set("login_hint", params.loginHint);
   if (params?.frontendOrigin) search.set("frontend_origin", params.frontendOrigin);
   if (params?.tripSlug) search.set("trip_slug", params.tripSlug);
+  if (params?.mode) search.set("mode", params.mode);
   const qs = search.toString() ? `?${search.toString()}` : "";
   return requestVaultJson(`/api/auth/google/consent-url${qs}`);
 }
@@ -158,14 +162,28 @@ export async function fetchTripBookings(tripSlug: string): Promise<{
   return requestVaultJson(`/api/trips/${tripSlug}/bookings`);
 }
 
-/** Запускает автоимпорт броней из подключенных Gmail и Google Calendar. */
+/** Запускает автоимпорт броней и билетов из подключенных Gmail и Google Calendar. */
 export async function syncTripBookingsFromGoogle(tripSlug: string): Promise<{
   imported_count: number;
+  imported_tickets_count?: number;
+  synced_places_count?: number;
   skipped_duplicates: number;
   imported: BookingItem[];
   conflicts: BookingConflictItem[];
 }> {
   return requestVaultJson(`/api/trips/${tripSlug}/bookings/sync-google`, {
+    method: "POST",
+  });
+}
+
+/** Выполняет семантическую склейку и удаление дублей среди существующих броней поездки (`POST /bookings/deduplicate`). */
+export async function deduplicateTripBookings(tripSlug: string): Promise<{
+  merged_duplicates_count: number;
+  synced_places_count: number;
+  items: BookingItem[];
+  conflicts: BookingConflictItem[];
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/bookings/deduplicate`, {
     method: "POST",
   });
 }
@@ -188,6 +206,7 @@ export async function importTripBookingDocument(
     `${API_BASE}/api/trips/${tripSlug}/bookings/import-document`,
     {
       method: "POST",
+      credentials: "include",
       body: form,
     }
   );

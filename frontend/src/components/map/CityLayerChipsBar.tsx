@@ -44,37 +44,37 @@ const LAYER_CHIPS: LayerChipConfig[] = [
   {
     id: "plan",
     labelRu: "План дня",
-    labelHe: "תוכנית יום",
+    labelHe: "תוכנית",
     icon: <ListOrdered className="w-3.5 h-3.5 shrink-0" />,
   },
   {
     id: "active_options",
-    labelRu: "Актуальные опции",
-    labelHe: "אפשרויות פתוחות",
+    labelRu: "Опции",
+    labelHe: "אפשרויות",
     icon: <Layers className="w-3.5 h-3.5 shrink-0" />,
   },
   {
     id: "muted",
-    labelRu: "Неактуальные / Закрытые",
-    labelHe: "סגור / ביקרנו",
+    labelRu: "Закрытые",
+    labelHe: "סגורים",
     icon: <EyeOff className="w-3.5 h-3.5 shrink-0" />,
   },
   {
     id: "food_meal",
-    labelRu: "Обед/Ужин",
-    labelHe: "מסעדות",
+    labelRu: "Еда",
+    labelHe: "אוכל",
     icon: <Utensils className="w-3.5 h-3.5 shrink-0" />,
   },
   {
     id: "food_snack",
-    labelRu: "Кофе/Перекус",
+    labelRu: "Кофе",
     labelHe: "קפה",
     icon: <Coffee className="w-3.5 h-3.5 shrink-0" />,
   },
   {
     id: "entertainment",
-    labelRu: "Развлечения",
-    labelHe: "בילויים",
+    labelRu: "Досуг",
+    labelHe: "פנאי",
     icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
   },
   {
@@ -98,13 +98,13 @@ const LAYER_CHIPS: LayerChipConfig[] = [
   {
     id: "luggage",
     labelRu: "Багаж",
-    labelHe: "מזוודות",
+    labelHe: "כבודה",
     icon: <Luggage className="w-3.5 h-3.5 shrink-0" />,
   },
   {
     id: "route_line",
-    labelRu: "Линия маршрута",
-    labelHe: "קו מסלול",
+    labelRu: "Маршрут",
+    labelHe: "מסלול",
     icon: <Route className="w-3.5 h-3.5 shrink-0" />,
   },
 ];
@@ -140,8 +140,8 @@ export const CityLayerChipsBar: React.FC<CityLayerChipsBarProps> = ({
               onClick={() => onToggleLayer(chip.id)}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold border shadow-sm whitespace-nowrap transition-colors ${
                 isActive
-                  ? "bg-accent text-accent-foreground border-border"
-                  : "bg-card/95 hover:bg-surface text-foreground border-border"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card hover:bg-surface text-foreground border-border"
               }`}
             >
               {chip.icon}

@@ -10,12 +10,14 @@
 - `POST /api/trips/{trip_slug}/bookings/import-document` — парсинг пересланного текста письма или PDF-ваучера.
 """
 
+from datetime import date
 import hashlib
 import json
 import time
 from typing import Any, Optional
 from fastapi import (
     APIRouter,
+    Cookie,
     Depends,
     File,
     Form,
@@ -29,7 +31,14 @@ from app.config import get_trip_dir
 from app.database import get_db, get_global_db, log_audit
 from app.models import Booking, TripDay, TripSettings, utc_now
 from app.routers.auth import resolve_current_user
+from app.services.auth_session import SESSION_COOKIE_NAME
 from app.schemas_v2 import BookingCreateRequest, BookingResponse
+from app.services.booking_dedup_and_places import (
+    are_bookings_semantically_same,
+    deduplicate_existing_bookings_in_db,
+    merge_booking_fields_into_existing,
+    sync_confirmed_bookings_to_places,
+)
 from app.services.booking_sync_service import (
     extract_text_from_pdf_bytes,
     fetch_calendar_candidate_items,
@@ -39,11 +48,12 @@ from app.services.booking_sync_service import (
     reconcile_accommodation_anchors_and_conflicts,
     refresh_google_access_token,
 )
+from app.services.gmail_ticket_importer import ingest_event_ticket_into_vault_and_day
 from app.services.oauth_crypto import decrypt_refresh_token
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/bookings", tags=["Bookings"])
 
-VALID_BOOKING_TYPES = {"accommodation", "flight", "train", "ferry", "other"}
+VALID_BOOKING_TYPES = {"accommodation", "flight", "train", "ferry", "event_ticket", "other"}
 VALID_BOOKING_STATUSES = {"confirmed", "draft", "cancelled"}
 
 
@@ -104,6 +114,43 @@ def _save_parsed_booking(
     return record
 
 
+def _upsert_or_merge_parsed_booking(
+    db: Session,
+    parsed: dict[str, Any],
+    source: str,
+    source_message_id: str | None = None,
+    attachment_path: str | None = None,
+) -> tuple[Booking, bool]:
+    """Сохраняет новую бронь или семантически склеивает её с уже существующей записью из Gmail/Calendar."""
+    existing_rows = (
+        db.query(Booking)
+        .filter(Booking.status != "cancelled")
+        .order_by(Booking.id.asc())
+        .all()
+    )
+    enriched_payload = dict(parsed)
+    if attachment_path and not enriched_payload.get("attachment_path"):
+        enriched_payload["attachment_path"] = attachment_path
+
+    matched = next(
+        (row for row in existing_rows if are_bookings_semantically_same(row, enriched_payload)),
+        None,
+    )
+    if matched is not None:
+        merge_booking_fields_into_existing(matched, enriched_payload)
+        db.flush()
+        return matched, True
+
+    created = _save_parsed_booking(
+        db=db,
+        parsed=parsed,
+        source=source,
+        source_message_id=source_message_id,
+        attachment_path=attachment_path,
+    )
+    return created, False
+
+
 def _day_anchors_snapshot(db: Session) -> list[dict[str, Any]]:
     """Возвращает текущую карту привязки `start_booking_id` / `end_booking_id` по дням поездки."""
     days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
@@ -134,13 +181,33 @@ def list_bookings(
     }
 
 
+@router.post("/deduplicate")
+async def deduplicate_trip_bookings_endpoint(
+    trip_slug: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Принудительно склеивает накопленные дубли броней и синхронизирует жилье/узлы со справочником мест карты."""
+    _ = trip_slug
+    merged_count = deduplicate_existing_bookings_in_db(db)
+    await sync_confirmed_bookings_to_places(db)
+    conflicts = reconcile_accommodation_anchors_and_conflicts(db)
+    items = db.query(Booking).order_by(Booking.start_datetime.asc(), Booking.id.asc()).all()
+    return {
+        "status": "ok",
+        "merged_duplicates_count": merged_count,
+        "items": [BookingResponse.model_validate(b) for b in items],
+        "day_anchors": _day_anchors_snapshot(db),
+        "conflicts": conflicts,
+    }
+
+
 @router.post("")
-def create_booking_manual(
+async def create_booking_manual(
     trip_slug: str,
     payload: BookingCreateRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Создает бронь вручную, автоматически обновляет `start_booking_id`/`end_booking_id` и проверяет конфликты."""
+    """Создает бронь вручную (с семантической дедупликацией), синхронизирует точки на карте и проверяет конфликты."""
     if payload.source_message_id and is_booking_already_imported(
         db, payload.source, payload.source_message_id
     ):
@@ -160,16 +227,22 @@ def create_booking_manual(
             "conflicts": conflicts,
         }
 
-    booking = Booking(**payload.model_dump())
-    db.add(booking)
+    booking, was_merged = _upsert_or_merge_parsed_booking(
+        db=db,
+        parsed=payload.model_dump(),
+        source=payload.source,
+        source_message_id=payload.source_message_id,
+        attachment_path=payload.attachment_path,
+    )
     db.commit()
     db.refresh(booking)
 
+    await sync_confirmed_bookings_to_places(db, allow_external_geocoding=False)
     conflicts = reconcile_accommodation_anchors_and_conflicts(db)
     log_audit(db, "Марина", "booking_create", f"Добавлена бронь «{booking.title}» ({booking.booking_type})")
     return {
         "booking": BookingResponse.model_validate(booking),
-        "deduplicated": False,
+        "deduplicated": was_merged,
         "day_anchors": _day_anchors_snapshot(db),
         "conflicts": conflicts,
     }
@@ -230,15 +303,17 @@ async def sync_bookings_from_google(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
     global_db: Session = Depends(get_global_db),
 ) -> dict[str, Any]:
-    """Автоимпорт подтвержденных броней из Google Calendar и Gmail по сохраненному `google_refresh_token_enc`."""
+    """Автоимпорт подтвержденных броней и билетов из Google Calendar и Gmail по сохраненному `google_refresh_token_enc`."""
     user = resolve_current_user(
         global_db,
         x_user_id=x_user_id,
         x_user_email=x_user_email,
         authorization=authorization,
+        session_cookie=session_cookie,
     )
     if not user or not getattr(user, "google_refresh_token_enc", None):
         raise HTTPException(
@@ -257,11 +332,15 @@ async def sync_bookings_from_google(
     end_date_str = settings.end_date if settings else "2027-12-31"
     trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
 
+    # Автоочистка любых ранее накопленных дублей в существующей базе поездки перед новой синхронизацией
+    merged_existing = deduplicate_existing_bookings_in_db(db)
+
     cal_items = await fetch_calendar_candidate_items(access_token, start_date_str, end_date_str)
     gmail_items = await fetch_gmail_candidate_items(access_token, db, end_date_str)
 
     created_bookings: list[Booking] = []
-    skipped_duplicates = 0
+    imported_tickets_count = 0
+    skipped_duplicates = merged_existing
 
     for item in cal_items + gmail_items:
         src = item["source"]
@@ -271,13 +350,45 @@ async def sync_bookings_from_google(
             skipped_duplicates += 1
             continue
 
-        parsed = await parse_booking_via_ai(item["raw_text"], trip_dir)
+        try:
+            parsed = await parse_booking_via_ai(
+                item["raw_text"],
+                trip_dir,
+                start_date_str=start_date_str,
+                end_date_str=end_date_str,
+            )
+        except TypeError:
+            parsed = await parse_booking_via_ai(item["raw_text"], trip_dir)
         if not parsed:
             continue
 
-        created_bookings.append(
-            _save_parsed_booking(db=db, parsed=parsed, source=src, source_message_id=msg_id)
+        b_type_val = str(parsed.get("booking_type") or "other").strip().lower()
+        booking_rec, was_merged = _upsert_or_merge_parsed_booking(
+            db=db,
+            parsed=parsed,
+            source=src,
+            source_message_id=msg_id,
         )
+        if was_merged:
+            skipped_duplicates += 1
+        else:
+            created_bookings.append(booking_rec)
+
+        # Если найден входной билет (музей/галерея/тур/шоу) — автоматически помещаем в Ticket Vault и нужный день/слот
+        if b_type_val == "event_ticket" or parsed.get("slot_time"):
+            payment_dt = item.get("payment_date") if isinstance(item.get("payment_date"), date) else date.today()
+            att_tuple = item.get("attachment_file")
+            await ingest_event_ticket_into_vault_and_day(
+                db=db,
+                global_db=global_db,
+                trip_slug=trip_slug,
+                trip_dir=trip_dir,
+                parsed=parsed,
+                payment_date_val=payment_dt,
+                attachment_file=att_tuple,
+                paid_by_user_id=user.id,
+            )
+            imported_tickets_count += 1
 
     if settings:
         settings.last_booking_sync_at = utc_now()
@@ -285,10 +396,12 @@ async def sync_bookings_from_google(
     for bk in created_bookings:
         db.refresh(bk)
 
+    await sync_confirmed_bookings_to_places(db)
     conflicts = reconcile_accommodation_anchors_and_conflicts(db)
     return {
         "status": "ok",
         "imported_count": len(created_bookings),
+        "imported_tickets_count": imported_tickets_count,
         "skipped_duplicates": skipped_duplicates,
         "imported": [BookingResponse.model_validate(b) for b in created_bookings],
         "day_anchors": _day_anchors_snapshot(db),
@@ -360,7 +473,7 @@ async def import_booking_from_text_or_pdf(
     if not parsed:
         raise HTTPException(status_code=422, detail="В документе не удалось распознать подтвержденную бронь")
 
-    booking = _save_parsed_booking(
+    booking, was_merged = _upsert_or_merge_parsed_booking(
         db=db,
         parsed=parsed,
         source=norm_source,
@@ -369,10 +482,11 @@ async def import_booking_from_text_or_pdf(
     )
     db.commit()
     db.refresh(booking)
+    await sync_confirmed_bookings_to_places(db)
     conflicts = reconcile_accommodation_anchors_and_conflicts(db)
     return {
         "booking": BookingResponse.model_validate(booking),
-        "deduplicated": False,
+        "deduplicated": was_merged,
         "day_anchors": _day_anchors_snapshot(db),
         "conflicts": conflicts,
     }

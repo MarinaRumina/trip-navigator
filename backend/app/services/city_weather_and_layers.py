@@ -13,7 +13,7 @@ from astral import Observer
 from astral.sun import sun
 from sqlalchemy.orm import Session
 
-from app.models import Place, PlaceCategory, TripDay, TripSettings, utc_now
+from app.models import DayStop, Place, PlaceCategory, TripDay, TripSettings, utc_now
 from app.place_logistics_schemas import PlaceLogistics, TimeIntervalWindow
 from app.services.elevation_walking import WALK_PATH_FACTOR, get_cached_elevation
 from app.services.kml_importer import haversine_meters
@@ -30,6 +30,7 @@ TOGGLEABLE_LAYER_CATEGORIES: tuple[str, ...] = (
     "food_snack",
     "shopping",
     "transport",
+    "accommodation",
     "toilet",
     "luggage",
     "road_pass",
@@ -367,13 +368,31 @@ def build_day_context_layers(
     planned_place_ids: set[int],
     has_rain_risk: bool,
 ) -> dict[str, Any]:
-    """Разделяет локации поездки на `active_options`, `muted_places` и мультикатегорийные `category_layers` для Дня N."""
+    """Разделяет локации поездки на `active_options`, `muted_places`, `category_layers` и индекс `planned_days_by_place_id`.
+
+    Не вырезает уже запланированные локации из `active_options`, чтобы любое жилье, транспорт, кафе или
+    достопримечательность можно было добавить в маршрут одного или разных дней неограниченное число раз.
+    """
     from app.routers.places import serialize_place
 
+    _ = planned_place_ids
     all_places = db.query(Place).order_by(Place.sort_order.asc(), Place.id.asc()).all()
     cat_map = load_trip_categories_map(db)
-    days_by_id = {d.id: d.day_number for d in db.query(TripDay).all()}
+    all_days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
+    days_by_id = {d.id: d.day_number for d in all_days}
     wd_code = weekday_code_for_date(trip_day.trip_date)
+
+    # Строим карту {place_id: [1, 3, ...]} — в каких днях поездки уже стоит каждая точка
+    planned_days_by_place_id: dict[int, list[int]] = {}
+    all_stops = db.query(DayStop).filter(DayStop.place_id.isnot(None)).all()
+    for st in all_stops:
+        d_num = days_by_id.get(st.day_id)
+        if st.place_id is not None and d_num is not None:
+            day_list = planned_days_by_place_id.setdefault(int(st.place_id), [])
+            if d_num not in day_list:
+                day_list.append(d_num)
+    for pid in planned_days_by_place_id:
+        planned_days_by_place_id[pid].sort()
 
     active_options: list[dict[str, Any]] = []
     muted_places: list[dict[str, Any]] = []
@@ -387,10 +406,7 @@ def build_day_context_layers(
             if c_code in category_layers:
                 category_layers[c_code].append(serialized)
 
-        if pl.id in planned_place_ids:
-            continue
-
-        is_option_candidate = bool(set(cats) & OPTION_PRIMARY_CATEGORIES)
+        is_option_candidate = bool(set(cats) & OPTION_PRIMARY_CATEGORIES) or ("accommodation" in cats) or ("transport" in cats)
         logistics = parse_place_logistics(pl)
 
         # Проверка причин попадания в приглушенный слой (Muted / Inactive Layer)
@@ -434,6 +450,7 @@ def build_day_context_layers(
         "active_options": active_options,
         "muted_places": muted_places,
         "category_layers": category_layers,
+        "planned_days_by_place_id": planned_days_by_place_id,
     }
 
 

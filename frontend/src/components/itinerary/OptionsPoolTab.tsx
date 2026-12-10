@@ -10,6 +10,9 @@
  */
 import React, { useRef, useState } from "react";
 import {
+  CalendarCheck,
+  Eye,
+  EyeOff,
   Loader2,
   MapPin,
   Plus,
@@ -36,6 +39,7 @@ export interface OptionsPoolTabProps {
   activeOptions: Place[];
   allPlaces: Place[];
   plannedPlaceIds: Set<number>;
+  plannedDaysByPlaceId?: Record<string, number[]>;
   isMapPinPlacementMode: boolean;
   isAutoGrouping?: boolean;
   onToggleMapPinPlacementMode: () => void;
@@ -61,6 +65,7 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
   activeOptions,
   allPlaces,
   plannedPlaceIds,
+  plannedDaysByPlaceId = {},
   isMapPinPlacementMode,
   isAutoGrouping = false,
   onToggleMapPinPlacementMode,
@@ -77,6 +82,7 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<
     PlaceCategoryCode | "all"
   >("all");
+  const [hideAlreadyPlanned, setHideAlreadyPlanned] = useState(false);
 
   const handleQueryChange = async (nextVal: string) => {
     setSearchQuery(nextVal);
@@ -108,16 +114,29 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
     await onCreatePlaceFromSuggestion(suggestion, addToDay);
   };
 
-  // Формируем единый пул не запланированных на этот день опций
-  const poolSource =
-    activeOptions.length > 0
-      ? activeOptions
-      : allPlaces.filter(
-          (p) => !plannedPlaceIds.has(p.id) && p.visit_status !== "visited"
-        );
+  // Формируем единый пул всех доступных мест (жилье, транспорт, кафе, достопримечательности) без вечного удаления после добавления в день
+  const mergedPoolMap = new Map<number, Place>();
+  activeOptions.forEach((pl) => mergedPoolMap.set(pl.id, pl));
+  allPlaces.forEach((pl) => {
+    if (pl.status !== "skipped" && !mergedPoolMap.has(pl.id)) {
+      mergedPoolMap.set(pl.id, pl);
+    }
+  });
+  const poolSource = Array.from(mergedPoolMap.values());
+
+  const resolveScheduledDays = (placeId: number): number[] => {
+    const fromCtx =
+      plannedDaysByPlaceId[String(placeId)] ||
+      (plannedDaysByPlaceId as Record<number, number[]>)[placeId] ||
+      [];
+    if (fromCtx.length > 0) return fromCtx;
+    if (plannedPlaceIds.has(placeId)) return [dayNumber];
+    return [];
+  };
 
   const filteredPool = poolSource.filter((pl) => {
-    if (plannedPlaceIds.has(pl.id)) return false;
+    const scheduledDays = resolveScheduledDays(pl.id);
+    if (hideAlreadyPlanned && scheduledDays.length > 0) return false;
     if (selectedCategory === "all") return true;
     const cats = extractPlaceCategories(pl);
     return cats.includes(selectedCategory);
@@ -239,7 +258,35 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
         </button>
       )}
 
-      {/* Чипсы фильтрации по категориям */}
+      {/* Чипсы фильтрации по категориям + переключатель «Скрыть уже в плане / Показать все» */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="toggle-hide-planned-options-btn"
+          onClick={() => setHideAlreadyPlanned((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+            hideAlreadyPlanned
+              ? "bg-primary text-primary-foreground border-primary"
+              : "bg-surface hover:bg-muted text-foreground border-border"
+          }`}
+        >
+          {hideAlreadyPlanned ? (
+            <>
+              <Eye className="w-3 h-3" />
+              <span>Показать все</span>
+            </>
+          ) : (
+            <>
+              <EyeOff className="w-3 h-3" />
+              <span>Скрыть уже в плане</span>
+            </>
+          )}
+        </button>
+        <span className="text-[11px] text-muted-foreground">
+          Доступно: {filteredPool.length}
+        </span>
+      </div>
+
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
@@ -283,6 +330,7 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
         ) : (
           filteredPool.map((place) => {
             const cats = extractPlaceCategories(place);
+            const scheduledDays = resolveScheduledDays(place.id);
             return (
               <div
                 key={place.id}
@@ -294,8 +342,21 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
                   onClick={() => onSelectOptionPlace(place)}
                   className="min-w-0 flex-1 text-start space-y-1"
                 >
-                  <div className="text-xs font-bold text-foreground truncate">
-                    {place.name}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-bold text-foreground truncate">
+                      {place.name}
+                    </span>
+                    {scheduledDays.length > 0 && (
+                      <span
+                        data-testid={`planned-days-badge-${place.id}`}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold shrink-0"
+                      >
+                        <CalendarCheck className="w-2.5 h-2.5" />
+                        <span>
+                          В плане: {scheduledDays.map((d) => `Д${d}`).join(", ")}
+                        </span>
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                     {cats.map((c) => (
@@ -307,7 +368,9 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
                         <span>{CITY_CATEGORIES_META[c]?.labelRu || c}</span>
                       </span>
                     ))}
-                    <span>• {place.planned_duration_min || 60} мин</span>
+                    {place.planned_duration_min ? (
+                      <span>• {place.planned_duration_min} мин</span>
+                    ) : null}
                   </div>
                   {place.user_notes && (
                     <p className="text-[11px] text-muted-foreground truncate">

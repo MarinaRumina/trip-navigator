@@ -41,7 +41,7 @@ LEGACY_LAYER_TO_V2_CATEGORY: dict[str, str] = {
     "shopping": "shopping",
     "parking": "transport",
     "logistics": "transport",
-    "hotel": "transport",
+    "hotel": "accommodation",
     "waypoint": "road_pass",
 }
 
@@ -222,7 +222,7 @@ def _backfill_trip_days_from_settings(conn: Connection) -> None:
         end_dt = start_dt
 
     total_days = min((end_dt - start_dt).days + 1, 60)
-    default_start_time = "09:00" if str(trip_mode) == "roadtrip" else "09:30"
+    default_start_time = "09:00" if str(trip_mode) == "roadtrip" else None
     for offset in range(total_days):
         day_num = offset + 1
         cur_date = (start_dt + timedelta(days=offset)).isoformat()
@@ -238,6 +238,75 @@ def _backfill_trip_days_from_settings(conn: Connection) -> None:
                 "stime": default_start_time,
             },
         )
+
+
+def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
+    """Идемпотентно снимает ограничение `NOT NULL` со столбцов `trip_days.day_start_time` и `day_stops.planned_duration_min` в существующих SQLite БД."""
+    td_info = conn.execute(text("PRAGMA table_info(trip_days);")).fetchall()
+    # В PRAGMA table_info индекс 3 — это флаг notnull (1 == NOT NULL)
+    if any(str(r[1]) == "day_start_time" and int(r[3] or 0) == 1 for r in td_info):
+        conn.execute(text("PRAGMA foreign_keys=OFF;"))
+        conn.execute(
+            text(
+                "CREATE TABLE trip_days_v7_tmp ("
+                "id INTEGER NOT NULL PRIMARY KEY, "
+                "day_number INTEGER NOT NULL, "
+                "trip_date VARCHAR NOT NULL, "
+                "title VARCHAR, "
+                "day_start_time VARCHAR, "
+                "start_booking_id INTEGER REFERENCES bookings(id) ON DELETE SET NULL, "
+                "end_booking_id INTEGER REFERENCES bookings(id) ON DELETE SET NULL, "
+                "weather_cache_json TEXT, "
+                "weather_updated_at DATETIME, "
+                "CONSTRAINT uq_trip_days_day_number UNIQUE (day_number), "
+                "CONSTRAINT uq_trip_days_trip_date UNIQUE (trip_date)"
+                ");"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO trip_days_v7_tmp "
+                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at) "
+                "SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at "
+                "FROM trip_days;"
+            )
+        )
+        conn.execute(text("DROP TABLE trip_days;"))
+        conn.execute(text("ALTER TABLE trip_days_v7_tmp RENAME TO trip_days;"))
+        conn.execute(text("PRAGMA foreign_keys=ON;"))
+
+    ds_info = conn.execute(text("PRAGMA table_info(day_stops);")).fetchall()
+    if any(str(r[1]) == "planned_duration_min" and int(r[3] or 0) == 1 for r in ds_info):
+        conn.execute(text("PRAGMA foreign_keys=OFF;"))
+        conn.execute(
+            text(
+                "CREATE TABLE day_stops_v7_tmp ("
+                "id INTEGER NOT NULL PRIMARY KEY, "
+                "day_id INTEGER NOT NULL REFERENCES trip_days(id) ON DELETE CASCADE, "
+                "place_id INTEGER REFERENCES places(id) ON DELETE CASCADE, "
+                "booking_id INTEGER REFERENCES bookings(id) ON DELETE CASCADE, "
+                "order_index INTEGER NOT NULL DEFAULT 0, "
+                "stop_role VARCHAR NOT NULL DEFAULT 'visit', "
+                "planned_duration_min INTEGER, "
+                "fixed_time_slot VARCHAR, "
+                "calculated_eta VARCHAR, "
+                "calculated_etd VARCHAR, "
+                "local_weather_json TEXT, "
+                "validation_warnings_json TEXT NOT NULL DEFAULT '[]'"
+                ");"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO day_stops_v7_tmp "
+                "(id, day_id, place_id, booking_id, order_index, stop_role, planned_duration_min, fixed_time_slot, calculated_eta, calculated_etd, local_weather_json, validation_warnings_json) "
+                "SELECT id, day_id, place_id, booking_id, order_index, stop_role, planned_duration_min, fixed_time_slot, calculated_eta, calculated_etd, local_weather_json, validation_warnings_json "
+                "FROM day_stops;"
+            )
+        )
+        conn.execute(text("DROP TABLE day_stops;"))
+        conn.execute(text("ALTER TABLE day_stops_v7_tmp RENAME TO day_stops;"))
+        conn.execute(text("PRAGMA foreign_keys=ON;"))
 
 
 def _backfill_places_categories_and_stories(conn: Connection, trip_dir: Path) -> None:
@@ -397,7 +466,8 @@ def migrate_trip_db(
         if ping_cols and "user_id" not in ping_cols:
             conn.execute(text("ALTER TABLE gps_pings ADD COLUMN user_id INTEGER;"))
 
-        # 5. Бэкфилл дней поездки, мультикатегорий и историй из .md
+        # 5. Снятие NOT NULL с day_start_time / planned_duration_min и бэкфилл дней/мультикатегорий
+        _relax_not_null_on_flexible_timeline_columns(conn)
         _backfill_trip_days_from_settings(conn)
         _backfill_places_categories_and_stories(conn, trip_dir)
 

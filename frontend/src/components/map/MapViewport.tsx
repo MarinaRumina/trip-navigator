@@ -8,7 +8,7 @@
  *   движении `Bottom Sheet`, смене вкладок и переходе в `Walk Mode` (0 повторных `Map Load`).
  */
 import React, { useEffect, useState } from "react";
-import { BookOpen, MapPin, Plus, X } from "lucide-react";
+import { BookOpen, CalendarCheck, MapPin, Plus, X } from "lucide-react";
 import { SupportedLocale } from "../../types";
 import {
   CityMapLayerId,
@@ -43,6 +43,7 @@ export interface MapViewportProps {
   onSelectPin: (pin: ResolvedCityMapPin) => void;
   onMapPinDrop: (lat: number, lng: number) => void;
   quickAssignOptionPin?: ResolvedCityMapPin | null;
+  plannedDaysByPlaceId?: Record<string, number[]>;
   allDayNumbers?: number[];
   onQuickAddOptionToDay?: (placeId: number, dayNum: number) => Promise<void>;
   onOpenOptionDetails?: (placeId: number) => void;
@@ -73,6 +74,7 @@ export const MapViewport: React.FC<MapViewportProps> = ({
   onSelectPin,
   onMapPinDrop,
   quickAssignOptionPin = null,
+  plannedDaysByPlaceId = {},
   allDayNumbers = [1],
   onQuickAddOptionToDay,
   onOpenOptionDetails,
@@ -128,12 +130,33 @@ export const MapViewport: React.FC<MapViewportProps> = ({
       {!isWalkMode && quickAssignOptionPin?.placeId && (
         <div
           data-testid="map-option-quick-assign-card"
-          className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card/95 backdrop-blur-md border border-border shadow-xl p-3 space-y-2 text-xs"
+          className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-xl p-3 space-y-2 text-xs"
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="font-bold text-foreground truncate">
-                {quickAssignOptionPin.title}
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-bold text-foreground truncate">
+                  {quickAssignOptionPin.title}
+                </span>
+                {(plannedDaysByPlaceId[String(quickAssignOptionPin.placeId)] ||
+                  []).length > 0 && (
+                  <span
+                    data-testid="map-popup-planned-days-badge"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold"
+                  >
+                    <CalendarCheck className="w-2.5 h-2.5" />
+                    <span>
+                      В плане:{" "}
+                      {(
+                        plannedDaysByPlaceId[
+                          String(quickAssignOptionPin.placeId)
+                        ] || []
+                      )
+                        .map((d) => `Д${d}`)
+                        .join(", ")}
+                    </span>
+                  </span>
+                )}
               </div>
               {quickAssignOptionPin.place?.user_notes && (
                 <p className="text-[11px] text-muted-foreground truncate">

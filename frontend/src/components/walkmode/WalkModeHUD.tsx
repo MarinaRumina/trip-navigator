@@ -166,7 +166,7 @@ export const WalkModeHUD: React.FC<WalkModeHUDProps> = ({
       {/* Нижняя карточка текущего шага с 4 крупными кнопками под один палец */}
       <div
         data-testid="walk-mode-hud"
-        className="absolute bottom-3 inset-x-3 sm:max-w-lg sm:mx-auto z-[520] rounded-2xl bg-card/95 backdrop-blur-md border border-border shadow-2xl p-3.5 space-y-3"
+        className="absolute bottom-3 inset-x-3 sm:max-w-lg sm:mx-auto z-[520] rounded-2xl bg-card border border-border shadow-2xl p-3.5 space-y-3"
       >
         {activeStop ? (
           <>

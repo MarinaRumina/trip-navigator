@@ -29,7 +29,7 @@ from app.place_logistics_schemas import (
 TripModeType = Literal["city", "roadtrip"]
 MapProviderType = Literal["google", "leaflet"]
 MemberRoleType = Literal["owner", "editor", "viewer"]
-BookingCategoryType = Literal["accommodation", "flight", "train", "ferry", "other"]
+BookingCategoryType = Literal["accommodation", "flight", "train", "ferry", "event_ticket", "other"]
 BookingStatusType = Literal["confirmed", "draft", "cancelled"]
 StopRoleType = Literal["anchor_start", "visit", "meal", "anchor_end"]
 CityTransportModeType = Literal["walk", "transit", "taxi"]
@@ -139,18 +139,18 @@ class BookingResponse(BookingCreateRequest):
 
 
 class DayStopCreateRequest(BaseModel):
-    """Запрос на добавление остановки (`Place` или якорного `Booking`) в активный план дня."""
+    """Запрос на добавление остановки (`Place` или якорного `Booking`) в активный план дня (длительность опциональна)."""
 
     place_id: Optional[int] = None
     booking_id: Optional[int] = None
     order_index: int = Field(0, ge=0)
     stop_role: StopRoleType = "visit"
-    planned_duration_min: int = Field(60, ge=0)
+    planned_duration_min: Optional[int] = Field(None, ge=0)
     fixed_time_slot: Optional[str] = Field(None, pattern=r"^\d{2}:\d{2}$")
 
 
 class DayStopSchema(BaseModel):
-    """Сериализованная остановка плана дня (`day_stops`) с расчетными ETA/ETD и предупреждениями."""
+    """Сериализованная остановка плана дня (`day_stops`) с расчетными ETA/ETD, обратными дедлайнами и предупреждениями."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -160,10 +160,14 @@ class DayStopSchema(BaseModel):
     booking_id: Optional[int] = None
     order_index: int
     stop_role: StopRoleType = "visit"
-    planned_duration_min: int = 60
+    planned_duration_min: Optional[int] = None
     fixed_time_slot: Optional[str] = None
     calculated_eta: Optional[str] = None
     calculated_etd: Optional[str] = None
+    latest_exit_time: Optional[str] = None
+    must_finish_by: Optional[str] = None
+    deadline_hint: Optional[str] = None
+    flexible_window_hint: Optional[str] = None
     local_weather: Optional[dict[str, Any]] = None
     validation_warnings: list[str] = Field(default_factory=list)
 
@@ -235,7 +239,7 @@ class TripDaySchema(BaseModel):
     day_number: int
     trip_date: str
     title: Optional[str] = None
-    day_start_time: str = "09:30"
+    day_start_time: Optional[str] = None
     start_booking_id: Optional[int] = None
     end_booking_id: Optional[int] = None
     stops: list[DayStopSchema] = Field(default_factory=list)

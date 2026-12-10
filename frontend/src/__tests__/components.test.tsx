@@ -1408,7 +1408,7 @@ export async function testStage2WeatherBriefingParkingGastroScenario(): Promise<
     expect(ctrlBtn.className).toContain("w-10");
     expect(ctrlBtn.className).toContain("h-10");
     expect(ctrlBtn.className).toContain("rounded-xl");
-    expect(ctrlBtn.className).toContain("bg-surface/95");
+    expect(ctrlBtn.className).toContain("bg-card");
   }
 
   fireEvent.click(searchToggleBtn);

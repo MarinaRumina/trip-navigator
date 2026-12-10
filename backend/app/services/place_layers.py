@@ -24,6 +24,7 @@ V2_CATEGORY_TO_LEGACY_LAYER: dict[str, str] = {
     "shopping": "shopping",
     "road_pass": "waypoint",
     "transport": "logistics",
+    "accommodation": "hotel",
     "luggage": "logistics",
     "toilet": "logistics",
 }

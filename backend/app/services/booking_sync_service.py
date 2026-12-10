@@ -21,6 +21,11 @@ from sqlalchemy.orm import Session
 
 from app.models import Booking, Place, TripDay, utc_now
 from app.services.gemini_agent import ERROR_PREFIX, ask_ai_navigator_with_meta, load_trip_context
+from app.services.gmail_ticket_importer import (
+    collect_gmail_attachment_descriptors,
+    download_gmail_attachment_bytes,
+    parse_email_payment_date,
+)
 from app.services.kml_importer import haversine_meters
 from app.services.logistics_agent import extract_json_object
 from app.services.oauth_crypto import GOOGLE_TOKEN_ENDPOINT
@@ -34,9 +39,13 @@ BOOKING_GMAIL_PROVIDERS_QUERY = (
     'OR from:elal OR from:turkishairlines OR from:airfrance OR from:klm OR from:britishairways '
     'OR from:trainline OR from:omio OR from:flixbus OR from:eurail OR from:trenitalia '
     'OR from:italotreno OR from:bahn.de OR from:sncf OR from:renfe '
+    'OR from:tiqets OR from:getyourguide OR from:viator OR from:headout OR from:klook '
+    'OR from:ticketone OR from:vivaticket OR from:coopculture '
     'OR subject:booking OR subject:confirmation OR subject:reservation OR subject:itinerary '
     'OR subject:voucher OR subject:"e-ticket" OR subject:"boarding pass" OR subject:"check-in" '
-    'OR subject:"бронирование" OR subject:"подтверждение" OR subject:"маршрутная квитанция" OR subject:"билет" '
+    'OR ticket OR tickets OR entrance OR admission OR tour OR museum OR gallery OR order '
+    'OR biglietto OR biglietti OR כרטיס OR כרטיסים OR билет OR билеты '
+    'OR subject:"бронирование" OR subject:"подтверждение" OR subject:"маршрутная квитанция" '
     'OR subject:"הזמנה" OR subject:"אישור הזמנה" OR subject:"כרטיס טיסה" '
     'OR subject:prenotazione OR subject:buchung OR subject:réservation OR subject:reserva)'
 )
@@ -179,11 +188,12 @@ async def fetch_calendar_candidate_items(
     candidates: list[dict[str, str]] = []
     booking_keywords = (
         "flight", "hotel", "apartment", "hostel", "resort", "check-in", "booking", "reservation",
-        "itinerary", "e-ticket", "airbnb", "agoda", "expedia", "train", "ferry", "airline",
+        "itinerary", "e-ticket", "ticket", "museum", "gallery", "tour", "admission", "entrance",
+        "airbnb", "agoda", "expedia", "train", "ferry", "airline",
         "wizz", "ryanair", "easyjet", "el al", "lufthansa",
-        "рейс", "вылет", "перелет", "отель", "гостиниц", "апартамент", "бронь", "бронирован", "поезд",
-        "טיסה", "מלון", "דירה", "הזמנה", "רכבת",
-        "prenotazione", "buchung", "réservation", "reserva",
+        "рейс", "вылет", "перелет", "отель", "гостиниц", "апартамент", "бронь", "бронирован", "поезд", "билет", "музей",
+        "טיסה", "מלון", "דירה", "הזמנה", "רכבת", "כרטיס", "מוזיאון",
+        "prenotazione", "biglietto", "buchung", "réservation", "reserva",
     )
     for ev in items:
         if not isinstance(ev, dict) or not ev.get("id"):
@@ -208,14 +218,14 @@ async def fetch_gmail_candidate_items(
     access_token: str,
     db: Session,
     end_date_str: str,
-    max_messages: int = 15,
-) -> list[dict[str, str]]:
-    """Ищет письма с бронями в Gmail и скачивает тело ТОЛЬКО для еще не импортированных `message_id`."""
-    e_dt = (_extract_iso_date(end_date_str) or date.today()) + timedelta(days=2)
-    query = f"{BOOKING_GMAIL_PROVIDERS_QUERY} before:{e_dt.strftime('%Y/%m/%d')}"
+    max_messages: int = 25,
+) -> list[dict[str, Any]]:
+    """Ищет письма с бронями и входными билетами в Gmail (без отсечения ранних покупок) и скачивает PDF/QR вложения."""
+    _ = end_date_str
+    query = BOOKING_GMAIL_PROVIDERS_QUERY
     headers = {"Authorization": f"Bearer {access_token}"}
 
-    async with httpx.AsyncClient(timeout=10.0) as http_client:
+    async with httpx.AsyncClient(timeout=12.0) as http_client:
         list_resp = await http_client.get(
             GMAIL_MESSAGES_URL,
             headers=headers,
@@ -224,7 +234,7 @@ async def fetch_gmail_candidate_items(
         list_resp.raise_for_status()
         msg_stubs = (list_resp.json() or {}).get("messages") or []
 
-        candidates: list[dict[str, str]] = []
+        candidates: list[dict[str, Any]] = []
         for stub in msg_stubs:
             msg_id = str((stub or {}).get("id") or "").strip()
             if not msg_id or is_booking_already_imported(db, "gmail", msg_id):
@@ -245,41 +255,79 @@ async def fetch_gmail_candidate_items(
             }
             subject = hdrs.get("subject", "")
             sender = hdrs.get("from", "")
+            date_hdr = hdrs.get("date", "")
             snippet = str(msg_json.get("snippet") or "")
             body_text = _decode_gmail_body(payload) or snippet
+
+            # Проверяем и скачиваем вложенный PDF или изображение QR-билета (при наличии)
+            att_descriptors = collect_gmail_attachment_descriptors(payload)
+            attachment_file: tuple[str, str, bytes] | None = None
+            pdf_extracted_hint = ""
+            for desc in att_descriptors[:2]:
+                raw_bytes = await download_gmail_attachment_bytes(access_token, msg_id, desc)
+                if not raw_bytes:
+                    continue
+                if attachment_file is None:
+                    attachment_file = (desc["filename"], desc["mime_type"], raw_bytes)
+                if desc["filename"].lower().endswith(".pdf") or raw_bytes.startswith(b"%PDF"):
+                    pdf_extracted_hint = extract_text_from_pdf_bytes(raw_bytes, max_chars=3000)
+                    break
+
+            full_raw_text = f"EMAIL From: {sender}\nDate: {date_hdr}\nSubject: {subject}\nBody:\n{body_text}"
+            if pdf_extracted_hint:
+                full_raw_text = f"{full_raw_text}\n\nATTACHMENT PDF TEXT:\n{pdf_extracted_hint}"
+
             candidates.append(
                 {
                     "source": "gmail",
                     "source_message_id": msg_id,
-                    "raw_text": f"EMAIL From: {sender}\nSubject: {subject}\nBody:\n{body_text}",
+                    "payment_date": parse_email_payment_date(date_hdr),
+                    "attachment_file": attachment_file,
+                    "raw_text": full_raw_text,
                 }
             )
     return candidates
 
 
-async def parse_booking_via_ai(raw_text: str, trip_dir: Path) -> dict[str, Any] | None:
-    """Извлекает структурированный JSON подтвержденной брони через Gemini (или возвращает `None`, если это не бронь)."""
+async def parse_booking_via_ai(
+    raw_text: str,
+    trip_dir: Path,
+    start_date_str: str | None = None,
+    end_date_str: str | None = None,
+) -> dict[str, Any] | None:
+    """Извлекает структурированный JSON подтвержденной брони или входного билета через Gemini."""
+    date_window_hint = (
+        f"Даты текущей поездки: {start_date_str} .. {end_date_str}. "
+        "Если бронь/билет явно относится к совершенно другим датам вне окна поездки (±2 дня), верни `{\"is_booking\": false}`.\n"
+        if start_date_str and end_date_str
+        else ""
+    )
     prompt = (
-        "Проанализируй текст письма/события/ваучера и извлеки подтвержденную туристическую бронь.\n"
-        "Если текст НЕ содержит брони жилья, перелета, поезда, парома или билета, верни `{\"is_booking\": false}`.\n"
+        "Проанализируй текст письма/события/ваучера и извлеки подтвержденную туристическую бронь или купленный входной билет.\n"
+        f"{date_window_hint}"
+        "Если текст НЕ содержит брони жилья, перелета, поезда, парома или купленного входного билета (музей/галерея/тур/шоу), верни `{\"is_booking\": false}`.\n"
         "Иначе верни СТРОГО JSON:\n"
         "{\n"
         '  "is_booking": true,\n'
-        '  "booking_type": "accommodation" | "flight" | "train" | "ferry" | "other",\n'
+        '  "booking_type": "accommodation" | "flight" | "train" | "ferry" | "event_ticket" | "other",\n'
         '  "status": "confirmed" | "draft" | "cancelled",\n'
-        '  "title": "Точное название отеля/апартаментов или номер рейса/поезда",\n'
-        '  "confirmation_code": "PNR или код брони",\n'
-        '  "provider_name": "Booking.com / Airbnb / Airline / Rail...",\n'
-        '  "address": "Точный адрес (если указан)",\n'
+        '  "title": "Точное название отеля/апартаментов, номер рейса/поезда или название музея/экскурсии",\n'
+        '  "place_name": "Для event_ticket: чистое название музея/объекта без слов Ticket/Order",\n'
+        '  "local_name": "Опциональное оригинальное название объекта на местном языке",\n'
+        '  "confirmation_code": "PNR, номер заказа или QR-код",\n'
+        '  "provider_name": "Провайдер / авиакомпания / касса музея",\n'
+        '  "address": "Точный адрес объекта или аэропорт/вокзал отправления",\n'
         '  "lat": null,\n'
         '  "lng": null,\n'
         '  "start_datetime": "YYYY-MM-DDTHH:MM",\n'
         '  "end_datetime": "YYYY-MM-DDTHH:MM",\n'
-        '  "price_amount": 250.0,\n'
+        '  "slot_date": "YYYY-MM-DD (для входного билета event_ticket)",\n'
+        '  "slot_time": "HH:MM (точное время слота входа для event_ticket, если указано)",\n'
+        '  "price_amount": 25.0,\n'
         '  "price_currency": "EUR",\n'
-        '  "notes": "Краткие детали (терминал, код двери, вагон/место)"\n'
+        '  "notes": "Краткие детали (терминал, код двери, сектор/вход)"\n'
         "}\n\n"
-        f"ИСХОДНЫЙ ТЕКСТ:\n{raw_text[:6500]}"
+        f"ИСХОДНЫЙ ТЕКСТ:\n{raw_text[:6800]}"
     )
     sys_ctx = load_trip_context(trip_dir)
     ai_res = await ask_ai_navigator_with_meta(
@@ -389,7 +437,11 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
 
     hotel_places = (
         db.query(Place)
-        .filter(Place.layer_category == "hotel", Place.status != "skipped")
+        .filter(
+            Place.layer_category == "hotel",
+            Place.status != "skipped",
+            Place.source != "booking_sync",
+        )
         .all()
     )
     day_num_to_date = {

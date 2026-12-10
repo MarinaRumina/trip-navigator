@@ -21,6 +21,7 @@ PlaceCategoryCode = Literal[
     "shopping",
     "road_pass",
     "transport",
+    "accommodation",
     "luggage",
     "toilet",
 ]
@@ -34,6 +35,7 @@ VALID_V2_CATEGORIES: tuple[str, ...] = (
     "shopping",
     "road_pass",
     "transport",
+    "accommodation",
     "luggage",
     "toilet",
 )
@@ -61,6 +63,7 @@ CATEGORY_ENRICHMENT_MATRIX: dict[str, CategoryEnrichmentRule] = {
     "road_pass": CategoryEnrichmentRule("road_pass", 50, False, False, False, False),
     "shopping": CategoryEnrichmentRule("shopping", 40, True, False, False, False),
     "luggage": CategoryEnrichmentRule("luggage", 35, True, False, False, False),
+    "accommodation": CategoryEnrichmentRule("accommodation", 30, True, False, False, False),
     "transport": CategoryEnrichmentRule("transport", 25, True, False, False, False),
     "toilet": CategoryEnrichmentRule("toilet", 10, True, False, False, False),
 }

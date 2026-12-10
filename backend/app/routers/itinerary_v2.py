@@ -131,10 +131,36 @@ async def update_trip_day_meta(
     trip_day = _get_trip_day_or_404(db, day_number)
     if "title" in payload:
         trip_day.title = str(payload["title"]).strip() if payload["title"] is not None else None
-    if "day_start_time" in payload and payload["day_start_time"]:
-        trip_day.day_start_time = str(payload["day_start_time"]).strip()[:5]
+    if "day_start_time" in payload:
+        raw_st = payload["day_start_time"]
+        trip_day.day_start_time = (
+            str(raw_st).strip()[:5]
+            if raw_st is not None and str(raw_st).strip()
+            else None
+        )
+    dep_buf = int(payload["departure_buffer_min"]) if payload.get("departure_buffer_min") is not None else None
     db.flush()
-    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
+    timeline_data = await recalculate_city_day_timeline(
+        db=db,
+        trip_day=trip_day,
+        allow_external_routes_api=False,
+        departure_buffer_min=dep_buf,
+    )
+    planned_place_ids = {
+        int(st["place_id"])
+        for st in timeline_data["stops"]
+        if st.get("place_id") is not None
+    }
+    has_rain_risk = bool(
+        timeline_data["weather_and_daylight"].get("has_daytime_rain_risk", False)
+    )
+    layers_data = build_day_context_layers(
+        db=db,
+        trip_day=trip_day,
+        planned_place_ids=planned_place_ids,
+        has_rain_risk=has_rain_risk,
+    )
+    return {**timeline_data, **layers_data}
 
 
 @router.get("/days/{day_number}/context")
@@ -218,15 +244,13 @@ async def add_stop_to_city_day(
         raise HTTPException(status_code=400, detail="Необходимо указать place_id или booking_id")
 
     fixed_slot = payload.fixed_time_slot
-    duration_min = payload.planned_duration_min
+    duration_min = payload.planned_duration_min if "planned_duration_min" in payload.model_fields_set else None
 
     if payload.place_id is not None:
         place = db.query(Place).filter(Place.id == payload.place_id).first()
         if not place:
             raise HTTPException(status_code=404, detail="Локация не найдена")
-        if duration_min == 60 and place.planned_duration_min:
-            duration_min = place.planned_duration_min
-        # Авто-подхват купленного слота из Ticket Vault на дату этого дня
+        # Авто-подхват купленного слота из Ticket Vault на дату этого дня (только если точка еще не добавлена с этим слотом)
         if not fixed_slot:
             purchased_ticket = (
                 db.query(Ticket)
@@ -238,7 +262,17 @@ async def add_stop_to_city_day(
                 .first()
             )
             if purchased_ticket and purchased_ticket.slot_time:
-                fixed_slot = purchased_ticket.slot_time
+                already_has_slot = (
+                    db.query(DayStop)
+                    .filter(
+                        DayStop.day_id == trip_day.id,
+                        DayStop.place_id == place.id,
+                        DayStop.fixed_time_slot == purchased_ticket.slot_time,
+                    )
+                    .first()
+                )
+                if not already_has_slot:
+                    fixed_slot = purchased_ticket.slot_time
 
     if payload.booking_id is not None:
         bk = db.query(Booking).filter(Booking.id == payload.booking_id).first()

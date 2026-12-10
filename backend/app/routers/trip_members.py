@@ -15,7 +15,7 @@ import json
 import os
 import secrets
 from typing import Optional
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from app.config import sanitize_trip_slug
 from app.database import get_global_db
 from app.models import TripMember, UserAccount
 from app.routers.auth import resolve_current_user
+from app.services.auth_session import SESSION_COOKIE_NAME
 from app.schemas_v2 import (
     MemberRoleType,
     TripInviteAcceptRequest,
@@ -131,6 +132,7 @@ def _require_authenticated_user(
     x_user_id: Optional[str],
     x_user_email: Optional[str],
     authorization: Optional[str],
+    session_cookie: Optional[str] = None,
 ) -> UserAccount:
     """Возвращает текущего пользователя или выбрасывает HTTP 401."""
     user = resolve_current_user(
@@ -138,6 +140,7 @@ def _require_authenticated_user(
         x_user_id=x_user_id,
         x_user_email=x_user_email,
         authorization=authorization,
+        session_cookie=session_cookie,
     )
     if not user:
         raise HTTPException(status_code=401, detail="Требуется авторизация пользователя")
@@ -272,11 +275,12 @@ def add_trip_member_by_email(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> TripMemberDetailSchema:
     """Добавляет или пред-одобряет пользователя в поездке по email (доступно только `owner`)."""
     safe_slug = sanitize_trip_slug(trip_slug)
-    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
+    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization, session_cookie)
     _require_trip_owner(db, safe_slug, actor)
 
     try:
@@ -302,11 +306,12 @@ def create_trip_invite_token(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> TripInviteTokenResponse:
     """Генерирует подписанный пригласительный токен `invite_token` для вступления в поездку (только `owner`)."""
     safe_slug = sanitize_trip_slug(trip_slug)
-    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
+    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization, session_cookie)
     owner_member = _require_trip_owner(db, safe_slug, actor)
 
     role = payload.role if payload else "editor"
@@ -327,11 +332,12 @@ def accept_trip_invite(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> TripMemberDetailSchema:
     """Принимает `invite_token` и добавляет текущего авторизованного пользователя в состав участников поездки."""
     safe_slug = sanitize_trip_slug(trip_slug)
-    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
+    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization, session_cookie)
 
     granted_role = verify_signed_invite_token(payload.invite_token, safe_slug)
     existing = (
@@ -376,11 +382,12 @@ def update_trip_member_role(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> TripMemberDetailSchema:
     """Изменяет роль (`owner` | `editor` | `viewer`) или псевдоним участника поездки (доступно владельцу `owner`)."""
     safe_slug = sanitize_trip_slug(trip_slug)
-    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
+    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization, session_cookie)
     _require_trip_owner(db, safe_slug, actor)
 
     target_member = (
@@ -428,11 +435,12 @@ def remove_trip_member(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> dict[str, str | int]:
     """Удаляет участника из поездки (доступно владельцу `owner` или самому выходящему участнику, кроме единственного `owner`)."""
     safe_slug = sanitize_trip_slug(trip_slug)
-    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization)
+    actor = _require_authenticated_user(db, x_user_id, x_user_email, authorization, session_cookie)
 
     target_member = (
         db.query(TripMember)

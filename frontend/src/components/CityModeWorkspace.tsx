@@ -587,7 +587,8 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                 <CityDayTimelineTab
                   dayNumber={activeDayNumber}
                   allDayNumbers={allDayNumbers}
-                  dayStartTime={dayContext?.day.day_start_time || "09:00"}
+                  dayStartTime={dayContext?.day.day_start_time ?? null}
+                  transportBounds={dayContext?.day.transport_bounds ?? null}
                   stops={dayContext?.stops || []}
                   legs={dayContext?.legs || []}
                   draftLegsCount={draftLegsCount}
@@ -672,6 +673,9 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                   activeOptions={dayContext?.active_options || []}
                   allPlaces={places}
                   plannedPlaceIds={plannedPlaceIds}
+                  plannedDaysByPlaceId={
+                    dayContext?.planned_days_by_place_id || {}
+                  }
                   isMapPinPlacementMode={isMapPinPlacementMode}
                   isAutoGrouping={isAutoGrouping}
                   onToggleMapPinPlacementMode={() =>
@@ -720,6 +724,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
             onSelectPin={handleSelectPinOnMap}
             onMapPinDrop={handleMapPinDrop}
             quickAssignOptionPin={quickOptionPin}
+            plannedDaysByPlaceId={dayContext?.planned_days_by_place_id || {}}
             allDayNumbers={allDayNumbers}
             onQuickAddOptionToDay={handleAddOptionToTargetDay}
             onOpenOptionDetails={(pid) => {

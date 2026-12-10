@@ -104,15 +104,22 @@ export const CityDayTopBar: React.FC<CityDayTopBarProps> = ({
           <button
             type="button"
             data-testid="accommodation-change-luggage-btn"
+            title="День смены жилья: показать камеры хранения багажа на карте"
             onClick={onEnableLuggageLayer}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border shadow-sm transition-colors ${
               isLuggageLayerEnabled
-                ? "bg-accent text-accent-foreground border-border"
-                : "bg-surface hover:bg-muted text-amber-500 border-border"
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-card hover:bg-surface text-foreground border-amber-500"
             }`}
           >
             <Luggage className="w-3.5 h-3.5 shrink-0" />
-            <span>Переезд жилья: Камеры хранения</span>
+            <span>Багаж</span>
+            {!isLuggageLayerEnabled && (
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full bg-amber-500"
+              />
+            )}
           </button>
         )}
 
@@ -152,7 +159,7 @@ export const CityDayTopBar: React.FC<CityDayTopBarProps> = ({
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-surface hover:bg-muted text-foreground border border-border"
         >
           <Settings2 className="w-3.5 h-3.5 text-primary" />
-          <span className="hidden sm:inline">Импорт и Брони</span>
+          <span className="hidden sm:inline">Импорт</span>
         </button>
 
         {/* Переключатель Планирование <-> В поездке (Walk Mode) */}

@@ -10,6 +10,7 @@
  */
 import React, { useState } from "react";
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   BedDouble,
@@ -20,12 +21,15 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Plane,
   Route,
   Trash2,
+  X,
 } from "lucide-react";
 import { Place } from "../../types";
 import {
   CityDayStop,
+  CityDayTransportBounds,
   CityLegViaPoint,
   CityRouteLeg,
   CitySuggestedFix,
@@ -37,7 +41,8 @@ import { RouteLegCard } from "./RouteLegCard";
 export interface CityDayTimelineTabProps {
   dayNumber: number;
   allDayNumbers?: number[];
-  dayStartTime: string;
+  dayStartTime: string | null;
+  transportBounds?: CityDayTransportBounds | null;
   stops: CityDayStop[];
   legs: CityRouteLeg[];
   draftLegsCount?: number;
@@ -45,7 +50,7 @@ export interface CityDayTimelineTabProps {
   placesById: Record<number, Place>;
   availableViaCandidates: Place[];
   selectedPlaceId: number | null;
-  onChangeDayStartTime: (nextTime: string) => Promise<void>;
+  onChangeDayStartTime: (nextTime: string | null) => Promise<void>;
   onCalculateExactDayRoute?: () => Promise<void>;
   onCalculateExactLeg?: (legId: number) => Promise<void>;
   onMoveStopToDay?: (stopId: number, targetDayNumber: number) => Promise<void>;
@@ -55,7 +60,7 @@ export interface CityDayTimelineTabProps {
   onUpdateStopMeta: (
     stopId: number,
     payload: {
-      planned_duration_min?: number;
+      planned_duration_min?: number | null;
       fixed_time_slot?: string | null;
       visit_status?: "unvisited" | "visited" | "skipped";
     }
@@ -77,6 +82,7 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
   dayNumber,
   allDayNumbers = [1],
   dayStartTime,
+  transportBounds,
   stops,
   legs,
   draftLegsCount = 0,
@@ -130,20 +136,57 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
 
   return (
     <div data-testid="city-day-timeline-tab" className="p-3 space-y-2.5">
-      {/* Панель времени старта дня и явная кнопка точного расчета маршрута дня */}
+      {/* Панель свободного графика / опционального времени старта дня и точного расчета маршрута */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-border text-xs">
-        <div className="inline-flex items-center gap-1.5">
+        <div className="inline-flex flex-wrap items-center gap-1.5">
           <Clock className="w-3.5 h-3.5 text-primary" />
           <span className="font-semibold text-foreground">
-            Старт Д{dayNumber}:
+            Д{dayNumber}:
           </span>
-          <input
-            type="time"
-            aria-label="Время старта дня"
-            value={dayStartTime || "09:00"}
-            onChange={(e) => onChangeDayStartTime(e.target.value)}
-            className="bg-card text-foreground border border-border rounded-lg px-2 py-1 text-xs font-semibold"
-          />
+          {dayStartTime ? (
+            <>
+              <input
+                type="time"
+                aria-label="Время старта дня"
+                value={dayStartTime}
+                onChange={(e) =>
+                  void onChangeDayStartTime(e.target.value || null)
+                }
+                className="bg-card text-foreground border border-border rounded-lg px-2 py-1 text-xs font-semibold"
+              />
+              <button
+                type="button"
+                data-testid="clear-day-start-time-btn"
+                title="Переключить на свободный график без фиксированного старта"
+                onClick={() => void onChangeDayStartTime(null)}
+                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px]"
+              >
+                <X className="w-3 h-3" />
+                <span>Свободно</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <span
+                data-testid="flexible-day-schedule-badge"
+                className="px-2 py-0.5 rounded-lg bg-card border border-border text-foreground font-semibold"
+              >
+                Свободный график
+              </span>
+              <button
+                type="button"
+                data-testid="set-day-start-time-btn"
+                onClick={() =>
+                  void onChangeDayStartTime(
+                    transportBounds?.earliest_start_time || "09:30"
+                  )
+                }
+                className="px-2 py-0.5 rounded-lg bg-card hover:bg-muted text-primary border border-border text-[11px] font-semibold"
+              >
+                + Время старта
+              </button>
+            </>
+          )}
         </div>
 
         {onCalculateExactDayRoute && legs.length > 0 && (
@@ -175,6 +218,17 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
           </button>
         )}
       </div>
+
+      {/* Ограничение первого дня по рейсу/поезду прилета */}
+      {transportBounds?.earliest_start_label && (
+        <div
+          data-testid="day-arrival-bound-banner"
+          className="px-3 py-2 rounded-xl bg-surface border border-border text-xs text-foreground flex items-center gap-2"
+        >
+          <Plane className="w-3.5 h-3.5 text-primary shrink-0" />
+          <span>{transportBounds.earliest_start_label}</span>
+        </div>
+      )}
 
       {stops.length === 0 ? (
         <div
@@ -248,12 +302,20 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                         {stop.title}
                       </button>
 
-                      {/* ETA - ETD и фиксированный слот билета */}
+                      {/* ETA - ETD, свободное окно после слота и фиксированный слот билета */}
                       <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
                         {stop.calculated_eta && (
                           <span className="font-semibold text-foreground">
                             {stop.calculated_eta}
                             {stop.calculated_etd ? ` – ${stop.calculated_etd}` : ""}
+                          </span>
+                        )}
+                        {!stop.calculated_eta && stop.flexible_window_hint && (
+                          <span
+                            data-testid={`stop-flexible-window-${stop.id}`}
+                            className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-foreground font-medium"
+                          >
+                            {stop.flexible_window_hint}
                           </span>
                         )}
                         {stop.fixed_time_slot && (
@@ -269,6 +331,17 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                           </span>
                         )}
                       </div>
+
+                      {/* Обратный дедлайн до следующего жесткого слота или выезда в аэропорт/вокзал */}
+                      {stop.deadline_hint && (
+                        <div
+                          data-testid={`stop-deadline-hint-${stop.id}`}
+                          className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-[11px] font-semibold text-foreground"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span>{stop.deadline_hint}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -339,14 +412,17 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                         <span>Визит:</span>
                         <select
                           aria-label={`Длительность ${stop.title}`}
-                          value={stop.planned_duration_min}
-                          onChange={(e) =>
-                            onUpdateStopMeta(stop.id, {
-                              planned_duration_min: Number(e.target.value),
-                            })
-                          }
+                          value={stop.planned_duration_min ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            void onUpdateStopMeta(stop.id, {
+                              planned_duration_min:
+                                raw === "" ? null : Number(raw),
+                            });
+                          }}
                           className="bg-surface text-foreground border border-border rounded-lg px-1.5 py-0.5 font-semibold"
                         >
+                          <option value="">Без часов</option>
                           {[15, 30, 45, 60, 90, 120, 150, 180, 240].map((m) => (
                             <option key={m} value={m}>
                               {m} мин
@@ -377,16 +453,31 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                           </button>
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSlotDraft(stop.fixed_time_slot || stop.calculated_eta || "10:00");
-                            setEditingSlotStopId(stop.id);
-                          }}
-                          className="text-[11px] text-primary hover:underline font-medium"
-                        >
-                          {stop.fixed_time_slot ? "Изменить слот" : "+ Фикс. слот"}
-                        </button>
+                        <span className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSlotDraft(stop.fixed_time_slot || stop.calculated_eta || "10:00");
+                              setEditingSlotStopId(stop.id);
+                            }}
+                            className="text-[11px] text-primary hover:underline font-medium"
+                          >
+                            {stop.fixed_time_slot ? "Изменить слот" : "+ Фикс. слот"}
+                          </button>
+                          {stop.fixed_time_slot && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void onUpdateStopMeta(stop.id, {
+                                  fixed_time_slot: null,
+                                })
+                              }
+                              className="text-[11px] text-muted-foreground hover:text-foreground font-medium"
+                            >
+                              Убрать слот
+                            </button>
+                          )}
+                        </span>
                       )}
                     </div>
 
@@ -431,6 +522,17 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
             </React.Fragment>
           );
         })
+      )}
+
+      {/* Жесткий дедлайн выезда в аэропорт / на вокзал в день обратного рейса */}
+      {transportBounds?.departure_deadline_label && (
+        <div
+          data-testid="day-departure-deadline-banner"
+          className="px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-foreground flex items-center gap-2"
+        >
+          <Plane className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+          <span>{transportBounds.departure_deadline_label}</span>
+        </div>
       )}
     </div>
   );

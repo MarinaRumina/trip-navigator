@@ -15,7 +15,7 @@ def sync_trip_days_preserving_stops(
     db: Session,
     start_date_str: str,
     end_date_str: str,
-    default_start_time: str = "09:30",
+    default_start_time: str | None = None,
 ) -> None:
     """Синхронизирует таблицу `trip_days` при изменении диапазона `start_date..end_date` БЕЗ потери `day_stops`.
 
@@ -179,7 +179,7 @@ def apply_trip_settings_patch(
     db.refresh(settings)
 
     if dates_changed:
-        default_st = "09:30" if getattr(settings, "trip_mode", "city") == "city" else "09:00"
+        default_st = None if getattr(settings, "trip_mode", "city") == "city" else "09:00"
         sync_trip_days_preserving_stops(
             db=db,
             start_date_str=settings.start_date,

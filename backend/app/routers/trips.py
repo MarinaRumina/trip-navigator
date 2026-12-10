@@ -15,6 +15,7 @@ from typing import Any, Optional
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Cookie,
     Depends,
     File,
     Form,
@@ -42,6 +43,7 @@ from app.database import (
 from app.models import AuditLog, Expense, Place, TripMember, TripSettings
 from app.routers.auth import resolve_current_user
 from app.routers.trip_members import ensure_or_invite_trip_member_by_email
+from app.services.auth_session import SESSION_COOKIE_NAME
 from app.schemas import TripCreateRequest, TripSettingsResponse, TripUpdateRequest
 from app.services.city_presets import infer_timezone_from_coords, search_city_presets
 from app.services.elevation_walking import backfill_places_elevations
@@ -151,6 +153,7 @@ def create_trip(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
 ) -> TripSettingsResponse:
     """Создает новую изолированную поездку с мультиязычной транслитерацией `slug`, проверкой дубликатов `409 Conflict`
     (пока не передан `confirm_duplicate=True`), автогенерацией `trip_days` и пред-одобрением `member_emails`.
@@ -192,6 +195,7 @@ def create_trip(
                 x_user_id=x_user_id,
                 x_user_email=x_user_email,
                 authorization=authorization,
+                session_cookie=session_cookie,
             )
             if creator:
                 creator_user_id = creator.id

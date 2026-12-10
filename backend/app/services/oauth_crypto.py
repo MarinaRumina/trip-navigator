@@ -129,18 +129,9 @@ def build_google_offline_consent_url(
     redirect_uri: str | None = None,
     state: str = "booking_sync",
     login_hint: str | None = None,
+    mode: str = "sync",
 ) -> str:
-    """Формирует URL авторизации Google OAuth 2.0 (`access_type=offline`, `prompt=consent`) для Gmail/Calendar.
-
-    Args:
-        client_id (str | None): OAuth 2.0 Client ID (по умолчанию из `GOOGLE_CLIENT_ID`).
-        redirect_uri (str | None): Redirect URI (по умолчанию из `GOOGLE_OAUTH_REDIRECT_URI`).
-        state (str): Произвольное состояние CSRF / идентификации потока.
-        login_hint (str | None): Подсказка email текущего пользователя для окна выбора аккаунта.
-
-    Returns:
-        str: Полный URL редиректа на экран согласия Google.
-    """
+    """Формирует URL авторизации Google OAuth 2.0 (`mode='login'` для быстрого входа или `mode='sync'` для Gmail/Calendar)."""
     resolved_client_id = (
         client_id
         or os.getenv("GOOGLE_CLIENT_ID", "").strip()
@@ -153,14 +144,16 @@ def build_google_offline_consent_url(
             "http://localhost:8000/api/auth/google/callback",
         ).strip()
     )
+    is_login_only = (mode or "sync").strip().lower() == "login"
+    scopes = ("openid", "email", "profile") if is_login_only else GOOGLE_BOOKING_SYNC_SCOPES
     params: dict[str, str] = {
         "client_id": resolved_client_id,
         "redirect_uri": resolved_redirect,
         "response_type": "code",
-        "scope": " ".join(GOOGLE_BOOKING_SYNC_SCOPES),
-        "access_type": "offline",
+        "scope": " ".join(scopes),
+        "access_type": "online" if is_login_only else "offline",
         "include_granted_scopes": "true",
-        "prompt": "consent",
+        "prompt": "select_account" if is_login_only else "consent",
         "state": state,
     }
     if login_hint:
@@ -173,13 +166,15 @@ def pack_oauth_state(
     trip_slug: str | None = None,
     user_id: int | None = None,
     email: str | None = None,
+    mode: str = "sync",
 ) -> str:
-    """Упаковывает параметры возврата фронтенда (`frontend_origin`, `trip_slug`, `user_id`, `email`) в подписанный `state`."""
+    """Упаковывает параметры возврата фронтенда (`frontend_origin`, `trip_slug`, `user_id`, `email`, `mode`) в подписанный `state`."""
     payload = {
         "frontend_origin": (frontend_origin or "http://localhost:5173").strip().rstrip("/"),
         "trip_slug": (trip_slug or "").strip(),
         "user_id": user_id,
         "email": (email or "").strip().lower(),
+        "mode": "login" if (mode or "").strip().lower() == "login" else "sync",
     }
     raw_b64 = base64.urlsafe_b64encode(
         json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -197,6 +192,7 @@ def unpack_oauth_state(state: str | None) -> dict[str, Any]:
         "trip_slug": "",
         "user_id": None,
         "email": "",
+        "mode": "sync",
     }
     raw = (state or "").strip()
     if not raw.startswith("st1."):
@@ -222,6 +218,7 @@ def unpack_oauth_state(state: str | None) -> dict[str, Any]:
                 "trip_slug": str(parsed.get("trip_slug") or "").strip(),
                 "user_id": int(parsed["user_id"]) if parsed.get("user_id") is not None else None,
                 "email": str(parsed.get("email") or "").strip().lower(),
+                "mode": "login" if str(parsed.get("mode") or "").strip().lower() == "login" else "sync",
             }
     except Exception:
         pass

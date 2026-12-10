@@ -140,7 +140,7 @@ class TripDay(TripBase):
     day_number = Column(Integer, nullable=False, index=True)
     trip_date = Column(String, nullable=False, index=True)  # YYYY-MM-DD
     title = Column(String, nullable=True)
-    day_start_time = Column(String, nullable=False, default="09:30")
+    day_start_time = Column(String, nullable=True, default=None)
     start_booking_id = Column(
         Integer,
         ForeignKey("bookings.id", ondelete="SET NULL"),
@@ -179,7 +179,7 @@ class DayStop(TripBase):
     )
     order_index = Column(Integer, nullable=False, default=0)
     stop_role = Column(String, nullable=False, default="visit")  # anchor_start | visit | meal | anchor_end
-    planned_duration_min = Column(Integer, nullable=False, default=60)
+    planned_duration_min = Column(Integer, nullable=True, default=None)
     fixed_time_slot = Column(String, nullable=True)  # HH:MM
     calculated_eta = Column(String, nullable=True)  # HH:MM
     calculated_etd = Column(String, nullable=True)  # HH:MM

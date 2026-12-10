@@ -18,8 +18,12 @@ import {
   Link2,
   Loader2,
   Map,
+  Plane,
   RefreshCw,
   Settings,
+  Ship,
+  Ticket,
+  TrainFront,
   Trash2,
   Upload,
   UserPlus,
@@ -29,6 +33,7 @@ import {
 import { importKmlFile } from "../../api";
 import {
   addTripMemberByEmail,
+  deduplicateTripBookings,
   fetchGoogleOfflineConsentUrl,
   fetchTripMembersList,
   importTripBookingDocument,
@@ -64,6 +69,49 @@ export interface TripImportsAndMembersModalProps {
   onDataSynced: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
+
+/** Возвращает профильную SVG-иконку по типу брони (`flight`, `train`, `ferry`, `accommodation`, `event_ticket` / `other`). */
+const renderBookingTypeIcon = (bookingType: BookingItem["booking_type"]) => {
+  switch (bookingType) {
+    case "flight":
+      return (
+        <Plane
+          data-icon-type="flight"
+          className="w-3.5 h-3.5 text-primary shrink-0"
+        />
+      );
+    case "train":
+      return (
+        <TrainFront
+          data-icon-type="train"
+          className="w-3.5 h-3.5 text-primary shrink-0"
+        />
+      );
+    case "ferry":
+      return (
+        <Ship
+          data-icon-type="ferry"
+          className="w-3.5 h-3.5 text-primary shrink-0"
+        />
+      );
+    case "accommodation":
+      return (
+        <BedDouble
+          data-icon-type="accommodation"
+          className="w-3.5 h-3.5 text-primary shrink-0"
+        />
+      );
+    case "event_ticket":
+    case "other":
+    default:
+      return (
+        <Ticket
+          data-icon-type="ticket"
+          className="w-3.5 h-3.5 text-primary shrink-0"
+        />
+      );
+  }
+};
 
 /**
  * Рендерит модальное окно импорта списков, броней и управления участниками поездки.
@@ -172,20 +220,42 @@ export const TripImportsAndMembersModal: React.FC<
 
   const handleSyncGoogleBookings = async () => {
     setBusyKey("bookings");
-    setStatusMessage("Проверяем письма Gmail и события Google Calendar...");
+    setStatusMessage("Проверяем письма Gmail, билеты и события Google Calendar...");
     try {
       const res = await syncTripBookingsFromGoogle(tripSlug);
       setSyncedBookingsInSession(true);
+      const ticketsCount = res.imported_tickets_count ?? 0;
+      const ticketsSuffix =
+        ticketsCount > 0 ? `, входных билетов в Ticket Vault: ${ticketsCount}` : "";
       const msg =
-        res.imported_count > 0
-          ? `Загружено броней: ${res.imported_count} (пропущено дубликатов: ${res.skipped_duplicates})`
+        res.imported_count > 0 || ticketsCount > 0
+          ? `Загружено броней: ${res.imported_count}${ticketsSuffix} (склеено/пропущено дублей: ${res.skipped_duplicates})`
           : res.skipped_duplicates > 0
-          ? `Новых броней нет (ранее загружено: ${res.skipped_duplicates})`
+          ? `Новых броней нет (ранее загружено/склеено: ${res.skipped_duplicates})`
           : "Новых писем или событий бронирования на даты поездки не найдено";
       onNotify(msg);
       await onDataSynced();
     } catch (e) {
       onNotify(`Ошибка загрузки броней: ${extractApiErrorMessage(e)}`);
+    } finally {
+      setBusyKey(null);
+      setStatusMessage(null);
+    }
+  };
+
+  const handleDeduplicateBookings = async () => {
+    setBusyKey("dedup");
+    setStatusMessage("Склеиваем дубли броней и синхронизируем точки жилья/узлов на карте...");
+    try {
+      const res = await deduplicateTripBookings(tripSlug);
+      const msg =
+        res.merged_duplicates_count > 0
+          ? `Склеено дублей броней: ${res.merged_duplicates_count}`
+          : "Дубликатов среди броней не обнаружено (жилье и узлы синхронизированы с картой)";
+      onNotify(msg);
+      await onDataSynced();
+    } catch (e) {
+      onNotify(`Не удалось очистить дубли броней: ${extractApiErrorMessage(e)}`);
     } finally {
       setBusyKey(null);
       setStatusMessage(null);
@@ -557,25 +627,45 @@ export const TripImportsAndMembersModal: React.FC<
             </div>
           ))}
 
-          {/* Список активных броней */}
+          {/* Список активных броней с профильными иконками по booking_type и кнопкой склейки дублей */}
           {bookings.length > 0 && (
-            <div className="space-y-1 max-h-32 overflow-y-auto">
-              {bookings
-                .filter((b) => b.status !== "cancelled")
-                .map((b) => (
-                  <div
-                    key={b.id}
-                    className="px-2.5 py-1.5 rounded-lg bg-card border border-border flex items-center justify-between gap-2"
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  Активные брони и билеты ({bookings.filter((b) => b.status !== "cancelled").length})
+                </span>
+                {bookings.filter((b) => b.status !== "cancelled").length > 1 && (
+                  <button
+                    type="button"
+                    data-testid="deduplicate-bookings-btn"
+                    disabled={isAnyBusy}
+                    onClick={handleDeduplicateBookings}
+                    className="px-2 py-0.5 rounded-md bg-card hover:bg-muted text-primary border border-border text-[11px] font-semibold disabled:opacity-50"
                   >
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-foreground truncate">
-                      <BedDouble className="w-3.5 h-3.5 text-primary shrink-0" />
-                      <span className="truncate">{b.title}</span>
-                    </span>
-                    <span className="text-[11px] text-muted-foreground shrink-0">
-                      {b.start_datetime.slice(0, 10)} ({b.status})
-                    </span>
-                  </div>
-                ))}
+                    Склеить дубли
+                  </button>
+                )}
+              </div>
+              <div className="space-y-1 max-h-36 overflow-y-auto">
+                {bookings
+                  .filter((b) => b.status !== "cancelled")
+                  .map((b) => (
+                    <div
+                      key={b.id}
+                      data-testid={`booking-row-${b.id}`}
+                      className="px-2.5 py-1.5 rounded-lg bg-card border border-border flex items-center justify-between gap-2"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-foreground truncate">
+                        {renderBookingTypeIcon(b.booking_type)}
+                        <span className="truncate">{b.title}</span>
+                      </span>
+                      <span className="text-[11px] text-muted-foreground shrink-0">
+                        {b.start_datetime.slice(0, 10)}
+                        {b.confirmation_code ? ` • ${b.confirmation_code}` : ""}
+                      </span>
+                    </div>
+                  ))}
+              </div>
             </div>
           )}
         </section>

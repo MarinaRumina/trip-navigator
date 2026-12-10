@@ -63,6 +63,12 @@ export const CITY_CATEGORIES_META: Record<PlaceCategoryCode, CategoryMetaInfo> =
     labelHe: "קניות",
     accentClass: "text-primary",
   },
+  accommodation: {
+    code: "accommodation",
+    labelRu: "Жилье",
+    labelHe: "לינה",
+    accentClass: "text-primary",
+  },
   road_pass: {
     code: "road_pass",
     labelRu: "Переход / Тропа",
@@ -96,6 +102,7 @@ export const ALL_CITY_CATEGORY_CODES: PlaceCategoryCode[] = [
   "food_meal",
   "food_snack",
   "shopping",
+  "accommodation",
   "road_pass",
   "transport",
   "luggage",
@@ -122,6 +129,8 @@ export const CategorySvgIcon: React.FC<{
       return <Coffee className={className} />;
     case "shopping":
       return <ShoppingBag className={className} />;
+    case "accommodation":
+      return <BedDouble className={className} />;
     case "road_pass":
       return <Mountain className={className} />;
     case "transport":
@@ -152,6 +161,8 @@ function getInlineSvgPathForCategory(cat: PlaceCategoryCode): string {
       return '<path d="M6 20a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2"/><path d="M8 18V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v14"/>';
     case "toilet":
       return '<path d="M9 6 6.5 3.5a1.5 1.5 0 0 0-1-.5C4.683 3 4 3.683 4 4.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><line x1="2" x2="22" y1="12" y2="12"/>';
+    case "accommodation":
+      return '<path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8"/><path d="M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M12 4v6"/><path d="M2 18h20"/>';
     default:
       return '<line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/>';
   }

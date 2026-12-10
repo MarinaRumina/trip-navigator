@@ -116,6 +116,11 @@ def get_global_engine() -> Engine:
         GlobalBase.metadata.create_all(bind=engine)
         migrate_global_db(engine)
         _ENGINE_CACHE[cache_key] = engine
+        session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        with session_factory() as cleanup_session:
+            from app.services.auth_session import cleanup_and_merge_legacy_fake_accounts
+
+            cleanup_and_merge_legacy_fake_accounts(cleanup_session)
 
     return _ENGINE_CACHE[cache_key]
 

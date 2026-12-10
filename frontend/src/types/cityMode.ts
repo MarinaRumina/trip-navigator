@@ -10,6 +10,7 @@ export type PlaceCategoryCode =
   | "food_meal"
   | "food_snack"
   | "shopping"
+  | "accommodation"
   | "road_pass"
   | "transport"
   | "luggage"
@@ -38,13 +39,21 @@ export interface PublicClientConfig {
   google_oauth_client_id: string;
 }
 
+/** Ограничения времени первого и последнего дня по подтвержденным рейсам/поездам прилета и вылета. */
+export interface CityDayTransportBounds {
+  earliest_start_time: string | null;
+  earliest_start_label: string | null;
+  departure_deadline_time: string | null;
+  departure_deadline_label: string | null;
+}
+
 /** Краткая карточка дня в списке дней поездки (`GET /api/trips/{slug}/days`). */
 export interface CityTripDaySummary {
   id: number;
   day_number: number;
   trip_date: string;
   title: string | null;
-  day_start_time: string;
+  day_start_time: string | null;
   start_booking_id: number | null;
   end_booking_id: number | null;
   is_accommodation_change_day: boolean;
@@ -125,10 +134,14 @@ export interface CityDayStop {
   lng: number;
   order_index: number;
   stop_role: "anchor_start" | "visit" | "meal" | "anchor_end";
-  planned_duration_min: number;
+  planned_duration_min: number | null;
   fixed_time_slot: string | null;
   calculated_eta: string | null;
   calculated_etd: string | null;
+  latest_exit_time?: string | null;
+  must_finish_by?: string | null;
+  deadline_hint?: string | null;
+  flexible_window_hint?: string | null;
   local_weather: CityWeatherHourPoint | null;
   validation_warnings: CityValidationWarning[];
   suggested_fixes: CitySuggestedFix[];
@@ -193,11 +206,12 @@ export interface DayContextResponse {
     day_number: number;
     trip_date: string;
     title: string | null;
-    day_start_time: string;
+    day_start_time: string | null;
     start_booking_id: number | null;
     end_booking_id: number | null;
     is_accommodation_change_day: boolean;
     suggest_luggage_layer?: boolean;
+    transport_bounds?: CityDayTransportBounds;
   };
   weather_and_daylight: CityDayWeatherAndDaylight;
   stops: CityDayStop[];
@@ -206,6 +220,7 @@ export interface DayContextResponse {
   active_options?: Place[];
   muted_places?: MutedPlaceEntry[];
   category_layers?: Record<string, Place[]>;
+  planned_days_by_place_id?: Record<string, number[]>;
 }
 
 /** Пресет базового города для Визарда создания поездки (`GET /api/trips/city-presets`). */
@@ -234,10 +249,16 @@ export interface TicketItem {
   created_at: string;
 }
 
-/** Подтвержденная бронь жилья, перелета или поезда (`bookings`). */
+/** Подтвержденная бронь жилья, перелета, поезда или входного билета (`bookings`). */
 export interface BookingItem {
   id: number;
-  booking_type: "accommodation" | "flight" | "train" | "ferry" | "other";
+  booking_type:
+    | "accommodation"
+    | "flight"
+    | "train"
+    | "ferry"
+    | "event_ticket"
+    | "other";
   status: "confirmed" | "draft" | "cancelled";
   source: string;
   title: string;

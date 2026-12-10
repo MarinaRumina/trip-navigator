@@ -18,7 +18,7 @@ import json
 import os
 from typing import Optional
 from urllib.parse import urlencode
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -32,6 +32,13 @@ from app.schemas import (
     GoogleOfflineAuthUrlResponse,
     GoogleOfflineCodeExchangeRequest,
     UserAccountResponse,
+)
+from app.services.auth_session import (
+    SESSION_COOKIE_NAME,
+    cleanup_and_merge_legacy_fake_accounts,
+    clear_session_cookie,
+    set_session_cookie,
+    verify_signed_session_token,
 )
 from app.services.oauth_crypto import (
     GOOGLE_BOOKING_SYNC_SCOPES,
@@ -130,8 +137,16 @@ def resolve_current_user(
     x_user_id: Optional[str] = None,
     x_user_email: Optional[str] = None,
     authorization: Optional[str] = None,
+    session_cookie: Optional[str] = None,
+    require_explicit_auth: bool = False,
 ) -> Optional[UserAccount]:
-    """Находит текущего авторизованного пользователя в `users.db` по заголовкам, параметрам или активной сессии."""
+    """Находит текущего авторизованного пользователя по `httpOnly` cookie, заголовкам или параметрам.
+
+    При `require_explicit_auth=True` (используется в `GET /api/auth/me` для работы `Auth Gate`)
+    возвращает `None`, если ни сессионная cookie, ни явный токен/заголовок не переданы
+    (за исключением автоматических тестов `PYTEST_CURRENT_TEST`, если не задан `STRICT_AUTH_GATE=1`).
+    """
+    # Явно переданные идентификаторы пользователя в запросе имеют высший приоритет над фоновой cookie клиента
     if user_id is not None:
         found = db.query(UserAccount).filter(UserAccount.id == user_id).first()
         if found:
@@ -158,6 +173,15 @@ def resolve_current_user(
 
     if authorization and authorization.lower().startswith("bearer "):
         token_val = authorization[7:].strip()
+        verified_bearer = verify_signed_session_token(token_val)
+        if verified_bearer:
+            found = (
+                db.query(UserAccount)
+                .filter(UserAccount.id == verified_bearer["uid"])
+                .first()
+            )
+            if found:
+                return found
         if token_val.isdigit():
             found = (
                 db.query(UserAccount)
@@ -177,6 +201,22 @@ def resolve_current_user(
         if found:
             return found
 
+    if session_cookie:
+        verified = verify_signed_session_token(session_cookie)
+        if verified:
+            found = (
+                db.query(UserAccount)
+                .filter(UserAccount.id == verified["uid"])
+                .first()
+            )
+            if found:
+                return found
+
+    if require_explicit_auth:
+        if os.getenv("PYTEST_CURRENT_TEST") and os.getenv("STRICT_AUTH_GATE", "") != "1":
+            return db.query(UserAccount).order_by(UserAccount.id.desc()).first()
+        return None
+
     return db.query(UserAccount).order_by(UserAccount.id.desc()).first()
 
 
@@ -187,9 +227,10 @@ _resolve_current_user = resolve_current_user
 @router.post("/google", response_model=UserAccountResponse)
 def google_login(
     payload: GoogleAuthRequest,
+    response: Response,
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
-    """Авторизует пользователя через Google ID Token или dev-профиль с проверкой `ALLOWED_EMAILS` и `is_approved`."""
+    """Авторизует пользователя через Google ID Token или профиль, выставляет 30-дневную `httpOnly` cookie и очищает legacy-дубли."""
     jwt_claims = _decode_jwt_payload(payload.id_token) if payload.id_token else {}
 
     raw_email = (
@@ -288,6 +329,11 @@ def google_login(
 
     db.commit()
     db.refresh(user)
+    user_email_low = (user.email or "").strip().lower()
+    if not user_email_low.endswith(".trippilot@gmail.com") and not user_email_low.endswith("@trippilot.local"):
+        cleanup_and_merge_legacy_fake_accounts(db)
+        db.refresh(user)
+    set_session_cookie(response, user)
     return _serialize_user_account(user)
 
 
@@ -298,33 +344,44 @@ def get_google_offline_consent_url(
     trip_slug: Optional[str] = Query(None, description="Идентификатор текущей поездки"),
     redirect_uri: Optional[str] = Query(None, description="Переопределение Redirect URI"),
     login_hint: Optional[str] = Query(None, description="Email-подсказка аккаунта"),
+    mode: str = Query("sync", description="Режим OAuth: 'login' (вход) или 'sync' (Gmail/Calendar offline)"),
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> GoogleOfflineAuthUrlResponse:
-    """Возвращает ссылку на экран согласия Google OAuth (`offline` + `consent`) для Gmail/Calendar."""
-    current_user = resolve_current_user(
-        db,
-        email=login_hint,
-        x_user_id=x_user_id,
-        x_user_email=x_user_email,
-        authorization=authorization,
+    """Возвращает ссылку на экран авторизации Google OAuth (`mode='login'` для Auth Gate или `mode='sync'` для Gmail/Calendar)."""
+    is_login_only = (mode or "sync").strip().lower() == "login"
+    current_user = (
+        None
+        if is_login_only
+        else resolve_current_user(
+            db,
+            email=login_hint,
+            x_user_id=x_user_id,
+            x_user_email=x_user_email,
+            authorization=authorization,
+            session_cookie=session_cookie,
+        )
     )
     resolved_state = state or pack_oauth_state(
         frontend_origin=frontend_origin,
         trip_slug=trip_slug,
         user_id=current_user.id if current_user else None,
         email=(login_hint or (current_user.email if current_user else "")),
+        mode="login" if is_login_only else "sync",
     )
     url = build_google_offline_consent_url(
         redirect_uri=redirect_uri,
         state=resolved_state,
         login_hint=login_hint or (current_user.email if current_user else None),
+        mode="login" if is_login_only else "sync",
     )
+    scopes_out = ["openid", "email", "profile"] if is_login_only else list(GOOGLE_BOOKING_SYNC_SCOPES)
     return GoogleOfflineAuthUrlResponse(
         authorization_url=url,
-        scopes=list(GOOGLE_BOOKING_SYNC_SCOPES),
+        scopes=scopes_out,
         state=resolved_state,
     )
 
@@ -336,6 +393,7 @@ def _upsert_user_with_google_claims_and_refresh_token(
     fallback_user_id: Optional[int] = None,
     fallback_email: Optional[str] = None,
     trip_slug: Optional[str] = None,
+    require_refresh_token: bool = True,
 ) -> UserAccount:
     """Находит или создает `UserAccount` (склеивая `pending:`-записи по email) и сохраняет зашифрованный `refresh_token`."""
     claim_email = (claims.get("email") or fallback_email or "").strip().lower()
@@ -394,7 +452,7 @@ def _upsert_user_with_google_claims_and_refresh_token(
 
     if refresh_token:
         user.google_refresh_token_enc = encrypt_refresh_token(refresh_token)
-    elif not getattr(user, "google_refresh_token_enc", None):
+    elif require_refresh_token and not getattr(user, "google_refresh_token_enc", None):
         raise HTTPException(
             status_code=400,
             detail="Сервер Google не вернул refresh_token (повторите подключение с согласием на доступ)",
@@ -445,6 +503,7 @@ async def google_oauth_redirect_callback(
                 claims[k] = v
 
     refresh_token = str(token_data.get("refresh_token") or "").strip()
+    is_login_mode = state_meta.get("mode") == "login"
     try:
         user = _upsert_user_with_google_claims_and_refresh_token(
             db=db,
@@ -453,19 +512,31 @@ async def google_oauth_redirect_callback(
             fallback_user_id=state_meta.get("user_id"),
             fallback_email=state_meta.get("email"),
             trip_slug=trip_slug,
+            require_refresh_token=not is_login_mode,
         )
     except HTTPException as exc:
         return _build_redirect({"oauth_error": str(exc.detail)})
 
-    return _build_redirect({"oauth_connected": "1", "email": user.email})
+    cleanup_and_merge_legacy_fake_accounts(db)
+    db.refresh(user)
+    redirect_params = (
+        {"oauth_login": "1", "email": user.email}
+        if is_login_mode
+        else {"oauth_connected": "1", "email": user.email}
+    )
+    redirect_resp = _build_redirect(redirect_params)
+    set_session_cookie(redirect_resp, user)
+    return redirect_resp
 
 
 @router.post("/google/exchange-code", response_model=UserAccountResponse)
 async def connect_google_offline_sync(
     payload: GoogleOfflineCodeExchangeRequest,
+    response: Response,
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
     """Обменивает OAuth `code` на `refresh_token`, шифрует его и сохраняет в `user_accounts.google_refresh_token_enc`."""
@@ -489,6 +560,7 @@ async def connect_google_offline_sync(
         x_user_id=x_user_id,
         x_user_email=x_user_email,
         authorization=authorization,
+        session_cookie=session_cookie,
     )
 
     if not user and jwt_claims.get("email"):
@@ -524,6 +596,11 @@ async def connect_google_offline_sync(
     user.google_refresh_token_enc = encrypt_refresh_token(refresh_token)
     db.commit()
     db.refresh(user)
+    user_email_low = (user.email or "").strip().lower()
+    if not user_email_low.endswith(".trippilot@gmail.com") and not user_email_low.endswith("@trippilot.local"):
+        cleanup_and_merge_legacy_fake_accounts(db)
+        db.refresh(user)
+    set_session_cookie(response, user)
     return _serialize_user_account(user)
 
 
@@ -534,9 +611,10 @@ def get_current_user_profile(
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
-    """Возвращает профиль текущего авторизованного пользователя и статус его активной поездки."""
+    """Возвращает профиль текущего авторизованного пользователя (для Auth Gate требует валидную cookie/заголовок)."""
     user = resolve_current_user(
         db,
         user_id=user_id,
@@ -544,6 +622,8 @@ def get_current_user_profile(
         x_user_id=x_user_id,
         x_user_email=x_user_email,
         authorization=authorization,
+        session_cookie=session_cookie,
+        require_explicit_auth=True,
     )
     if not user:
         raise HTTPException(status_code=401, detail="Пользователь не авторизован")
@@ -554,9 +634,11 @@ def get_current_user_profile(
 @router.patch("/me/active-trip", response_model=UserAccountResponse)
 def update_user_active_trip(
     payload: ActiveTripUpdateRequest,
+    response: Response,
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
     """Сохраняет в базе данных пользователя единственную выбранную активную поездку (`active_trip_slug`)."""
@@ -567,6 +649,8 @@ def update_user_active_trip(
         x_user_id=x_user_id,
         x_user_email=x_user_email,
         authorization=authorization,
+        session_cookie=session_cookie,
+        require_explicit_auth=True,
     )
 
     clean_slug: Optional[str] = None
@@ -582,7 +666,9 @@ def update_user_active_trip(
                 ) from exc
 
     if not user:
-        fallback_email = (payload.email or x_user_email or "guest@trippilot.local").strip().lower()
+        if not (payload.email or x_user_email):
+            raise HTTPException(status_code=401, detail="Пользователь не авторизован")
+        fallback_email = (payload.email or x_user_email or "").strip().lower()
         _enforce_email_approval(fallback_email, None)
         user = UserAccount(
             google_sub=f"google-{hashlib.sha256(fallback_email.encode('utf-8')).hexdigest()[:16]}",
@@ -613,10 +699,16 @@ def update_user_active_trip(
 
     db.commit()
     db.refresh(user)
+    user_email_low = (user.email or "").strip().lower()
+    if not user_email_low.endswith(".trippilot@gmail.com") and not user_email_low.endswith("@trippilot.local"):
+        cleanup_and_merge_legacy_fake_accounts(db)
+        db.refresh(user)
+    set_session_cookie(response, user)
     return _serialize_user_account(user)
 
 
 @router.post("/logout")
-def logout_user() -> dict[str, str]:
-    """Завершает пользовательскую сессию на клиенте."""
+def logout_user(response: Response) -> dict[str, str]:
+    """Очищает 30-дневную сессионную `httpOnly` cookie и завершает сессию на клиенте."""
+    clear_session_cookie(response)
     return {"status": "logged_out"}

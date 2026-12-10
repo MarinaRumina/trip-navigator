@@ -22,6 +22,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
 async function requestCityJson<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...(options?.headers || {}),
@@ -121,11 +122,15 @@ export async function fetchCityDayContext(
   );
 }
 
-/** Обновляет время старта дня (`day_start_time`) или его заголовок. */
+/** Обновляет опциональное время старта дня (`day_start_time` может быть `null` для свободного графика), буфер выезда или заголовок. */
 export async function patchCityDayMeta(
   tripSlug: string,
   dayNumber: number,
-  payload: { day_start_time?: string; title?: string | null }
+  payload: {
+    day_start_time?: string | null;
+    title?: string | null;
+    departure_buffer_min?: number;
+  }
 ): Promise<DayContextResponse> {
   return requestCityJson<DayContextResponse>(
     `/api/trips/${tripSlug}/days/${dayNumber}`,
@@ -145,7 +150,7 @@ export async function addStopToCityDay(
     booking_id?: number;
     order_index?: number;
     stop_role?: "anchor_start" | "visit" | "meal" | "anchor_end";
-    planned_duration_min?: number;
+    planned_duration_min?: number | null;
     fixed_time_slot?: string | null;
   }
 ): Promise<DayContextResponse> {
@@ -173,13 +178,13 @@ export async function reorderCityDayStops(
   );
 }
 
-/** Обновляет длительность, `fixed_time_slot` или статус `visit_status` конкретной остановки дня. */
+/** Обновляет опциональную длительность (`null` — без часов), `fixed_time_slot` или `visit_status` конкретной остановки дня. */
 export async function patchCityDayStop(
   tripSlug: string,
   dayNumber: number,
   stopId: number,
   payload: {
-    planned_duration_min?: number;
+    planned_duration_min?: number | null;
     fixed_time_slot?: string | null;
     visit_status?: "unvisited" | "visited" | "skipped";
   }

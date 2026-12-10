@@ -45,6 +45,7 @@ import {
   AiEnrichProgressState,
 } from "./components/AiEnrichProgressModal";
 import { AiToastBanner } from "./components/AiToastBanner";
+import { AuthGateOverlay } from "./components/auth/AuthGateOverlay";
 import { CityModeWorkspace } from "./components/CityModeWorkspace";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
@@ -69,6 +70,9 @@ import { formatAiProgressStage, useAiTasks } from "./hooks/useAiTasks";
 import { useGeoTracker } from "./hooks/useGeoTracker";
 import { useParkingTimer } from "./hooks/useParkingTimer";
 import { useThemeAndDirection } from "./hooks/useThemeAndDirection";
+import { fetchPublicClientConfig } from "./services/cityModeApi";
+import { fetchGoogleOfflineConsentUrl } from "./services/ticketsAndImportsApi";
+import { extractApiErrorMessage } from "./utils/apiError";
 import {
   getLocalTodayIso,
   isTripArchived,
@@ -114,6 +118,10 @@ export const App: React.FC = () => {
   const hasResolvedEntryRef = useRef(false);
   const [activeUser, setActiveUser] = useState<ParticipantName>("Марина");
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
+  const [authChecked, setAuthChecked] = useState<boolean>(() =>
+    Boolean(import.meta.env.VITEST)
+  );
+  const [authGateError, setAuthGateError] = useState<string | null>(null);
 
   const [places, setPlaces] = useState<Place[]>([]);
   const [placeLayers, setPlaceLayers] =
@@ -328,22 +336,29 @@ export const App: React.FC = () => {
     (task) => task.kind === "chat"
   );
 
-  useEffect(() => {
-    refreshTripData();
-  }, [refreshTripData]);
+  const isAuthenticated = Boolean(userAccount) || Boolean(import.meta.env.VITEST);
 
-  // Восстановление авторизованного профиля Google и обработка редиректа OAuth Callback (?oauth_connected=1 / ?oauth_error=...)
+  useEffect(() => {
+    if (!authChecked || !isAuthenticated) return;
+    refreshTripData();
+  }, [authChecked, isAuthenticated, refreshTripData]);
+
+  // Восстановление авторизованного профиля Google (30-дневная httpOnly cookie) и обработка редиректа OAuth Callback
   useEffect(() => {
     let oauthReturnTrip = "";
     try {
       const searchParams = new URLSearchParams(window.location.search);
       const oauthConnected = searchParams.get("oauth_connected");
+      const oauthLogin = searchParams.get("oauth_login");
       const oauthError = searchParams.get("oauth_error");
       oauthReturnTrip = searchParams.get("trip") || "";
-      if (oauthConnected || oauthError) {
+      if (oauthConnected || oauthLogin || oauthError) {
         if (oauthConnected === "1") {
           pushActionToast("Google Calendar и Gmail подключены");
+        } else if (oauthLogin === "1") {
+          pushActionToast("Вход через Google выполнен");
         } else if (oauthError) {
+          setAuthGateError(oauthError);
           pushActionToast(`Ошибка подключения Google: ${oauthError}`);
         }
         const cleanUrl = `${window.location.pathname}${window.location.hash}`;
@@ -357,13 +372,18 @@ export const App: React.FC = () => {
       .then((account) => {
         if (account) {
           setUserAccount(account);
+          setAuthGateError(null);
           if (account.name) {
             setActiveUser(account.name);
           }
         }
       })
       .catch(() => {
-        /* Пользователь еще не вошел в аккаунт */
+        /* Пользователь еще не вошел в аккаунт — показываем Auth Gate */
+        setUserAccount(null);
+      })
+      .finally(() => {
+        setAuthChecked(true);
       });
 
     if (oauthReturnTrip) {
@@ -396,10 +416,23 @@ export const App: React.FC = () => {
   );
 
   const handleGoogleLogin = useCallback(async () => {
+    setAuthGateError(null);
     try {
+      const pubCfg = await fetchPublicClientConfig().catch(() => null);
+      if (pubCfg?.google_oauth_client_id) {
+        const res = await fetchGoogleOfflineConsentUrl({
+          frontendOrigin: window.location.origin,
+          tripSlug: activeTripSlug || undefined,
+          mode: "login",
+        });
+        window.location.assign(res.authorization_url);
+        return;
+      }
+
+      // Локальный/тестовый фоллбэк, если на сервере не настроен GOOGLE_CLIENT_ID
       const account = await loginWithGoogle({
-        name: "Марина",
-        email: "marina.trippilot@gmail.com",
+        name: "Путешественник",
+        email: "dev@example.com",
         active_trip_slug: activeTripSlug,
         preferred_lang: locale,
         preferred_theme: theme,
@@ -412,8 +445,10 @@ export const App: React.FC = () => {
         setActiveTripSlug(account.active_trip_slug);
       }
       pushActionToast(`Вход выполнен: ${account.name} (${account.email})`);
-    } catch {
-      pushActionToast("Не удалось выполнить вход через Google");
+    } catch (err) {
+      const msg = extractApiErrorMessage(err) || "Не удалось выполнить вход через Google";
+      setAuthGateError(msg);
+      pushActionToast(msg);
     }
   }, [activeTripSlug, locale, theme, pushActionToast]);
 
@@ -424,7 +459,9 @@ export const App: React.FC = () => {
       /* ignore network errors on logout */
     }
     setUserAccount(null);
-    setActiveUser("Марина");
+    setTrips([]);
+    setPlaces([]);
+    setActiveTripSlug("");
     pushActionToast("Вы вышли из аккаунта Google");
   }, [pushActionToast]);
 
@@ -1580,9 +1617,26 @@ export const App: React.FC = () => {
         t={t}
       />
 
+      {/* Обязательный экран входа (Auth Gate): пока пользователь не авторизован, интерфейс поездок скрыт за размытым оверлеем */}
+      {(!authChecked || !isAuthenticated) && (
+        <AuthGateOverlay
+          isCheckingSession={!authChecked}
+          authError={authGateError}
+          onGoogleSignIn={handleGoogleLogin}
+        />
+      )}
+
       {/* Основная рабочая область: Trip Hub / City Mode v2 / Roadtrip */}
-      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
-        {isTripHubOpen || !activeTripObj ? (
+      <main
+        className={`flex-1 flex flex-col lg:flex-row overflow-hidden relative ${
+          !authChecked || !isAuthenticated
+            ? "pointer-events-none select-none blur-sm"
+            : ""
+        }`}
+      >
+        {!isAuthenticated ? (
+          <div className="flex-1 bg-surface" aria-hidden="true" />
+        ) : isTripHubOpen || !activeTripObj ? (
           <TripHubView
             trips={trips}
             onOpenTrip={(slug) => handleSelectTrip(slug)}

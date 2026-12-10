@@ -76,6 +76,8 @@ export function extractPlaceCategories(place: Place | undefined): PlaceCategoryC
     food: "food_meal",
     snack: "food_snack",
     shopping: "shopping",
+    hotel: "accommodation",
+    accommodation: "accommodation",
     parking: "transport",
     logistics: "transport",
     waypoint: "road_pass",
@@ -143,7 +145,8 @@ export function resolveVisibleCityMapPins(
           lat: bk.lat,
           lng: bk.lng,
           kind: "booking_anchor",
-          primaryCategory: "transport",
+          primaryCategory:
+            bk.booking_type === "accommodation" ? "accommodation" : "transport",
           secondaryCategory: null,
         });
       }
@@ -152,6 +155,13 @@ export function resolveVisibleCityMapPins(
 
   // Собираем индекс мест из категорийных слоев и active_options для проверки мультикатегорийности
   const candidateMap = new Map<number, Place>();
+  Object.values(placesById).forEach((pl) => {
+    if (seenPlaceIds.has(pl.id)) return;
+    const cats = extractPlaceCategories(pl);
+    if (cats.includes("accommodation") && (enabledLayers.plan || enabledLayers.active_options)) {
+      candidateMap.set(pl.id, pl);
+    }
+  });
   if (enabledLayers.active_options) {
     (context.active_options || []).forEach((pl) => {
       if (!seenPlaceIds.has(pl.id)) candidateMap.set(pl.id, pl);

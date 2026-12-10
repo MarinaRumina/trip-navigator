@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 68 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 31 модульный и компонентный тест на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 71 модульный и интеграционный тест (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 36 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -142,6 +142,11 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 67. [`test_duplicate_trip_name_409_conflict_edit_dates_preserving_stops_and_delete`](../backend/tests/test_stage7_oauth_list_crud_i18n.py) — проверяет `HTTP 409 Conflict` при дубликате названия поездки, успешное создание дубликата с `confirm_duplicate=True`, редактирование параметров и дат (`PATCH /api/trips/{slug}`) с сохранением `day_stops` при сокращении дней и полное удаление поездки (`DELETE /api/trips/{slug}`).
 68. [`test_google_saved_list_returns_422_on_empty_extraction_and_parses_entitylist`](../backend/tests/test_stage7_oauth_list_crud_i18n.py) — проверяет возврат `HTTP 422` при `0` извлеченных мест из ссылки Google Maps и разбор реального формата `/maps/preview/entitylist/getlist` с XSSI-префиксом `)]}'` и сохранением комментария на иврите строго в `user_notes`.
 
+### 2.16. [`backend/tests/test_stage7_finetuning.py`](../backend/tests/test_stage7_finetuning.py) (3 теста Fine-tuning Этапа 7: Auth Gate, 30-дневная сессия, дедупликация броней, входные билеты Gmail и свободный график дня)
+69. [`test_auth_gate_30day_cookie_and_legacy_fake_accounts_cleanup`](../backend/tests/test_stage7_finetuning.py) — проверяет возврат `HTTP 401` без сессии (`Auth Gate`), установку 30-дневной `httpOnly` cookie `trippilot_session` и автоперенос прав `owner`, членства и расходов с технических legacy-заглушек (`*@trippilot.local`, `*.trippilot@gmail.com`) на реальный аккаунт владельца без затрагивания приглашенных `pending:` участников.
+70. [`test_semantic_booking_dedup_places_sync_and_gmail_ticket_pipeline`](../backend/tests/test_stage7_finetuning.py) — проверяет семантическую склейку дублей между Gmail и Google Calendar (по PNR, номеру рейса и близости координат жилья), автосинхронизацию подтвержденного жилья и аэропортов в `places` на карте, а также скачивание PDF-билета из вложения Gmail в `Ticket Vault`, синхронизацию цены в `expenses` (`payment_date`) и автовставку точки в `day_stops` нужного дня со слотом `fixed_time_slot`.
+71. [`test_flexible_day_backward_deadlines_flight_bounds_and_unlimited_place_reuse`](../backend/tests/test_stage7_finetuning.py) — проверяет свободный график без обязательных часов (`day_start_time = None`, `planned_duration_min = None`), обратный дедлайн `latest_exit_time` до жесткого слота и до выезда в аэропорт в последний день, предупреждение `cannot_fit_before_slot` и трехкратное добавление одного жилья в маршрут одного дня с картой `planned_days_by_place_id`.
+
 ---
 
 ## 3. Полный каталог тестов Фронтенда (`frontend/src/__tests__/`)
@@ -182,3 +187,10 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 29. `показывает «Загрузить список» / «Загрузить брони» до первой синхронизации и «Обновить...» после нее` — проверяет контекстные названия кнопок, бейдж подключения Google OAuth и блокировку кнопки импорта броней до подключения аккаунта.
 30. `при HTTP 409 Conflict в Визарде показывает диалог дубликата и отправляет confirm_duplicate=true по подтверждению` — проверяет диалог выбора «Открыть существующую» vs «Создать еще одну с таким же именем» в `CreateTripWizardModal`.
 31. `редактирует параметры и удаляет поездку с подтверждением в TripSettingsEditModal` — проверяет сохранение параметров `PATCH /api/trips/{slug}` и двухшаговое удаление поездки `DELETE /api/trips/{slug}`.
+
+### 3.7. [`frontend/src/__tests__/stage7_finetuning_ui.test.tsx`](../frontend/src/__tests__/stage7_finetuning_ui.test.tsx) (5 тестов Fine-tuning Этапа 7: AuthGateOverlay, иконки броней, свободный график, мульти-использование мест и 100% непрозрачные чипсы)
+32. `рендерит обязательный экран входа AuthGateOverlay с проверкой сессии и кнопкой входа через Google` — проверяет экран входа поверх размытого фона, состояние проверки сессии и вывод ошибок доступа.
+33. `отображает профильные SVG-иконки по типу брони (flight, train, ferry, accommodation, event_ticket) и кнопку склейки дублей` — проверяет рендер векторных иконок `Plane`, `TrainFront`, `Ship`, `BedDouble`, `Ticket` и действие «Склеить дубли».
+34. `рендерит свободный график дня, обратный дедлайн до жесткого слота и повторное использование жилья в одном дне` — проверяет бейдж «Свободный график», границы рейсов прилета/вылета, плашку «Выйти не позже HH:MM, чтобы успеть к слоту ...», окно «после HH:MM» и уникальные ключи `stop.id` при повторном добавлении жилья.
+35. `сохраняет запланированные места в Пуле опций с бейджем В плане: Д1, Д3 и фильтрует их по кнопке Скрыть уже в плане` — проверяет сохранение точек в пуле для многократного использования и работу переключателя фильтрации.
+36. `использует 100% непрозрачные семантические токены чипсов слоев и лаконичные подписи кнопок` — проверяет отсутствие полупрозрачности (`bg-card`, `bg-primary text-primary-foreground`) и лаконичные подписи (`Багаж`, `Опции`, `Закрытые`, `Еда`, `Кофе`, `Досуг`, `Импорт`).
