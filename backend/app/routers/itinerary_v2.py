@@ -465,10 +465,50 @@ async def remove_city_day_stop(
         trip_day.suppress_start_anchor = True
     elif stop.stop_role == "anchor_end":
         trip_day.suppress_end_anchor = True
-    elif stop.booking_id is not None:
-        linked_bk = db.query(Booking).filter(Booking.id == stop.booking_id).first()
+    else:
+        linked_bk = (
+            db.query(Booking).filter(Booking.id == stop.booking_id).first()
+            if stop.booking_id is not None
+            else None
+        )
         if linked_bk is not None and linked_bk.booking_type == "car_rental":
             trip_day.suppress_car_rental_anchor = True
+        else:
+            # Если в день прилета пользователь вручную удаляет остановку заезда в отель сразу после аэропорта/получения авто
+            # (решил сразу идти гулять с рюкзаком) — запоминаем suppress_arrival_checkin_anchor, чтобы не навязывать её повторно!
+            start_bk = (
+                db.query(Booking).filter(Booking.id == trip_day.start_booking_id).first()
+                if trip_day.start_booking_id
+                else None
+            )
+            end_bk = (
+                db.query(Booking).filter(Booking.id == trip_day.end_booking_id).first()
+                if trip_day.end_booking_id
+                else None
+            )
+            is_arrival_hotel_checkin = False
+            if (
+                start_bk is not None
+                and start_bk.booking_type in ("flight", "train", "ferry")
+                and end_bk is not None
+                and end_bk.booking_type == "accommodation"
+            ):
+                if linked_bk is not None and linked_bk.id == end_bk.id:
+                    is_arrival_hotel_checkin = True
+                elif stop.place_id is not None:
+                    end_stops = (
+                        db.query(DayStop)
+                        .filter(
+                            DayStop.day_id == trip_day.id,
+                            DayStop.stop_role == "anchor_end",
+                            DayStop.place_id == stop.place_id,
+                        )
+                        .first()
+                    )
+                    if end_stops is not None:
+                        is_arrival_hotel_checkin = True
+            if is_arrival_hotel_checkin:
+                trip_day.suppress_arrival_checkin_anchor = True
 
     db.delete(stop)
     db.flush()

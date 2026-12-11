@@ -229,8 +229,8 @@ def _backfill_trip_days_from_settings(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT OR IGNORE INTO trip_days "
-                "(day_number, trip_date, title, day_start_time, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor, suppress_car_rental_anchor) "
-                "VALUES (:dnum, :tdate, :title, :stime, '[]', 0, 0, 0);"
+                "(day_number, trip_date, title, day_start_time, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor, suppress_car_rental_anchor, suppress_arrival_checkin_anchor) "
+                "VALUES (:dnum, :tdate, :title, :stime, '[]', 0, 0, 0, 0);"
             ),
             {
                 "dnum": day_num,
@@ -250,10 +250,12 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
         has_sup_start = any(str(r[1]) == "suppress_start_anchor" for r in td_info)
         has_sup_end = any(str(r[1]) == "suppress_end_anchor" for r in td_info)
         has_sup_car = any(str(r[1]) == "suppress_car_rental_anchor" for r in td_info)
+        has_sup_checkin = any(str(r[1]) == "suppress_arrival_checkin_anchor" for r in td_info)
         sched_select_expr = "COALESCE(schedule_warnings_json, '[]')" if has_sched_col else "'[]'"
         sup_start_expr = "COALESCE(suppress_start_anchor, 0)" if has_sup_start else "0"
         sup_end_expr = "COALESCE(suppress_end_anchor, 0)" if has_sup_end else "0"
         sup_car_expr = "COALESCE(suppress_car_rental_anchor, 0)" if has_sup_car else "0"
+        sup_checkin_expr = "COALESCE(suppress_arrival_checkin_anchor, 0)" if has_sup_checkin else "0"
         conn.execute(text("PRAGMA foreign_keys=OFF;"))
         conn.execute(
             text(
@@ -271,6 +273,7 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
                 "suppress_start_anchor BOOLEAN NOT NULL DEFAULT 0, "
                 "suppress_end_anchor BOOLEAN NOT NULL DEFAULT 0, "
                 "suppress_car_rental_anchor BOOLEAN NOT NULL DEFAULT 0, "
+                "suppress_arrival_checkin_anchor BOOLEAN NOT NULL DEFAULT 0, "
                 "CONSTRAINT uq_trip_days_day_number UNIQUE (day_number), "
                 "CONSTRAINT uq_trip_days_trip_date UNIQUE (trip_date)"
                 ");"
@@ -279,8 +282,8 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT INTO trip_days_v7_tmp "
-                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor, suppress_car_rental_anchor) "
-                f"SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, {sched_select_expr}, {sup_start_expr}, {sup_end_expr}, {sup_car_expr} "
+                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor, suppress_car_rental_anchor, suppress_arrival_checkin_anchor) "
+                f"SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, {sched_select_expr}, {sup_start_expr}, {sup_end_expr}, {sup_car_expr}, {sup_checkin_expr} "
                 "FROM trip_days;"
             )
         )
@@ -519,6 +522,12 @@ def migrate_trip_db(
                 conn.execute(
                     text(
                         "ALTER TABLE trip_days ADD COLUMN suppress_car_rental_anchor BOOLEAN NOT NULL DEFAULT 0;"
+                    )
+                )
+            if "suppress_arrival_checkin_anchor" not in td_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE trip_days ADD COLUMN suppress_arrival_checkin_anchor BOOLEAN NOT NULL DEFAULT 0;"
                     )
                 )
         _backfill_trip_days_from_settings(conn)

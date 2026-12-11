@@ -173,19 +173,27 @@ async def test_airport_terminal_and_car_rental_pickup_dropoff_chain():
             )
         ).json()
 
-        # День 1: Аэропорт (Терминал 1, Прилет TP 541) -> Получение авто: Europcar -> Belem Tower -> Baixa Boutique Residence
+        # День 1 (С арендой авто):
+        # 1. Аэропорт (Терминал 1, Прилет TP 541) -> [walk] -> 2. Получение авто: Europcar -> [taxi] ->
+        # 3. Baixa Boutique Residence (Заселение) -> [walk] -> 4. Belem Tower -> [walk] -> 5. Baixa Boutique Residence (Ночевка)
         d1_titles = [s["title"] for s in d1["stops"]]
-        assert len(d1_titles) == 4
+        assert len(d1_titles) == 5
         assert d1["stops"][0]["stop_role"] == "anchor_start"
         assert d1["stops"][0]["booking_type"] == "flight"
         assert "TP 541" in d1_titles[0]
         assert "Терминал 1" in d1_titles[0]
         assert d1_titles[1].startswith("Получение авто: Europcar")
         assert d1["stops"][1]["booking_type"] == "car_rental"
-        assert d1_titles[2] == "Belem Tower"
-        assert d1["stops"][3]["stop_role"] == "anchor_end"
-        assert "Baixa Boutique Residence" in d1_titles[3]
+        assert "Baixa Boutique Residence" in d1_titles[2]
+        assert d1["stops"][2]["stop_role"] == "visit"
+        assert d1_titles[3] == "Belem Tower"
+        assert d1["stops"][4]["stop_role"] == "anchor_end"
+        assert "Baixa Boutique Residence" in d1_titles[4]
         assert d1["day"]["is_accommodation_change_day"] is False
+
+        # Дефолтный транспорт: Получение авто -> Отель заселения ставится как "taxi" (автомобиль)
+        d1_leg_modes = [lg["transport_mode"] for lg in d1["legs"]]
+        assert d1_leg_modes[1] == "taxi"
 
         # День 2 (обычный день в городе): Отель -> Отель, никаких аэропортов и прокатов
         d2 = (await client.get(f"/api/trips/{slug}/days/2/context")).json()
@@ -212,6 +220,8 @@ async def test_airport_terminal_and_car_rental_pickup_dropoff_chain():
         assert "TP 548" in d3_titles[3]
         assert "Терминал 2" in d3_titles[3]
         assert d3["day"]["is_accommodation_change_day"] is False
+        # Переход Oceanario -> Возврат авто при активной аренде ставится по умолчанию как "taxi"
+        assert d3["legs"][1]["transport_mode"] == "taxi"
 
         # Ручное удаление остановки возврата авто пользователем уважается и не навязывается повторно,
         # а кнопка «Очистить день» восстанавливает полную якорную цепочку
@@ -289,18 +299,62 @@ async def test_arrival_and_departure_airport_anchors_without_car_rental():
             },
         )
 
-        d1 = (await client.get(f"/api/trips/{slug}/days/1/context")).json()
-        assert len(d1["stops"]) == 2
-        assert "Аэропорт Vienna" in d1["stops"][0]["title"]
-        assert "Прилет OS 714" in d1["stops"][0]["title"]
-        assert "Терминал 3" in d1["stops"][0]["title"]
-        assert "Ringstrasse Grand Hotel" in d1["stops"][1]["title"]
+        d1_initial = (await client.get(f"/api/trips/{slug}/days/1/context")).json()
+        assert len(d1_initial["stops"]) == 2
+        assert "Аэропорт Vienna" in d1_initial["stops"][0]["title"]
+        assert "Прилет OS 714" in d1_initial["stops"][0]["title"]
+        assert "Терминал 3" in d1_initial["stops"][0]["title"]
+        assert "Ringstrasse Grand Hotel" in d1_initial["stops"][1]["title"]
+        # Переход из аэропорта в отель без аренды авто (> 1.5 км) получает дефолтный transport_mode = "transit"!
+        assert d1_initial["legs"][0]["transport_mode"] == "transit"
+
+        # Добавляем музей в День 1 -> автоматически формируется цепочка:
+        # 1. Аэропорт -> [transit] -> 2. Отель (Заселение) -> [walk] -> 3. Albertina Museum -> [walk] -> 4. Отель (Ночевка)
+        albertina = (
+            await client.post(
+                f"/api/trips/{slug}/places",
+                json={
+                    "name": "Albertina Museum",
+                    "lat": 48.2047,
+                    "lng": 16.3682,
+                    "categories": ["sight"],
+                    "auto_enrich": False,
+                },
+            )
+        ).json()
+        d1_with_museum = (
+            await client.post(
+                f"/api/trips/{slug}/days/1/stops",
+                json={"place_id": albertina["id"]},
+            )
+        ).json()
+        d1_m_titles = [s["title"] for s in d1_with_museum["stops"]]
+        assert len(d1_m_titles) == 4
+        assert "Аэропорт Vienna" in d1_m_titles[0]
+        assert "Ringstrasse Grand Hotel" in d1_m_titles[1]
+        assert d1_m_titles[2] == "Albertina Museum"
+        assert "Ringstrasse Grand Hotel" in d1_m_titles[3]
+        assert [lg["transport_mode"] for lg in d1_with_museum["legs"]] == [
+            "transit",
+            "walk",
+            "walk",
+        ]
+
+        # Если пользователь вручную удалил промежуточный заезд в отель (пошел в музей с рюкзаком) — выбор уважается!
+        checkin_stop_id = d1_with_museum["stops"][1]["id"]
+        d1_no_checkin = (
+            await client.delete(f"/api/trips/{slug}/days/1/stops/{checkin_stop_id}")
+        ).json()
+        assert [s["title"] for s in d1_no_checkin["stops"]][1] == "Albertina Museum"
+        assert len(d1_no_checkin["stops"]) == 3
 
         d2 = (await client.get(f"/api/trips/{slug}/days/2/context")).json()
         assert len(d2["stops"]) == 2
         assert "Ringstrasse Grand Hotel" in d2["stops"][0]["title"]
         assert "Аэропорт Vienna" in d2["stops"][1]["title"]
         assert "Вылет OS 719" in d2["stops"][1]["title"]
+        # Финальный переход из центрального отеля в далекий аэропорт вылета (> 1.5 км) по умолчанию "transit"
+        assert d2["legs"][0]["transport_mode"] == "transit"
 
         days_summary = (await client.get(f"/api/trips/{slug}/days")).json()
         assert days_summary[0]["is_accommodation_change_day"] is False

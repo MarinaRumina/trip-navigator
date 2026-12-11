@@ -446,6 +446,7 @@ def ensure_day_accommodation_anchor_stops(
         trip_day.suppress_start_anchor = False
         trip_day.suppress_end_anchor = False
         trip_day.suppress_car_rental_anchor = False
+        trip_day.suppress_arrival_checkin_anchor = False
 
     start_bk = (
         db.query(Booking).filter(Booking.id == trip_day.start_booking_id).first()
@@ -529,23 +530,6 @@ def ensure_day_accommodation_anchor_stops(
     start_anchor = next((s for s in stops if s.stop_role == "anchor_start"), None)
     end_anchor = next((s for s in stops if s.stop_role == "anchor_end"), None)
     middle = [s for s in stops if s.stop_role not in ("anchor_start", "anchor_end")]
-
-    # Если в Дне 1 прилета старый отель заселения стоял первым как anchor_start/visit, а теперь старт — аэропорт прилета,
-    # убираем лишний утренний дубль отеля с позиции 0, так как этот же отель стоит вечерним anchor_end!
-    if (
-        valid_start_bk is not None
-        and valid_start_bk.booking_type in TRANSPORT_HUB_TYPES
-        and valid_end_bk is not None
-        and valid_end_bk.booking_type == "accommodation"
-    ):
-        while (
-            middle
-            and _does_stop_match_booking_or_place(middle[0], valid_end_bk, end_place)
-            and not middle[0].fixed_time_slot
-            and not middle[0].planned_duration_min
-        ):
-            redundant = middle.pop(0)
-            db.delete(redundant)
 
     # 1. Стартовый якорь дня (anchor_start: Аэропорт прилета ИЛИ утренний отель)
     if valid_start_bk is None:
@@ -682,6 +666,65 @@ def ensure_day_accommodation_anchor_stops(
             )
             db.add(pickup_stop)
 
+    # 3б. Автоматический заезд в отель заселения сразу после Аэропорта прилета (и Получения авто, если оно есть),
+    # ПЕРЕД всеми дневными прогулочными точками (а вечером возвращение в этот же отель остается в anchor_end!):
+    # - Без авто: Аэропорт -> Отель (Заселение) -> [прогулка] -> Отель (Ночевка);
+    # - С авто:   Аэропорт -> Получение авто -> Отель (Заселение) -> [прогулка] -> Отель (Ночевка).
+    # Если прогулочных точек в дне прилета пока вообще нет, промежуточный заезд не дублируется с конечным anchor_end,
+    # пока в день не добавлена хотя бы одна точка прогулки!
+    arrival_checkin_stop: Optional[DayStop] = None
+    is_arrival_hub_to_hotel_day = (
+        valid_start_bk is not None
+        and valid_start_bk.booking_type in TRANSPORT_HUB_TYPES
+        and valid_end_bk is not None
+        and valid_end_bk.booking_type == "accommodation"
+    )
+    checkin_suppressed = bool(getattr(trip_day, "suppress_arrival_checkin_anchor", False))
+
+    if is_arrival_hub_to_hotel_day and not checkin_suppressed:
+        existing_checkin = next(
+            (
+                s
+                for s in middle
+                if _does_stop_match_booking_or_place(s, valid_end_bk, end_place)
+            ),
+            None,
+        )
+        other_walk_stops = [
+            s
+            for s in middle
+            if not _does_stop_match_booking_or_place(s, valid_end_bk, end_place)
+        ]
+        if existing_checkin is not None:
+            middle.remove(existing_checkin)
+            if other_walk_stops or end_anchor is None:
+                existing_checkin.booking_id = valid_end_bk.id
+                if end_place is not None:
+                    existing_checkin.place_id = end_place.id
+                arrival_checkin_stop = existing_checkin
+            else:
+                # В дне прилета не осталось ни одной точки прогулки — достаточно единого отеля в anchor_end
+                db.delete(existing_checkin)
+            # Удаляем возможные случайные дубли этого же отеля в самом начале middle без слота
+            while (
+                middle
+                and _does_stop_match_booking_or_place(middle[0], valid_end_bk, end_place)
+                and not middle[0].fixed_time_slot
+            ):
+                dup_st = middle.pop(0)
+                db.delete(dup_st)
+        elif other_walk_stops or end_anchor is None:
+            arrival_checkin_stop = DayStop(
+                day_id=trip_day.id,
+                place_id=end_place.id if end_place is not None else None,
+                booking_id=valid_end_bk.id,
+                order_index=0,
+                stop_role="visit",
+                planned_duration_min=None,
+                fixed_time_slot=None,
+            )
+            db.add(arrival_checkin_stop)
+
     dropoff_stop: Optional[DayStop] = None
     if dropoff_car_bk is not None and not car_suppressed:
         dropoff_place = resolve_or_create_place_for_car_rental(
@@ -723,6 +766,8 @@ def ensure_day_accommodation_anchor_stops(
         final_ordered.append(start_anchor)
     if pickup_stop is not None:
         final_ordered.append(pickup_stop)
+    if arrival_checkin_stop is not None:
+        final_ordered.append(arrival_checkin_stop)
     final_ordered.extend(middle)
     if dropoff_stop is not None:
         final_ordered.append(dropoff_stop)

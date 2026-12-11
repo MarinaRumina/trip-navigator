@@ -113,8 +113,93 @@ def _extract_last_transit_minutes(
     return None, None
 
 
-def _sync_adjacent_route_legs(db: Session, trip_day: TripDay, stops: list[DayStop]) -> list[RouteLeg]:
+def _has_active_car_rental_on_date(
+    bookings_by_id: dict[int, Booking],
+    trip_date_str: str,
+) -> bool:
+    """Проверяет, действует ли в дату `trip_date_str` хотя бы одна подтвержденная бронь `car_rental`."""
+    d_str = (trip_date_str or "")[:10]
+    if not d_str:
+        return False
+    for bk in bookings_by_id.values():
+        if bk.booking_type != "car_rental" or bk.status != "confirmed":
+            continue
+        s_d = (bk.start_datetime or "")[:10]
+        e_d = (bk.end_datetime or "")[:10] or s_d
+        if s_d and s_d <= d_str <= e_d:
+            return True
+    return False
+
+
+def _choose_default_transport_mode_for_new_leg(
+    from_stop: DayStop,
+    to_stop: DayStop,
+    places_by_id: dict[int, Place],
+    bookings_by_id: dict[int, Booking],
+    trip_date_str: str,
+    fallback_coords: tuple[float, float],
+) -> str:
+    """Выбирает умный дефолтный вид транспорта при АВТОСОЗДАНИИ нового `RouteLeg` (не перезаписывая существующий выбор):
+
+    - Переход ОТ `Получения авто` (`car_rental`) или К `Возврату авто` (`car_rental`), а также при активной аренде авто
+      на выезде из отеля/города к возврату авто -> `"taxi"` (автомобиль);
+    - Переход из `Аэропорта / Вокзала прилета` -> `Отель заселения` (или первую точку города) БЕЗ `car_rental`:
+      * если расстояние `> 1500 м` -> `"transit"` (общественный транспорт), иначе `"walk"`;
+    - Финальный переход в `Аэропорт / Вокзал вылета` БЕЗ `car_rental`:
+      * если расстояние `> 1500 м` -> `"transit"`, а если жилье в пешей доступности `<= 1500 м` от терминала -> `"walk"`;
+    - Все остальные обычные внутригородские переходы -> `"walk"`.
+    """
+    from_bk = bookings_by_id.get(from_stop.booking_id) if from_stop.booking_id else None
+    to_bk = bookings_by_id.get(to_stop.booking_id) if to_stop.booking_id else None
+    has_active_car = _has_active_car_rental_on_date(bookings_by_id, trip_date_str)
+
+    from_is_hub = from_bk is not None and from_bk.booking_type in ("flight", "train", "ferry")
+    to_is_hub = to_bk is not None and to_bk.booking_type in ("flight", "train", "ferry")
+    from_is_car_rental = from_bk is not None and from_bk.booking_type == "car_rental"
+    to_is_car_rental = to_bk is not None and to_bk.booking_type == "car_rental"
+
+    o_lat, o_lng, _, _ = _resolve_stop_coordinates(
+        from_stop, places_by_id, bookings_by_id, fallback_coords, trip_date_str
+    )
+    d_lat, d_lng, _, _ = _resolve_stop_coordinates(
+        to_stop, places_by_id, bookings_by_id, fallback_coords, trip_date_str
+    )
+    dist_m = haversine_meters(o_lat, o_lng, d_lat, d_lng)
+
+    # 1. Получение авто -> Отель заселения (или следующая точка) ИЛИ любой переход К точке Возврата авто при активной аренде
+    if from_is_car_rental or (to_is_car_rental and has_active_car):
+        return "taxi"
+
+    # 2. Переход внутри аэропорта: Терминал прилета -> Стойка получения авто (или Стойка возврата -> Терминал вылета)
+    if (from_is_hub and to_is_car_rental) or (from_is_car_rental and to_is_hub):
+        return "walk" if dist_m <= 1500.0 else "transit"
+
+    # 3. Аэропорт / Вокзал прилета -> Отель заселения (или первая точка города), когда car_rental НЕТ
+    if from_is_hub and not has_active_car:
+        return "transit" if dist_m > 1500.0 else "walk"
+    if from_is_hub and has_active_car:
+        return "taxi" if dist_m > 1500.0 else "walk"
+
+    # 4. Финальный переход в Аэропорт / Вокзал вылета
+    if to_is_hub:
+        if has_active_car and dist_m > 1500.0:
+            return "taxi"
+        return "transit" if dist_m > 1500.0 else "walk"
+
+    return "walk"
+
+
+def _sync_adjacent_route_legs(
+    db: Session,
+    trip_day: TripDay,
+    stops: list[DayStop],
+    places_by_id: dict[int, Place] | None = None,
+    bookings_by_id: dict[int, Booking] | None = None,
+    fallback_coords: tuple[float, float] = (48.2082, 16.3738),
+) -> list[RouteLeg]:
     """Гарантирует наличие записей `RouteLeg` ровно между соседними остановками `stops[i] -> stops[i+1]`."""
+    resolved_places = places_by_id if places_by_id is not None else {p.id: p for p in db.query(Place).all()}
+    resolved_bookings = bookings_by_id if bookings_by_id is not None else {b.id: b for b in db.query(Booking).all()}
     existing_legs = db.query(RouteLeg).filter(RouteLeg.day_id == trip_day.id).all()
     existing_map: dict[tuple[int, int], RouteLeg] = {
         (leg.from_stop_id, leg.to_stop_id): leg for leg in existing_legs
@@ -127,11 +212,19 @@ def _sync_adjacent_route_legs(db: Session, trip_day: TripDay, stops: list[DaySto
         required_pairs.add(pair)
         leg = existing_map.get(pair)
         if leg is None:
+            default_mode = _choose_default_transport_mode_for_new_leg(
+                from_stop=stops[idx],
+                to_stop=stops[idx + 1],
+                places_by_id=resolved_places,
+                bookings_by_id=resolved_bookings,
+                trip_date_str=trip_day.trip_date,
+                fallback_coords=fallback_coords,
+            )
             leg = RouteLeg(
                 day_id=trip_day.id,
                 from_stop_id=pair[0],
                 to_stop_id=pair[1],
-                transport_mode="walk",
+                transport_mode=default_mode,
             )
             db.add(leg)
             db.flush()
@@ -338,7 +431,14 @@ async def recalculate_city_day_timeline(
         trip_day=trip_day,
         fallback_coords=first_coords,
     )
-    ordered_legs = _sync_adjacent_route_legs(db, trip_day, stops)
+    ordered_legs = _sync_adjacent_route_legs(
+        db=db,
+        trip_day=trip_day,
+        stops=stops,
+        places_by_id=places_by_id,
+        bookings_by_id=bookings_by_id,
+        fallback_coords=base_coords,
+    )
     wd_code = weekday_code_for_date(trip_day.trip_date)
     planned_place_ids = {st.place_id for st in stops if st.place_id is not None}
 

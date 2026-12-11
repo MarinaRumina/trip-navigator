@@ -162,6 +162,7 @@ class TripDay(TripBase):
     suppress_start_anchor = Column(Boolean, nullable=False, default=False)
     suppress_end_anchor = Column(Boolean, nullable=False, default=False)
     suppress_car_rental_anchor = Column(Boolean, nullable=False, default=False)
+    suppress_arrival_checkin_anchor = Column(Boolean, nullable=False, default=False)
 
 
 class DayStop(TripBase):
