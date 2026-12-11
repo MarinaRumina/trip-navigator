@@ -18,7 +18,7 @@ import json
 import os
 from typing import Optional
 from urllib.parse import urlencode
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -37,6 +37,7 @@ from app.services.auth_session import (
     SESSION_COOKIE_NAME,
     cleanup_and_merge_legacy_fake_accounts,
     clear_session_cookie,
+    resolve_public_origin,
     set_session_cookie,
     verify_signed_session_token,
 )
@@ -227,6 +228,7 @@ _resolve_current_user = resolve_current_user
 @router.post("/google", response_model=UserAccountResponse)
 def google_login(
     payload: GoogleAuthRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
@@ -333,12 +335,44 @@ def google_login(
     if not user_email_low.endswith(".trippilot@gmail.com") and not user_email_low.endswith("@trippilot.local"):
         cleanup_and_merge_legacy_fake_accounts(db)
         db.refresh(user)
-    set_session_cookie(response, user)
+    set_session_cookie(response, user, request=request)
     return _serialize_user_account(user)
+
+
+def _resolve_oauth_redirect_uri_for_request(
+    request: Request,
+    explicit_redirect_uri: Optional[str] = None,
+) -> Optional[str]:
+    """Определяет корректный `redirect_uri` Google OAuth с учетом `X-Forwarded-Proto` за Nginx/Cloudflare.
+
+    Приоритет:
+    1. Явно переданный `explicit_redirect_uri` из параметра запроса.
+    2. Заданная в окружении переменная `GOOGLE_OAUTH_REDIRECT_URI` (если она не пустая и не указывает на `localhost` при внешнем HTTPS-запросе).
+    3. Динамически определенный публичный адрес `{public_origin}/api/auth/google/callback` (например, `https://trip.hevratit.co.il/api/auth/google/callback`).
+    """
+    if explicit_redirect_uri and explicit_redirect_uri.strip():
+        return explicit_redirect_uri.strip()
+    public_origin = resolve_public_origin(request)
+    configured = os.getenv("GOOGLE_OAUTH_REDIRECT_URI", "").strip()
+    if configured:
+        is_local_cfg = "localhost" in configured or "127.0.0.1" in configured
+        is_remote_req = bool(
+            public_origin
+            and "localhost" not in public_origin
+            and "127.0.0.1" not in public_origin
+            and not public_origin.endswith("//test")
+            and not public_origin.endswith("//testserver")
+        )
+        if not (is_local_cfg and is_remote_req):
+            return configured
+    if public_origin and not public_origin.endswith("//test") and not public_origin.endswith("//testserver"):
+        return f"{public_origin}/api/auth/google/callback"
+    return configured or None
 
 
 @router.get("/google/consent-url", response_model=GoogleOfflineAuthUrlResponse)
 def get_google_offline_consent_url(
+    request: Request,
     state: Optional[str] = Query(None, description="Параметр состояния OAuth"),
     frontend_origin: Optional[str] = Query(None, description="Origin фронтенда для обратного редиректа"),
     trip_slug: Optional[str] = Query(None, description="Идентификатор текущей поездки"),
@@ -365,15 +399,20 @@ def get_google_offline_consent_url(
             session_cookie=session_cookie,
         )
     )
+    public_origin = resolve_public_origin(request)
+    effective_frontend_origin = frontend_origin
+    if not effective_frontend_origin and public_origin and not public_origin.endswith("//test"):
+        effective_frontend_origin = public_origin
+    effective_redirect_uri = _resolve_oauth_redirect_uri_for_request(request, redirect_uri)
     resolved_state = state or pack_oauth_state(
-        frontend_origin=frontend_origin,
+        frontend_origin=effective_frontend_origin,
         trip_slug=trip_slug,
         user_id=current_user.id if current_user else None,
         email=(login_hint or (current_user.email if current_user else "")),
         mode="login" if is_login_only else "sync",
     )
     url = build_google_offline_consent_url(
-        redirect_uri=redirect_uri,
+        redirect_uri=effective_redirect_uri,
         state=resolved_state,
         login_hint=login_hint or (current_user.email if current_user else None),
         mode="login" if is_login_only else "sync",
@@ -465,6 +504,7 @@ def _upsert_user_with_google_claims_and_refresh_token(
 
 @router.get("/google/callback")
 async def google_oauth_redirect_callback(
+    request: Request,
     code: Optional[str] = Query(None, description="Authorization code от Google"),
     state: Optional[str] = Query(None, description="Подписанный state с frontend_origin и trip_slug"),
     error: Optional[str] = Query(None, description="Код ошибки отказа/сбоя OAuth"),
@@ -472,7 +512,15 @@ async def google_oauth_redirect_callback(
 ) -> RedirectResponse:
     """Обрабатывает GET-редирект от Google OAuth, сохраняет `google_refresh_token_enc` и возвращает пользователя во фронтенд."""
     state_meta = unpack_oauth_state(state)
+    public_origin = resolve_public_origin(request)
     frontend_origin = state_meta["frontend_origin"]
+    if (
+        not state
+        and public_origin
+        and not public_origin.endswith("//test")
+        and ("localhost" in frontend_origin or "127.0.0.1" in frontend_origin)
+    ):
+        frontend_origin = public_origin
     trip_slug = state_meta["trip_slug"]
 
     def _build_redirect(params: dict[str, str]) -> RedirectResponse:
@@ -486,8 +534,12 @@ async def google_oauth_redirect_callback(
     if not code or not code.strip():
         return _build_redirect({"oauth_error": "Отсутствует код авторизации Google (code)"})
 
+    effective_redirect_uri = _resolve_oauth_redirect_uri_for_request(request)
     try:
-        token_data = await exchange_google_auth_code(code=code.strip())
+        token_data = await exchange_google_auth_code(
+            code=code.strip(),
+            redirect_uri=effective_redirect_uri,
+        )
     except RuntimeError as exc:
         return _build_redirect({"oauth_error": str(exc)})
 
@@ -525,13 +577,14 @@ async def google_oauth_redirect_callback(
         else {"oauth_connected": "1", "email": user.email}
     )
     redirect_resp = _build_redirect(redirect_params)
-    set_session_cookie(redirect_resp, user)
+    set_session_cookie(redirect_resp, user, request=request)
     return redirect_resp
 
 
 @router.post("/google/exchange-code", response_model=UserAccountResponse)
 async def connect_google_offline_sync(
     payload: GoogleOfflineCodeExchangeRequest,
+    request: Request,
     response: Response,
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
@@ -540,10 +593,13 @@ async def connect_google_offline_sync(
     db: Session = Depends(get_global_db),
 ) -> UserAccountResponse:
     """Обменивает OAuth `code` на `refresh_token`, шифрует его и сохраняет в `user_accounts.google_refresh_token_enc`."""
+    effective_redirect_uri = _resolve_oauth_redirect_uri_for_request(
+        request, payload.redirect_uri
+    )
     try:
         token_data = await exchange_google_auth_code(
             code=payload.code,
-            redirect_uri=payload.redirect_uri,
+            redirect_uri=effective_redirect_uri,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -600,7 +656,7 @@ async def connect_google_offline_sync(
     if not user_email_low.endswith(".trippilot@gmail.com") and not user_email_low.endswith("@trippilot.local"):
         cleanup_and_merge_legacy_fake_accounts(db)
         db.refresh(user)
-    set_session_cookie(response, user)
+    set_session_cookie(response, user, request=request)
     return _serialize_user_account(user)
 
 
@@ -634,6 +690,7 @@ def get_current_user_profile(
 @router.patch("/me/active-trip", response_model=UserAccountResponse)
 def update_user_active_trip(
     payload: ActiveTripUpdateRequest,
+    request: Request,
     response: Response,
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
     x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
@@ -703,12 +760,12 @@ def update_user_active_trip(
     if not user_email_low.endswith(".trippilot@gmail.com") and not user_email_low.endswith("@trippilot.local"):
         cleanup_and_merge_legacy_fake_accounts(db)
         db.refresh(user)
-    set_session_cookie(response, user)
+    set_session_cookie(response, user, request=request)
     return _serialize_user_account(user)
 
 
 @router.post("/logout")
-def logout_user(response: Response) -> dict[str, str]:
+def logout_user(request: Request, response: Response) -> dict[str, str]:
     """Очищает 30-дневную сессионную `httpOnly` cookie и завершает сессию на клиенте."""
-    clear_session_cookie(response)
+    clear_session_cookie(response, request=request)
     return {"status": "logged_out"}

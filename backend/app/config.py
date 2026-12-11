@@ -141,14 +141,15 @@ def get_google_daily_limits() -> dict[str, int]:
 def get_data_root() -> Path:
     """Возвращает корневую директорию хранения всех поездок.
 
-    Читает переменную окружения `DATA_DIR` при каждом вызове, что позволяет
-    легко переопределять директорию в модульных тестах через `monkeypatch`.
+    Читает переменную окружения `TRIPS_DATA_DIR` (или `DATA_DIR`) при каждом вызове,
+    что позволяет изолированно переопределять директорию в одноразовых Docker-контейнерах
+    тестирования (`TRIPS_DATA_DIR=/tmp/test_data`) и модульных тестах `pytest`.
     Относительные пути (`./data/trips`) разрешаются относительно `BASE_PROJECT_DIR`.
 
     Returns:
-        Path: Абсолютный путь к папке `data/trips`.
+        Path: Абсолютный путь к папке хранения поездок (`data/trips`).
     """
-    env_dir = os.getenv("DATA_DIR")
+    env_dir = os.getenv("TRIPS_DATA_DIR") or os.getenv("DATA_DIR")
     if env_dir:
         candidate = Path(env_dir)
         root = (

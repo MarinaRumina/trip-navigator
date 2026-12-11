@@ -1,4 +1,4 @@
-.PHONY: test test-backend test-frontend test-k test-t start stop restart status dev-backend dev-frontend docs docs-backend docs-frontend docs-serve-backend docs-serve
+.PHONY: test test-backend test-frontend test-k test-t start stop restart status dev-backend dev-frontend docs docs-backend docs-frontend docs-serve-backend docs-serve deploy deploy-verify deploy-rollback deploy-env deploy-seed-data pull-prod-data
 
 PYTHON := backend/.venv/bin/pytest
 
@@ -74,3 +74,27 @@ dev-backend:
 ## Запуск фронтенда в режиме разработки
 dev-frontend:
 	cd frontend && npm run dev
+
+## Полный безопасный production-деплой на VPS (Фазы 1-6: тесты на candidate до остановки live, бэкап SQLite и Auto-Rollback)
+deploy:
+	@bash scripts/deploy.sh deploy
+
+## Живая проверка здоровья боевого контейнера (post_deploy_verify.sh) + изолированный прогон pytest на сервере
+deploy-verify:
+	@bash scripts/deploy.sh verify
+
+## Ручной откат к предыдущему образу trippilot:previous (с опцией RESTORE_DB=1 для восстановления БД) и проверкой здоровья
+deploy-rollback:
+	@bash scripts/deploy.sh rollback
+
+## Безопасная загрузка backend/.env (chmod 600) на VPS с перезапуском и авто-откатом конфига при сбое проверки
+deploy-env:
+	@bash scripts/deploy.sh env
+
+## Локальный WAL checkpoint, бэкап серверной data/, перенос локальной data/trips/ (поездки, users.db, tickets/) и верификация
+deploy-seed-data:
+	@bash scripts/deploy.sh seed-data
+
+## Скачивание консистентного онлайн-бэкапа живых данных с VPS на Mac в backups/prod_<timestamp>/
+pull-prod-data:
+	@bash scripts/deploy.sh pull-data

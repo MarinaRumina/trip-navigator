@@ -1,6 +1,9 @@
 # Secrets & Environment Variables
 .env
+.env.deploy
 .env.*
+!.env.example
+!.env.deploy.example
 backend/.env
 backend/.env.*
 frontend/.env
@@ -33,8 +36,9 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Server logs, PID files & SQLite WAL temp files
+# Server logs, backups, PID files & SQLite WAL temp files
 logs/
+backups/
 *.db-shm
 *.db-wal
 *.bak

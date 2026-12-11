@@ -22,7 +22,7 @@
    - Правила двунаправленной верстки (`dir="ltr"` для русского языка и `dir="rtl"` для иврита) на логических свойствах Tailwind (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`, `text-end`).
 
 4. **[Каталог тестов и руководство по запуску (`pytest` & `Vitest`)](./run_tests.md)**
-   - Полный реестр всех 86 активных тестов бэкенда (+1 временно пропущенный тест живой рассылки Telegram) в [`backend/tests/`](../backend/tests/) и 55 тестов фронтенда в [`frontend/src/__tests__/`](../frontend/src/__tests__/) с описанием проверяемых сценариев (включая компактную карточку пина на карте на 100% ширины без пустого правого поля и единую нижнюю строку для удаления и «Детали», кнопку навигации к жилью в `HeaderBar` перед «Где машина?» с 3 способами передвижения `Пешком` / `Транспорт` / `Машина / Такси` и умным приоритетом при смене жилья, автоматические якоря Аэропорта/Вокзала с терминалом и номером рейса и остановки аренды авто `car_rental` на прилете и вылете, многострочные названия без `truncate`, синхронную подсветку и `scrollIntoView` в «Пуле опций», защиту удаленных точек от повторного импорта и однострочный `RouteLegCard`).
+   - Полный реестр всех 89 активных тестов бэкенда (+1 временно пропущенный тест живой рассылки Telegram) в [`backend/tests/`](../backend/tests/) и 55 тестов фронтенда в [`frontend/src/__tests__/`](../frontend/src/__tests__/) с описанием проверяемых сценариев (включая раздачу собранного SPA из `frontend/dist`, работу `X-Forwarded-Proto: https` для Google OAuth `redirect_uri` и `Secure` `httpOnly` cookie `trippilot_session`, компактную карточку пина на карте на 100% ширины без пустого правого поля и единую нижнюю строку для удаления и «Детали», кнопку навигации к жилью в `HeaderBar` перед «Где машина?» с 3 способами передвижения `Пешком` / `Транспорт` / `Машина / Такси` и умным приоритетом при смене жилья, автоматические якоря Аэропорта/Вокзала с терминалом и номером рейса и остановки аренды авто `car_rental` на прилете и вылете, многострочные названия без `truncate`, синхронную подсветку и `scrollIntoView` в «Пуле опций», защиту удаленных точек от повторного импорта и однострочный `RouteLegCard`).
    - Шпаргалка команд для запуска всех тестов сразу (`make test`), по модулям или по имени одной конкретной функции (`make test-k`, `make test-t`).
 
 5. **[Как запускать и обновлять автодокументацию](./how_to_run_documentation.md)**
@@ -34,6 +34,11 @@
 6. **[Управление серверами разработки (`make start` / `stop` / `restart` / `status`)](./server_management.md)**
    - Единые команды запуска, остановки, перезапуска и проверки статуса Backend (`:8000`) и Frontend (`:5173`) через [`Makefile`](../Makefile) и [`scripts/dev_servers.sh`](../scripts/dev_servers.sh).
    - Расположение логов (`logs/backend.log`, `logs/frontend.log`) и регламент `Server Lifecycle Mandate`.
+
+7. **[Production-деплой на `https://trip.hevratit.co.il` (Docker + Nginx + Auto-Rollback)](./deployment_hetzner.md)**
+   - Multi-stage [`Dockerfile`](../Dockerfile), [`docker-compose.prod.yml`](../docker-compose.prod.yml) и конфиг Nginx [`deploy/nginx/trip.hevratit.co.il.conf`](../deploy/nginx/trip.hevratit.co.il.conf).
+   - Строгий 6-фазный SSH-пайплайн [`scripts/deploy.sh`](../scripts/deploy.sh) и верификатор [`scripts/post_deploy_verify.sh`](../scripts/post_deploy_verify.sh): прогон всех `Vitest` и `pytest` на образе-кандидате до остановки боевого контейнера, онлайн-бэкап SQLite и автоматический откат (`Auto-Rollback`) при сбое.
+   - Команды эксплуатации: `make deploy`, `make deploy-verify`, `make deploy-rollback`, `make deploy-env`, `make deploy-seed-data`, `make pull-prod-data`.
 
 ---
 

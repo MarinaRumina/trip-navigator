@@ -1,8 +1,8 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
 Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
-- **Backend:** 76 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
-- **Frontend:** 40 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
+- **Backend:** 89 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
+- **Frontend:** 55 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
 ---
 
@@ -169,6 +169,11 @@ cd frontend && npx vitest run -t "очищает Markdown-разметку"
 ### 2.20. [`backend/tests/test_stage12_airport_car_rental_anchors.py`](../backend/tests/test_stage12_airport_car_rental_anchors.py) (2 интеграционных теста Этапа 12: автоматические якоря Аэропорта с терминалом и аренды автомобиля `car_rental`)
 85. [`test_airport_terminal_and_car_rental_pickup_dropoff_chain`](../backend/tests/test_stage12_airport_car_rental_anchors.py) — проверяет полную цепочку прибытия и вылета с арендой авто: День 1 `Аэропорт (Терминал 1, Прилет) -> Получение авто -> [taxi] -> Отель (Заселение) -> прогулка -> Отель (Ночевка)`, финальный день `Отель -> прогулка -> [taxi] -> Возврат авто -> Аэропорт (Терминал 2, Вылет)` (вставка новых точек строго перед возвратом авто и аэропортом), уважение ручного удаления и восстановление цепочки при «Очистить день».
 86. [`test_arrival_and_departure_airport_anchors_without_car_rental`](../backend/tests/test_stage12_airport_car_rental_anchors.py) — проверяет поездку без аренды авто (`Аэропорт -> [transit] -> Отель (Заселение) -> Музей -> Отель (Ночевка)` в День 1 и `Отель -> [transit] -> Аэропорт` в последний день), уважение ручного удаления заезда в отель, автоформатирование названия узла (`Аэропорт {город}`) и `is_accommodation_change_day == False` в дни прилета/вылета.
+
+### 2.21. [`backend/tests/test_spa_and_prod_proxy.py`](../backend/tests/test_spa_and_prod_proxy.py) (3 интеграционных теста production-раздачи SPA, `TRIPS_DATA_DIR` и `X-Forwarded-Proto: https`)
+87. [`test_spa_serving_assets_root_files_and_deep_link_fallback_without_shadowing_api`](../backend/tests/test_spa_and_prod_proxy.py) — проверяет приоритет `TRIPS_DATA_DIR` в `get_data_root()`, отдачу `GET /` (`index.html`), `/assets/*` с `Cache-Control: public, max-age=31536000, immutable`, `404` для отсутствующих бандлов в `/assets/*`, прямую отдачу корневых файлов (`manifest.json`), SPA-фоллбэк на `index.html` для глубоких клиентских маршрутов и неприкосновенность `/api/*` (включая `404` JSON для несуществующих API-путей).
+88. [`test_spa_returns_404_gracefully_when_frontend_dist_is_missing`](../backend/tests/test_spa_and_prod_proxy.py) — проверяет корректную работу `/api/health` и возврат `404` на не-API маршруты, если сборка `frontend/dist` отсутствует.
+89. [`test_x_forwarded_proto_https_sets_secure_session_cookie_and_https_oauth_redirect_uri`](../backend/tests/test_spa_and_prod_proxy.py) — проверяет за Nginx/Cloudflare (`Host: trip.hevratit.co.il`, `X-Forwarded-Proto: https`): возврат `HTTP 401` на `GET /api/auth/me` без cookie, автоформирование `redirect_uri=https://trip.hevratit.co.il/api/auth/google/callback` в `GET /api/auth/google/consent-url` и установку флага `Secure; HttpOnly` на cookie `trippilot_session` (без поломки локального HTTP `localhost`).
 
 ---
 

@@ -145,6 +145,8 @@ ORM-модели разделены на глобальный реестр `Glob
 10. [`ai.py`](../backend/app/routers/ai.py) — генерация и дополнение `.md` гидов и контекстный чат штурмана.
 11. [`route_groups.py`](../backend/app/routers/route_groups.py) — CRUD непрерывных участков маршрута.
 12. [`weather.py`](../backend/app/routers/weather.py) — почасовой погодный радар Open-Meteo, сводки погоды и настройки Telegram-бота.
+13. [`services/spa_static.py`](../backend/app/services/spa_static.py) и [`services/auth_session.py`](../backend/app/services/auth_session.py) — production-раздача собранного SPA из `frontend/dist` (`/assets/*` с immutable-кэшем, корневая статика и SPA-фоллбэк `index.html` без перехвата `/api/*` и `/uploads/*`) и распознавание `X-Forwarded-Proto: https` за Nginx/Cloudflare для формирования HTTPS `redirect_uri` Google OAuth и флага `Secure` на `httpOnly` cookie `trippilot_session`.
+14. **Production-инфраструктура и отказоустойчивый деплой:** multi-stage [`Dockerfile`](../Dockerfile) (`Vitest` + `tsc && vite build` на этапе сборки образа, `uvicorn --proxy-headers --forwarded-allow-ips=*` в runtime), [`docker-compose.prod.yml`](../docker-compose.prod.yml), [`deploy/nginx/trip.hevratit.co.il.conf`](../deploy/nginx/trip.hevratit.co.il.conf), 6-фазный транзакционный деплой с авто-откатом [`scripts/deploy.sh`](../scripts/deploy.sh) и пост-деплой верификатор [`scripts/post_deploy_verify.sh`](../scripts/post_deploy_verify.sh) (см. [`docs/deployment_hetzner.md`](./deployment_hetzner.md)).
 
 ---
 

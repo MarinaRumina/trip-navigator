@@ -9,7 +9,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Optional
-from fastapi import Response
+from fastapi import Request, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -88,23 +88,82 @@ def verify_signed_session_token(token: Optional[str]) -> Optional[dict[str, Any]
         return None
 
 
-def set_session_cookie(response: Response, user: UserAccount) -> str:
-    """Устанавливает `httpOnly` cookie `trippilot_session` на 30 дней в HTTP-ответе."""
+def is_https_request(request: Optional[Request] = None) -> bool:
+    """Определяет, поступил ли HTTP-запрос по защищенному протоколу HTTPS (напрямую или за Nginx/Cloudflare).
+
+    Учитывает как `request.url.scheme == "https"` (выставляемый `uvicorn --proxy-headers`),
+    так и заголовки обратного прокси `X-Forwarded-Proto` и `CF-Visitor`.
+
+    Args:
+        request (Optional[Request]): Входящий запрос FastAPI.
+
+    Returns:
+        bool: `True`, если соединение внешне защищено TLS/HTTPS.
+    """
+    if request is None:
+        return False
+    if (request.url.scheme or "").lower() == "https":
+        return True
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if forwarded_proto == "https":
+        return True
+    cf_visitor = (request.headers.get("cf-visitor") or "").lower()
+    if '"scheme":"https"' in cf_visitor.replace(" ", ""):
+        return True
+    return False
+
+
+def resolve_public_origin(request: Optional[Request] = None) -> Optional[str]:
+    """Вычисляет внешний публичный Origin (`scheme://host`) запроса с учетом заголовков Nginx/Cloudflare.
+
+    Args:
+        request (Optional[Request]): Входящий запрос FastAPI.
+
+    Returns:
+        Optional[str]: Публичный Origin (например, `https://trip.hevratit.co.il`) или `None`, если `request` не передан.
+    """
+    if request is None:
+        return None
+    scheme = "https" if is_https_request(request) else (request.url.scheme or "http")
+    forwarded_host = (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    host = forwarded_host or (request.headers.get("host") or "").strip() or (request.url.netloc or "").strip()
+    if not host:
+        return None
+    return f"{scheme}://{host}"
+
+
+def set_session_cookie(
+    response: Response,
+    user: UserAccount,
+    request: Optional[Request] = None,
+) -> str:
+    """Устанавливает `httpOnly` cookie `trippilot_session` на 30 дней (с флагом `Secure` при HTTPS)."""
     token = create_signed_session_token(user.id, user.email)
+    secure_flag = is_https_request(request)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         max_age=SESSION_MAX_AGE_SECONDS,
         httponly=True,
+        secure=secure_flag,
         samesite="lax",
         path="/",
     )
     return token
 
 
-def clear_session_cookie(response: Response) -> None:
+def clear_session_cookie(
+    response: Response,
+    request: Optional[Request] = None,
+) -> None:
     """Удаляет сессионную `httpOnly` cookie при выходе из аккаунта."""
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        secure=is_https_request(request),
+        httponly=True,
+        samesite="lax",
+    )
 
 
 def is_legacy_fake_account(user: UserAccount) -> bool:

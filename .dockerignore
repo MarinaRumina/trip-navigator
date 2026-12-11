@@ -1,0 +1,44 @@
+# Git & IDE
+.git
+.gitignore
+.vscode
+.idea
+.agent
+.DS_Store
+
+# Secrets & Environment Variables (NEVER baked into Docker image)
+.env
+.env.*
+!.env.example
+!.env.deploy.example
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+
+# Runtime Data, SQLite WAL, Backups & Logs
+data/
+backend/data/
+backups/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.bak
+
+# Local Dependencies & Build Artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+*.tsbuildinfo
+
+# Generated Static Docs
+docs/generated/

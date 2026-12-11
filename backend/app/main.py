@@ -33,6 +33,7 @@ from app.routers import (
 )
 from app.services.notifications import morning_briefing_scheduler_loop
 from app.services.place_metadata import infer_wc_and_coffee
+from app.services.spa_static import register_spa_static_routes
 
 INITIAL_SLOVAKIA_PLACES = [
     {
@@ -268,3 +269,6 @@ def serve_uploaded_photo(trip_slug: str, filename: str):
     if not file_path.exists():
         return {"error": "File not found"}
     return FileResponse(file_path)
+
+
+register_spa_static_routes(app)
