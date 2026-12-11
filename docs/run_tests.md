@@ -1,6 +1,6 @@
 # 🧪 Каталог тестов и руководство по запуску (`pytest` & `Vitest`)
 
-Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)**. Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
+Проект **TripPilot** следует строгому подходу **Test-Driven Development (TDD)** с полной сетевой изоляцией внешних API в [`backend/tests/conftest.py`](../backend/tests/conftest.py) (`100%` детерминизм без живых запросов в `OSRM`, `Open-Meteo`, `Nominatim`, `Google API` и `Gemini/Groq` как локально, так и внутри Docker на VPS — полный набор `pytest` выполняется за `~5.5` сек). Каждая бизнес-функция, сервис, роутер, хук и ключевой UI-компонент покрыты автоматическими тестами:
 - **Backend:** 89 модульных и интеграционных тестов (+1 временно пропущенный тест живой рассылки Telegram) на базе `pytest`, `pytest-asyncio` и `httpx.AsyncClient`.
 - **Frontend:** 55 модульных и компонентных тестов на базе `Vitest`, `@testing-library/react` и `jsdom`.
 
