@@ -15,9 +15,10 @@ from app.main import app
 
 @pytest.fixture(autouse=True)
 def isolated_prod_test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Изолирует `TRIPS_DATA_DIR` и `FRONTEND_DIST_DIR` во временной директории для каждого теста."""
+    """Изолирует `TRIPS_DATA_DIR` (при пустом `DATA_DIR`) и `FRONTEND_DIST_DIR` во временной директории для каждого теста."""
     data_dir = tmp_path / "isolated_data"
     data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.delenv("DATA_DIR", raising=False)
     monkeypatch.setenv("TRIPS_DATA_DIR", str(data_dir))
     monkeypatch.delenv("ALLOWED_EMAILS", raising=False)
     _ENGINE_CACHE.clear()

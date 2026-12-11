@@ -15,27 +15,38 @@
    HTTP-стабы, явно выставляют их через `monkeypatch.setenv` / `monkeypatch.setattr` внутри самого теста).
 """
 
+from pathlib import Path
 import urllib.error
 import urllib.request
 import httpx
 from httpx import ASGITransport, MockTransport
 import pytest
 
+from app.database import _ENGINE_CACHE
 from app.services import gemini_agent
 from app.services.elevation_walking import _MEMORY_ELEVATION_CACHE
 from app.services.weather_service import clear_weather_memory_cache
 
 
 @pytest.fixture(autouse=True)
-def isolate_external_network_and_secrets(monkeypatch: pytest.MonkeyPatch):
-    """Блокирует живые внешние HTTP-соединения в тестах, сохраняя работу `ASGITransport` и локальных моков."""
+def isolate_external_network_and_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Изолирует файловую БД каждого теста в уникальный `tmp_path` и блокирует живые внешние HTTP-соединения."""
+    # 0. Гарантируем, что каждый тест по умолчанию стартует с уникальной чистой директорией данных в tmp_path
+    # (даже если извне переданы глобальные ENV контейнера DATA_DIR=/app/data/trips и TRIPS_DATA_DIR=/tmp/test_data).
+    # Модульные фикстуры конкретных тестов, выполняющиеся после conftest, могут свободно переопределить DATA_DIR/TRIPS_DATA_DIR.
+    default_test_data_dir = tmp_path / "_isolated_default_trips"
+    default_test_data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("DATA_DIR", str(default_test_data_dir))
+    monkeypatch.delenv("TRIPS_DATA_DIR", raising=False)
+    _ENGINE_CACHE.clear()
+
     # 1. Очищаем in-memory кэши между тестами, чтобы ответы одного теста не влияли на соседние
     _MEMORY_ELEVATION_CACHE.clear()
     clear_weather_memory_cache()
     gemini_agent._LAST_WORKING_GEMINI_MODEL = None
 
-    # 2. Изолируем внешние API-ключи, которые могли подгрузиться из локального backend/.env при импорте модулей.
-    # Любой тест, проверяющий работу с ключами, задает свои тестовые значения через monkeypatch.setenv(...).
+    # 2. Изолируем внешние API-ключи и списки доступа, которые могли подгрузиться из локального backend/.env.
+    # Любой тест, проверяющий работу с ключами или ALLOWED_EMAILS, задает свои значения через monkeypatch.setenv(...).
     for secret_var in (
         "GEMINI_API_KEY",
         "BACKUP_API_KEY",
@@ -43,6 +54,7 @@ def isolate_external_network_and_secrets(monkeypatch: pytest.MonkeyPatch):
         "TELEGRAM_BOT_TOKEN",
         "TELEGRAM_CHAT_ID",
         "WHATSAPP_WEBHOOK_URL",
+        "ALLOWED_EMAILS",
     ):
         monkeypatch.setenv(secret_var, "")
 
@@ -92,6 +104,12 @@ def isolate_external_network_and_secrets(monkeypatch: pytest.MonkeyPatch):
 
     yield
 
+    for eng in list(_ENGINE_CACHE.values()):
+        try:
+            eng.dispose()
+        except Exception:
+            pass
+    _ENGINE_CACHE.clear()
     _MEMORY_ELEVATION_CACHE.clear()
     clear_weather_memory_cache()
     gemini_agent._LAST_WORKING_GEMINI_MODEL = None

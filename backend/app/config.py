@@ -141,15 +141,18 @@ def get_google_daily_limits() -> dict[str, int]:
 def get_data_root() -> Path:
     """Возвращает корневую директорию хранения всех поездок.
 
-    Читает переменную окружения `TRIPS_DATA_DIR` (или `DATA_DIR`) при каждом вызове,
-    что позволяет изолированно переопределять директорию в одноразовых Docker-контейнерах
-    тестирования (`TRIPS_DATA_DIR=/tmp/test_data`) и модульных тестах `pytest`.
+    Порядок приоритета:
+    1. `DATA_DIR` — основной параметр приложения и всех существующих модульных фикстур `pytest`
+       (`monkeypatch.setenv("DATA_DIR", str(tmp_path / "trips"))`).
+    2. `TRIPS_DATA_DIR` — альтернативный параметр для одноразовых изолированных контейнеров
+       (`docker run --rm -e TRIPS_DATA_DIR=/tmp/test_data ...`), когда `DATA_DIR` не переопределена тестом.
+    3. `DEFAULT_DATA_DIR` (`<project_root>/data/trips`).
     Относительные пути (`./data/trips`) разрешаются относительно `BASE_PROJECT_DIR`.
 
     Returns:
         Path: Абсолютный путь к папке хранения поездок (`data/trips`).
     """
-    env_dir = os.getenv("TRIPS_DATA_DIR") or os.getenv("DATA_DIR")
+    env_dir = (os.getenv("DATA_DIR") or "").strip() or (os.getenv("TRIPS_DATA_DIR") or "").strip()
     if env_dir:
         candidate = Path(env_dir)
         root = (
