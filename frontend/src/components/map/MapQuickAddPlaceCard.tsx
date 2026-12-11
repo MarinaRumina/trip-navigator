@@ -27,6 +27,7 @@ import {
   Plus,
   Sparkles,
   Star,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -67,6 +68,8 @@ export interface MapQuickAddPlaceCardProps {
   allDayNumbers: number[];
   plannedDaysByPlaceId?: Record<string, number[]>;
   onAddExistingPlaceToDay: (placeId: number, targetDay: number) => Promise<void>;
+  onRemovePlaceFromActiveDay?: (placeId: number, stopId?: number | null) => Promise<void>;
+  onSoftDeleteExistingPlace?: (placeId: number) => Promise<void>;
   onOpenExistingPlaceDetails: (placeId: number) => void;
   onCreatePlaceFromMap: (params: {
     name: string;
@@ -120,6 +123,8 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
   allDayNumbers,
   plannedDaysByPlaceId = {},
   onAddExistingPlaceToDay,
+  onRemovePlaceFromActiveDay,
+  onSoftDeleteExistingPlace,
   onOpenExistingPlaceDetails,
   onCreatePlaceFromMap,
   onClose,
@@ -129,9 +134,11 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
     useState<PlaceCategoryCode>("sight");
   const [showWeeklyHours, setShowWeeklyHours] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmDeleteTripOpen, setConfirmDeleteTripOpen] = useState(false);
 
   useEffect(() => {
     setShowWeeklyHours(false);
+    setConfirmDeleteTripOpen(false);
     if (selection.mode === "custom_coords") {
       if (selection.osmSuggestedDetails?.name) {
         setCustomName((prev) => prev || selection.osmSuggestedDetails?.name || "");
@@ -181,6 +188,10 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
         : nativeDetails?.rating ?? null;
     const scheduledDays =
       placeId !== null ? plannedDaysByPlaceId[String(placeId)] || [] : [];
+    const pinStopId =
+      selection.mode === "existing_pin" ? selection.pin.stopId : null;
+    const isInActiveDay =
+      scheduledDays.includes(activeDayNumber) || Boolean(pinStopId);
     const otherDays = allDayNumbers.filter((d) => d !== activeDayNumber);
 
     const handleQuickAddDay = async (dayNum: number) => {
@@ -193,52 +204,78 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
       }
     };
 
+    const handleQuickRemoveFromActiveDay = async () => {
+      if (!placeId || !onRemovePlaceFromActiveDay || submitting) return;
+      setSubmitting(true);
+      try {
+        await onRemovePlaceFromActiveDay(placeId, pinStopId);
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    const handleQuickSoftDeleteFromTrip = async () => {
+      if (!placeId || !onSoftDeleteExistingPlace || submitting) return;
+      if (scheduledDays.length > 0 && !confirmDeleteTripOpen) {
+        setConfirmDeleteTripOpen(true);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onSoftDeleteExistingPlace(placeId);
+        setConfirmDeleteTripOpen(false);
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
     return (
       <div
         data-testid="map-option-quick-assign-card"
-        className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 space-y-2.5 text-xs"
+        className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 pe-10 space-y-2.5 text-xs"
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-sm text-foreground break-words">
-                {title}
+        {/* Крестик закрытия плашки строго в правом верхнем углу (top-2 end-2) */}
+        <button
+          type="button"
+          data-testid="close-map-quick-card-btn"
+          aria-label="Закрыть попап пина"
+          onClick={onClose}
+          className="absolute top-2 end-2 p-1.5 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+
+        <div className="min-w-0 space-y-1">
+          <div className="font-bold text-sm text-foreground leading-snug break-words">
+            {title}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-muted-foreground whitespace-nowrap shrink-0">
+              {CITY_CATEGORIES_META[primaryCat]?.labelRu || primaryCat}
+            </span>
+            {typeof ratingVal === "number" && ratingVal > 0 && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-bold text-[10px] whitespace-nowrap shrink-0">
+                <Star className="w-2.5 h-2.5 fill-current" />
+                <span>{ratingVal.toFixed(1)}</span>
               </span>
-              <span className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-muted-foreground">
-                {CITY_CATEGORIES_META[primaryCat]?.labelRu || primaryCat}
+            )}
+            {scheduledDays.length > 0 && (
+              <span
+                data-testid="map-popup-planned-days-badge"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold whitespace-nowrap shrink-0"
+              >
+                <CalendarCheck className="w-2.5 h-2.5" />
+                <span>
+                  В плане: {scheduledDays.map((d) => `Д${d}`).join(", ")}
+                </span>
               </span>
-              {typeof ratingVal === "number" && ratingVal > 0 && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-bold text-[10px]">
-                  <Star className="w-2.5 h-2.5 fill-current" />
-                  <span>{ratingVal.toFixed(1)}</span>
-                </span>
-              )}
-              {scheduledDays.length > 0 && (
-                <span
-                  data-testid="map-popup-planned-days-badge"
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold"
-                >
-                  <CalendarCheck className="w-2.5 h-2.5" />
-                  <span>
-                    В плане: {scheduledDays.map((d) => `Д${d}`).join(", ")}
-                  </span>
-                </span>
-              )}
-            </div>
-            {subtitle && (
-              <p className="text-[11px] text-muted-foreground line-clamp-2 break-words">
-                {subtitle}
-              </p>
             )}
           </div>
-          <button
-            type="button"
-            aria-label="Закрыть попап пина"
-            onClick={onClose}
-            className="p-1 rounded-lg bg-surface text-muted-foreground hover:text-foreground shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          {subtitle && (
+            <p className="text-[11px] text-muted-foreground line-clamp-2 break-words">
+              {subtitle}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -249,7 +286,7 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
                 disabled={submitting}
                 data-testid={`quick-assign-pin-day-${activeDayNumber}`}
                 onClick={() => void handleQuickAddDay(activeDayNumber)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-[11px] disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 {submitting ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -266,7 +303,7 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
                   disabled={submitting}
                   data-testid={`quick-assign-pin-day-${d}`}
                   onClick={() => void handleQuickAddDay(d)}
-                  className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-bold text-[11px] disabled:opacity-50"
+                  className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-bold text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3 h-3 text-primary" />
                   <span>Д{d}</span>
@@ -277,7 +314,7 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
                 type="button"
                 data-testid="quick-assign-open-details-btn"
                 onClick={() => onOpenExistingPlaceDetails(placeId)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-semibold ms-auto"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-semibold ms-auto whitespace-nowrap shrink-0"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Детали</span>
@@ -285,6 +322,72 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
             </>
           )}
         </div>
+
+        {/* Нижний ряд удаления (далеко от верхнего правого крестика X): убрать из текущего дня или удалить из поездки */}
+        {placeId !== null &&
+          (Boolean(isInActiveDay && onRemovePlaceFromActiveDay) ||
+            Boolean(onSoftDeleteExistingPlace)) && (
+            <div
+              data-testid="map-quick-card-delete-row"
+              className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-1.5"
+            >
+              {isInActiveDay && onRemovePlaceFromActiveDay && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  data-testid={`quick-card-remove-from-day-${activeDayNumber}`}
+                  onClick={() => void handleQuickRemoveFromActiveDay()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-foreground hover:text-red-500 border border-border font-semibold text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3 h-3 shrink-0" />
+                  <span>Убрать из Д{activeDayNumber}</span>
+                </button>
+              )}
+
+              {onSoftDeleteExistingPlace && !confirmDeleteTripOpen && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  data-testid="quick-card-delete-from-trip-btn"
+                  onClick={() => void handleQuickSoftDeleteFromTrip()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-red-500/10 text-red-500 border border-border font-semibold text-[11px] disabled:opacity-50 ms-auto whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3 h-3 shrink-0" />
+                  <span>Удалить из поездки</span>
+                </button>
+              )}
+
+              {onSoftDeleteExistingPlace && confirmDeleteTripOpen && (
+                <div
+                  data-testid="quick-card-confirm-delete-trip"
+                  className="w-full flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]"
+                >
+                  <span className="text-foreground font-medium">
+                    В плане ({scheduledDays.map((d) => `Д${d}`).join(", ")}). Удалить из поездки?
+                  </span>
+                  <div className="inline-flex items-center gap-1.5 ms-auto">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      data-testid="quick-card-confirm-delete-trip-yes"
+                      onClick={() => void handleQuickSoftDeleteFromTrip()}
+                      className="px-2.5 py-1 rounded-lg bg-red-500 text-primary-foreground font-bold disabled:opacity-50"
+                    >
+                      Да, удалить
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setConfirmDeleteTripOpen(false)}
+                      className="px-2 py-1 rounded-lg bg-surface border border-border text-foreground font-semibold"
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
       </div>
     );
   }

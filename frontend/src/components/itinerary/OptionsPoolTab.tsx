@@ -8,7 +8,7 @@
  * - Включение режима «Поставить точку на карте» (`source = 'map_pin'`) без вызовов внешних API;
  * - Фильтрацию доступных опций дня по мультикатегориям и добавление точки в выбранный День N.
  */
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CalendarCheck,
   Eye,
@@ -42,6 +42,8 @@ export interface OptionsPoolTabProps {
   allPlaces: Place[];
   plannedPlaceIds: Set<number>;
   plannedDaysByPlaceId?: Record<string, number[]>;
+  selectedPlaceId?: number | null;
+  isActiveTab?: boolean;
   isMapPinPlacementMode: boolean;
   isAutoGrouping?: boolean;
   onToggleMapPinPlacementMode: () => void;
@@ -71,6 +73,8 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
   allPlaces,
   plannedPlaceIds,
   plannedDaysByPlaceId = {},
+  selectedPlaceId = null,
+  isActiveTab = true,
   isMapPinPlacementMode,
   isAutoGrouping = false,
   onToggleMapPinPlacementMode,
@@ -96,6 +100,7 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
   );
   const [busyPlaceId, setBusyPlaceId] = useState<number | null>(null);
   const [showDeletedPlaces, setShowDeletedPlaces] = useState(false);
+  const optionCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
   const handleQueryChange = async (nextVal: string) => {
     setSearchQuery(nextVal);
@@ -150,12 +155,26 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
   };
 
   const filteredPool = poolSource.filter((pl) => {
+    // Выбранная на карте точка ВСЕГДА гарантированно присутствует в списке «Пула опций»,
+    // даже если сейчас включен фильтр «Скрыть уже в плане» или выбрана другая категория!
+    if (selectedPlaceId !== null && pl.id === selectedPlaceId) {
+      return true;
+    }
     const scheduledDays = resolveScheduledDays(pl.id);
     if (hideAlreadyPlanned && scheduledDays.length > 0) return false;
     if (selectedCategory === "all") return true;
     const cats = extractPlaceCategories(pl);
     return cats.includes(selectedCategory);
   });
+
+  // Автопрокрутка к выбранной на карте точке в «Пуле опций» (и в фоне, и при переключении вкладки)
+  useEffect(() => {
+    if (selectedPlaceId === null) return;
+    const el = optionCardRefs.current[selectedPlaceId];
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [selectedPlaceId, isActiveTab, filteredPool.length]);
 
   return (
     <div data-testid="city-options-pool-tab" className="p-3 space-y-3">
@@ -346,65 +365,103 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
           filteredPool.map((place) => {
             const cats = extractPlaceCategories(place);
             const scheduledDays = resolveScheduledDays(place.id);
+            const isSelected =
+              selectedPlaceId !== null && place.id === selectedPlaceId;
             return (
               <div
                 key={place.id}
+                ref={(node) => {
+                  optionCardRefs.current[place.id] = node;
+                }}
                 data-testid={`option-card-${place.id}`}
-                className="p-2.5 rounded-xl bg-card border border-border flex items-center justify-between gap-2"
+                className={`p-3 rounded-xl border transition-colors space-y-2 ${
+                  isSelected
+                    ? "ring-2 ring-primary bg-primary/5 border-primary"
+                    : "bg-card border-border"
+                }`}
               >
+                {/* Строка 1: Название места на полную ширину (многострочное, без truncate и без кнопок справа) */}
                 <button
                   type="button"
+                  data-testid={`option-select-title-${place.id}`}
                   onClick={() => onSelectOptionPlace(place)}
-                  className="min-w-0 flex-1 text-start space-y-1"
+                  className="w-full block text-start space-y-1"
                 >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold text-foreground truncate">
-                      {place.name}
-                    </span>
-                    {scheduledDays.length > 0 && (
-                      <span
-                        data-testid={`planned-days-badge-${place.id}`}
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold shrink-0"
-                      >
-                        <CalendarCheck className="w-2.5 h-2.5" />
-                        <span>
-                          В плане: {scheduledDays.map((d) => `Д${d}`).join(", ")}
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
-                    {cats.map((c) => (
-                      <span
-                        key={c}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-surface border border-border text-foreground"
-                      >
-                        <CategorySvgIcon category={c} className="w-3 h-3" />
-                        <span>{CITY_CATEGORIES_META[c]?.labelRu || c}</span>
-                      </span>
-                    ))}
-                    {place.planned_duration_min ? (
-                      <span>• {place.planned_duration_min} мин</span>
-                    ) : null}
+                  <div
+                    data-testid={`option-title-${place.id}`}
+                    className="w-full text-xs font-semibold leading-snug break-words text-foreground hover:text-primary"
+                  >
+                    {place.name}
                   </div>
                   {place.user_notes && (
-                    <p className="text-[11px] text-muted-foreground truncate">
+                    <p className="text-[11px] text-muted-foreground line-clamp-2 break-words">
                       {place.user_notes}
                     </p>
                   )}
                 </button>
 
-                <div className="flex flex-col items-end gap-1 shrink-0">
-                  <div className="inline-flex items-center gap-1">
+                {/* Строка 2: Бейджи категорий, «В плане: Д1...» и кнопки действий ниже заголовка */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+                  <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                    {scheduledDays.length > 0 && (
+                      <span
+                        data-testid={`planned-days-badge-${place.id}`}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold whitespace-nowrap shrink-0"
+                      >
+                        <CalendarCheck className="w-2.5 h-2.5 shrink-0" />
+                        <span>
+                          В плане: {scheduledDays.map((d) => `Д${d}`).join(", ")}
+                        </span>
+                      </span>
+                    )}
+                    {cats.map((c) => (
+                      <span
+                        key={c}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-surface border border-border text-foreground whitespace-nowrap shrink-0"
+                      >
+                        <CategorySvgIcon category={c} className="w-3 h-3 shrink-0" />
+                        <span>{CITY_CATEGORIES_META[c]?.labelRu || c}</span>
+                      </span>
+                    ))}
+                    {place.planned_duration_min ? (
+                      <span className="whitespace-nowrap shrink-0">
+                        • {place.planned_duration_min} мин
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1 ms-auto">
                     <button
                       type="button"
                       data-testid={`add-option-to-day-${place.id}`}
                       onClick={() => onAddPlaceToDay(place.id, dayNumber)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface hover:bg-accent hover:text-accent-foreground text-primary border border-border text-xs font-semibold transition-colors"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-surface hover:bg-accent hover:text-accent-foreground text-primary border border-border text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
                       <span>В Д{dayNumber}</span>
                     </button>
+
+                    {allDayNumbers.length > 1 && (
+                      <select
+                        aria-label={`Выбрать день для ${place.name}`}
+                        data-testid={`add-option-select-day-${place.id}`}
+                        value=""
+                        onChange={(e) => {
+                          const targetDay = Number(e.target.value);
+                          if (targetDay) {
+                            void onAddPlaceToDay(place.id, targetDay);
+                          }
+                        }}
+                        className="bg-surface text-muted-foreground hover:text-foreground border border-border rounded-lg px-1.5 py-1 text-[10px] font-semibold whitespace-nowrap shrink-0"
+                      >
+                        <option value="">Другой день...</option>
+                        {allDayNumbers.map((d) => (
+                          <option key={d} value={d}>
+                            + В День {d}
+                          </option>
+                        ))}
+                      </select>
+                    )}
 
                     {onSoftDeletePlace && (
                       <button
@@ -414,7 +471,10 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
                         title="Удалить место из Пула опций поездки"
                         aria-label={`Удалить ${place.name} из поездки`}
                         onClick={async () => {
-                          if (scheduledDays.length > 0 && confirmDeletePlaceId !== place.id) {
+                          if (
+                            scheduledDays.length > 0 &&
+                            confirmDeletePlaceId !== place.id
+                          ) {
                             setConfirmDeletePlaceId(place.id);
                             return;
                           }
@@ -426,7 +486,7 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
                             setBusyPlaceId(null);
                           }
                         }}
-                        className="p-1.5 rounded-xl bg-surface hover:bg-muted text-muted-foreground hover:text-red-500 border border-border transition-colors disabled:opacity-50"
+                        className="p-1.5 rounded-xl bg-surface hover:bg-muted text-muted-foreground hover:text-red-500 border border-border transition-colors disabled:opacity-50 shrink-0"
                       >
                         {busyPlaceId === place.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -436,61 +496,39 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
                       </button>
                     )}
                   </div>
+                </div>
 
-                  {confirmDeletePlaceId === place.id && onSoftDeletePlace && (
-                    <div
-                      data-testid={`confirm-delete-planned-option-${place.id}`}
-                      className="flex items-center gap-1 text-[10px]"
-                    >
-                      <button
-                        type="button"
-                        disabled={busyPlaceId === place.id}
-                        data-testid={`confirm-delete-option-yes-${place.id}`}
-                        onClick={async () => {
-                          setBusyPlaceId(place.id);
-                          try {
-                            await onSoftDeletePlace(place);
-                            setConfirmDeletePlaceId(null);
-                          } finally {
-                            setBusyPlaceId(null);
-                          }
-                        }}
-                        className="px-2 py-0.5 rounded-md bg-red-500 text-primary-foreground font-bold"
-                      >
-                        Убрать из {scheduledDays.map((d) => `Д${d}`).join(", ")} и удалить
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeletePlaceId(null)}
-                        className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-muted-foreground"
-                      >
-                        Отмена
-                      </button>
-                    </div>
-                  )}
-
-                  {allDayNumbers.length > 1 && (
-                    <select
-                      aria-label={`Выбрать день для ${place.name}`}
-                      data-testid={`add-option-select-day-${place.id}`}
-                      value=""
-                      onChange={(e) => {
-                        const targetDay = Number(e.target.value);
-                        if (targetDay) {
-                          void onAddPlaceToDay(place.id, targetDay);
+                {confirmDeletePlaceId === place.id && onSoftDeletePlace && (
+                  <div
+                    data-testid={`confirm-delete-planned-option-${place.id}`}
+                    className="w-full flex flex-wrap items-center justify-end gap-1.5 pt-1 text-[10px]"
+                  >
+                    <button
+                      type="button"
+                      disabled={busyPlaceId === place.id}
+                      data-testid={`confirm-delete-option-yes-${place.id}`}
+                      onClick={async () => {
+                        setBusyPlaceId(place.id);
+                        try {
+                          await onSoftDeletePlace(place);
+                          setConfirmDeletePlaceId(null);
+                        } finally {
+                          setBusyPlaceId(null);
                         }
                       }}
-                      className="bg-surface text-muted-foreground hover:text-foreground border border-border rounded-lg px-1.5 py-0.5 text-[10px] font-semibold"
+                      className="px-2 py-1 rounded-md bg-red-500 text-primary-foreground font-bold"
                     >
-                      <option value="">Другой день...</option>
-                      {allDayNumbers.map((d) => (
-                        <option key={d} value={d}>
-                          + В День {d}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                      Убрать из {scheduledDays.map((d) => `Д${d}`).join(", ")} и удалить
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeletePlaceId(null)}
+                      className="px-2 py-1 rounded-md bg-surface border border-border text-muted-foreground font-semibold"
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })

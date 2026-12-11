@@ -60,7 +60,12 @@ export interface MapViewportProps {
   plannedDaysByPlaceId?: Record<string, number[]>;
   allDayNumbers?: number[];
   onQuickAddOptionToDay?: (placeId: number, dayNum: number) => Promise<void>;
-      onCreatePlaceFromMap?: (params: {
+  onQuickRemovePlaceFromActiveDay?: (
+    placeId: number,
+    stopId?: number | null
+  ) => Promise<void>;
+  onQuickSoftDeletePlace?: (placeId: number) => Promise<void>;
+  onCreatePlaceFromMap?: (params: {
     name: string;
     lat: number;
     lng: number;
@@ -109,6 +114,8 @@ export const MapViewport: React.FC<MapViewportProps> = ({
   plannedDaysByPlaceId = {},
   allDayNumbers = [1],
   onQuickAddOptionToDay,
+  onQuickRemovePlaceFromActiveDay,
+  onQuickSoftDeletePlace,
   onCreatePlaceFromMap,
   onOpenOptionDetails,
   onDismissQuickOption,
@@ -180,6 +187,20 @@ export const MapViewport: React.FC<MapViewportProps> = ({
           onAddExistingPlaceToDay={async (placeId, targetDay) => {
             await onQuickAddOptionToDay?.(placeId, targetDay);
           }}
+          onRemovePlaceFromActiveDay={
+            onQuickRemovePlaceFromActiveDay
+              ? async (placeId, stopId) => {
+                  await onQuickRemovePlaceFromActiveDay(placeId, stopId);
+                }
+              : undefined
+          }
+          onSoftDeleteExistingPlace={
+            onQuickSoftDeletePlace
+              ? async (placeId) => {
+                  await onQuickSoftDeletePlace(placeId);
+                }
+              : undefined
+          }
           onOpenExistingPlaceDetails={(placeId) => {
             onOpenOptionDetails?.(placeId);
           }}

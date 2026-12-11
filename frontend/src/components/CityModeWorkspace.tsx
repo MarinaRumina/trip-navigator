@@ -504,6 +504,66 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     }
   };
 
+  const handleRemovePlaceFromActiveDay = async (
+    placeId: number,
+    explicitStopId?: number | null
+  ) => {
+    const dayStops = dayContext?.stops || [];
+    const targetStop =
+      (explicitStopId
+        ? dayStops.find((s) => s.id === explicitStopId)
+        : null) ||
+      dayStops.find(
+        (s) =>
+          s.place_id === placeId &&
+          s.stop_role !== "anchor_start" &&
+          s.stop_role !== "anchor_end"
+      ) ||
+      dayStops.find((s) => s.place_id === placeId);
+
+    if (!targetStop) {
+      onNotify(`Эта точка не стоит в маршруте Дня ${activeDayNumber}`);
+      return;
+    }
+
+    try {
+      const next = await deleteCityDayStop(
+        trip.slug,
+        activeDayNumber,
+        targetStop.id
+      );
+      setDayContext(next);
+      setQuickMapSelection(null);
+      await loadDaysAndBookings();
+      onNotify(`Точка убрана из маршрута Дня ${activeDayNumber}`);
+    } catch (e) {
+      onNotify(
+        `Не удалось убрать точку из дня: ${extractApiErrorMessage(e)}`
+      );
+    }
+  };
+
+  const handleSoftDeletePlaceById = async (placeId: number) => {
+    const pl = placesById[placeId];
+    if (pl) {
+      await handleSoftDeletePlace(pl);
+      return;
+    }
+    try {
+      await patchCityPlace(trip.slug, placeId, { is_deleted: true });
+      if (selectedPlaceId === placeId) setSelectedPlaceId(null);
+      if (detailPlaceId === placeId) setDetailPlaceId(null);
+      setQuickMapSelection(null);
+      await onRefreshPlacesAndTrips();
+      await loadDayContext();
+      await loadDaysAndBookings();
+      await loadDeletedPlaces();
+      onNotify("Место удалено из поездки");
+    } catch (e) {
+      onNotify(`Не удалось удалить место: ${extractApiErrorMessage(e)}`);
+    }
+  };
+
   const handleSoftDeletePlace = async (targetPlace: Place) => {
     try {
       await patchCityPlace(trip.slug, targetPlace.id, { is_deleted: true });
@@ -935,7 +995,11 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto">
-              {activePlannerTab === "timeline" ? (
+              {/* Обе вкладки постоянно смонтированы в DOM (переключение через hidden), чтобы подсветка и позиция прокрутки мгновенно выставлялись при клике на карту без смены активной вкладки! */}
+              <div
+                data-testid="planner-pane-timeline"
+                className={activePlannerTab === "timeline" ? "block" : "hidden"}
+              >
                 <CityDayTimelineTab
                   dayNumber={activeDayNumber}
                   allDayNumbers={allDayNumbers}
@@ -949,6 +1013,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                   placesById={placesById}
                   availableViaCandidates={Object.values(placesById)}
                   selectedPlaceId={selectedPlaceId}
+                  isActiveTab={activePlannerTab === "timeline"}
                   onChangeDayStartTime={async (t) => {
                     const next = await patchCityDayMeta(
                       trip.slug,
@@ -1079,7 +1144,12 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                     }
                   }}
                 />
-              ) : (
+              </div>
+
+              <div
+                data-testid="planner-pane-pool"
+                className={activePlannerTab === "pool" ? "block" : "hidden"}
+              >
                 <OptionsPoolTab
                   dayNumber={activeDayNumber}
                   allDayNumbers={allDayNumbers}
@@ -1089,6 +1159,8 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                   plannedDaysByPlaceId={
                     dayContext?.planned_days_by_place_id || {}
                   }
+                  selectedPlaceId={selectedPlaceId}
+                  isActiveTab={activePlannerTab === "pool"}
                   isMapPinPlacementMode={isMapPinPlacementMode}
                   isAutoGrouping={isAutoGrouping}
                   onToggleMapPinPlacementMode={() =>
@@ -1109,7 +1181,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                   onSoftDeletePlace={handleSoftDeletePlace}
                   onRestoreDeletedPlace={handleRestoreDeletedPlace}
                 />
-              )}
+              </div>
             </div>
           </aside>
         )}
@@ -1152,6 +1224,8 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
             plannedDaysByPlaceId={dayContext?.planned_days_by_place_id || {}}
             allDayNumbers={allDayNumbers}
             onQuickAddOptionToDay={handleAddOptionToTargetDay}
+            onQuickRemovePlaceFromActiveDay={handleRemovePlaceFromActiveDay}
+            onQuickSoftDeletePlace={handleSoftDeletePlaceById}
             onCreatePlaceFromMap={handleCreatePlaceFromMapCard}
             onOpenOptionDetails={(pid) => {
               setQuickMapSelection(null);
@@ -1194,6 +1268,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
         tripSlug={trip.slug}
         place={detailPlace}
         baseCurrency={trip.base_currency}
+        activeDayNumber={activeDayNumber}
         scheduledDays={
           detailPlace
             ? dayContext?.planned_days_by_place_id?.[String(detailPlace.id)] || []
@@ -1204,6 +1279,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
           onPlaceUpdatedInList(updated);
           void loadDayContext();
         }}
+        onRemoveFromActiveDay={(pl) => handleRemovePlaceFromActiveDay(pl.id)}
         onSoftDeletePlace={handleSoftDeletePlace}
         onTimelineRefreshNeeded={async () => {
           await onRefreshPlacesAndTrips();
