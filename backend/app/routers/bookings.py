@@ -53,7 +53,7 @@ from app.services.oauth_crypto import decrypt_refresh_token
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/bookings", tags=["Bookings"])
 
-VALID_BOOKING_TYPES = {"accommodation", "flight", "train", "ferry", "event_ticket", "other"}
+VALID_BOOKING_TYPES = {"accommodation", "flight", "train", "ferry", "car_rental", "event_ticket", "other"}
 VALID_BOOKING_STATUSES = {"confirmed", "draft", "cancelled"}
 
 
@@ -88,6 +88,15 @@ def _save_parsed_booking(
         except (TypeError, ValueError):
             lat_val, lng_val = None, None
 
+    dropoff_lat_val: float | None = None
+    dropoff_lng_val: float | None = None
+    if parsed.get("dropoff_lat") is not None and parsed.get("dropoff_lng") is not None:
+        try:
+            dropoff_lat_val = float(parsed["dropoff_lat"])
+            dropoff_lng_val = float(parsed["dropoff_lng"])
+        except (TypeError, ValueError):
+            dropoff_lat_val, dropoff_lng_val = None, None
+
     record = Booking(
         booking_type=b_type,
         status=b_status,
@@ -96,10 +105,15 @@ def _save_parsed_booking(
         title=str(parsed["title"]).strip(),
         confirmation_code=str(parsed.get("confirmation_code") or "").strip() or None,
         provider_name=str(parsed.get("provider_name") or "").strip() or None,
-        address=str(parsed.get("address") or "").strip() or None,
+        address=str(parsed.get("address") or parsed.get("pickup_location") or "").strip() or None,
         lat=lat_val,
         lng=lng_val,
         google_place_id=str(parsed.get("google_place_id") or "").strip() or None,
+        terminal=str(parsed.get("terminal") or "").strip() or None,
+        pickup_location=str(parsed.get("pickup_location") or "").strip() or None,
+        dropoff_location=str(parsed.get("dropoff_location") or "").strip() or None,
+        dropoff_lat=dropoff_lat_val,
+        dropoff_lng=dropoff_lng_val,
         start_datetime=str(parsed["start_datetime"]).strip(),
         end_datetime=str(parsed.get("end_datetime") or "").strip() or None,
         price_amount=price_val,

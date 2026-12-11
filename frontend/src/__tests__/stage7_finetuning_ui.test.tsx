@@ -440,9 +440,8 @@ describe("Этап 7 Fine-tuning UI", () => {
     );
 
     expect(DEFAULT_ENABLED_CITY_LAYERS.luggage).toBe(false);
-    expect(screen.getByTestId("day-active-hotel-btn")).toHaveTextContent(
-      "Harbor Hotel"
-    );
+    // В Этапе 12 дублирующая кнопка отеля удалена из CityDayTopBar (перенесена в HeaderBar перед «Где машина?»)
+    expect(screen.queryByTestId("day-active-hotel-btn")).toBeNull();
     expect(screen.getByTestId("open-city-imports-modal-btn")).toHaveTextContent(
       "Импорт"
     );

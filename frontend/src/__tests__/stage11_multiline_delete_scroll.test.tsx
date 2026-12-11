@@ -365,10 +365,10 @@ describe("Этап 11 — Многострочные заголовки без t
       />
     );
 
-    // Крестик закрытия находится строго в правом верхнем углу (top-2 end-2), отдельно от нижнего ряда удаления
+    // Крестик закрытия находится строго в правом верхнем углу (top-2.5 end-2.5), отдельно от нижнего ряда удаления
     const closeCardBtn = screen.getByTestId("close-map-quick-card-btn");
     const cardDeleteRow = screen.getByTestId("map-quick-card-delete-row");
-    expect(closeCardBtn).toHaveClass("top-2", "end-2");
+    expect(closeCardBtn).toHaveClass("top-2.5", "end-2.5");
     expect(cardDeleteRow).not.toContainElement(closeCardBtn);
 
     fireEvent.click(screen.getByTestId("quick-card-remove-from-day-1"));

@@ -188,6 +188,7 @@ export interface CityDayStop {
   day_id: number;
   place_id: number | null;
   booking_id: number | null;
+  booking_type?: BookingItem["booking_type"] | null;
   title: string;
   lat: number;
   lng: number;
@@ -317,6 +318,7 @@ export interface BookingItem {
     | "flight"
     | "train"
     | "ferry"
+    | "car_rental"
     | "event_ticket"
     | "other";
   status: "confirmed" | "draft" | "cancelled";
@@ -327,6 +329,11 @@ export interface BookingItem {
   address: string | null;
   lat: number | null;
   lng: number | null;
+  terminal?: string | null;
+  pickup_location?: string | null;
+  dropoff_location?: string | null;
+  dropoff_lat?: number | null;
+  dropoff_lng?: number | null;
   start_datetime: string;
   end_datetime: string | null;
   price_amount: number | null;

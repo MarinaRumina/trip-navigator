@@ -64,7 +64,10 @@ import {
 } from "../utils/cityLayerFilters";
 import { CityDayTimelineTab } from "./itinerary/CityDayTimelineTab";
 import { CityDayTopBar } from "./itinerary/CityDayTopBar";
-import { ResolvedDayStayOption } from "./itinerary/DayHotelQuickPopover";
+import {
+  HeaderHotelQuickContext,
+  ResolvedDayStayOption,
+} from "./itinerary/DayHotelQuickPopover";
 import { OptionsPoolTab } from "./itinerary/OptionsPoolTab";
 import { TripImportsAndMembersModal } from "./itinerary/TripImportsAndMembersModal";
 import { CityCameraFocusRequest } from "./map/LeafletCityMapAdapter";
@@ -87,6 +90,7 @@ export interface CityModeWorkspaceProps {
   onRefreshPlacesAndTrips: () => Promise<void>;
   onPlaceUpdatedInList: (updated: Place) => void;
   onOpenTripSettingsModal?: () => void;
+  onHeaderHotelContextChange?: (ctx: HeaderHotelQuickContext | null) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -110,6 +114,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   onRefreshPlacesAndTrips,
   onPlaceUpdatedInList,
   onOpenTripSettingsModal,
+  onHeaderHotelContextChange,
   onNotify,
 }) => {
   const [publicConfig, setPublicConfig] = useState<PublicClientConfig | null>(
@@ -909,6 +914,40 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       onNotify(`Не удалось добавить место: ${(e as Error).message}`);
     }
   };
+
+  const activeDaySummaryForHeader = useMemo(
+    () => days.find((d) => d.day_number === activeDayNumber) || null,
+    [days, activeDayNumber]
+  );
+
+  const focusHotelHandlerRef = useRef(handleFocusHotelOnMapAndDetails);
+  focusHotelHandlerRef.current = handleFocusHotelOnMapAndDetails;
+  const addHotelHandlerRef = useRef(handleAddHotelToCurrentDay);
+  addHotelHandlerRef.current = handleAddHotelToCurrentDay;
+
+  useEffect(() => {
+    if (!onHeaderHotelContextChange) return;
+    onHeaderHotelContextChange({
+      activeDay: activeDaySummaryForHeader,
+      bookings,
+      places: Object.values(placesById),
+      onFocusHotelOnMapAndDetails: (st) => focusHotelHandlerRef.current(st),
+      onAddHotelToCurrentDay: async (st) => {
+        await addHotelHandlerRef.current(st);
+      },
+    });
+  }, [
+    onHeaderHotelContextChange,
+    activeDaySummaryForHeader,
+    bookings,
+    placesById,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onHeaderHotelContextChange?.(null);
+    };
+  }, [onHeaderHotelContextChange]);
 
   const detailPlace = detailPlaceId ? placesById[detailPlaceId] || null : null;
 

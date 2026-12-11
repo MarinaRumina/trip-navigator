@@ -1,16 +1,27 @@
 /**
- * Умная кнопка-поповер активного жилья на дату выбранного Дня N (`DayHotelQuickPopover`).
+ * Умная кнопка-поповер навигации к активному жилью (`DayHotelQuickPopover`).
  *
- * Логика определения активного отеля строго по дате `trip_date` из подтвержденных броней `accommodation`:
- * - Обычный день проживания (`checkIn <= D < checkOut` без утреннего переезда): единый активный отель;
- * - День переезда между двумя объектами жилья (`morningStay.id !== eveningStay.id`): показывает оба варианта
- *   («Утро / Выезд: {Отель 1}» и «Вечер / Заселение: {Отель 2}»);
- * - Последний день выезда (`checkOut === D`, нового заселения нет): утренний отель выезда.
+ * Размещается в верхней шапке приложения (`HeaderBar`) непосредственно перед кнопкой «Где машина?».
+ *
+ * Логика определения релевантного жилья на активный день поездки:
+ * - Обычный день проживания (`checkIn <= D < checkOut` без утреннего переезда): единое активное жилье;
+ * - Последний день выезда (`checkOut === D`, нового заселения нет): утреннее жилье выезда;
+ * - День смены жилья (`morningStay.id !== eveningStay.id`): показывает оба варианта и располагает ПЕРВЫМ
+ *   (и раскрытым/выделенным по умолчанию) наиболее вероятный вариант:
+ *   * если дата дня переезда совпадает с сегодняшней локальной датой И текущее время `< 11:30` утра
+ *     (до выезда / возврата за чемоданами) -> первым идет утреннее жилье («Выезд до HH:MM»), вторым — новое («Заселение после HH:MM»);
+ *   * во всех остальных случаях (после `11:30`, вечером или при предварительном планировании маршрута в другую дату) ->
+ *     первым идет новое жилье («Заселение после HH:MM»), вторым — утреннее («Выезд до HH:MM»).
+ *
+ * Выбор способа добраться в 1 клик (от текущего GPS телефона через Google Maps):
+ * - `Пешком` (`Footprints`, `travelmode=walking`),
+ * - `Транспорт` (`TrainFront`, `travelmode=transit`),
+ * - `Машина / Такси` (`CarTaxiFront`, `travelmode=driving`),
+ * плюс компактные вторичные ссылки `Показать на карте` и `+ В маршрут дня`.
  *
  * Позиционирование (защита от обрезки у левого/правого края экрана):
  * - Рендерится через `createPortal(..., document.body)` с `position: fixed` и высоким `z-index` поверх панелей карты;
- * - Горизонтальная координата `left` вычисляется по `getBoundingClientRect()` кнопки-триггера с учетом LTR/RTL
- *   и жестко зажимается внутри вьюпорта: `Math.max(12, Math.min(desiredLeft, viewportWidth - popoverWidth - 12))`.
+ * - Горизонтальная координата `left` жестко зажимается внутри вьюпорта (`12px` от краев в LTR и RTL).
  */
 import React, {
   useCallback,
@@ -23,15 +34,18 @@ import React, {
 import { createPortal } from "react-dom";
 import {
   BedDouble,
-  ChevronDown,
+  CarTaxiFront,
+  Footprints,
   MapPin,
-  Navigation,
   Plus,
+  TrainFront,
   X,
 } from "lucide-react";
-import { Place } from "../../types";
+import { Place, SupportedLocale } from "../../types";
 import { BookingItem, CityTripDaySummary } from "../../types/cityMode";
 import { extractPlaceCategories } from "../../utils/cityLayerFilters";
+
+export type HotelDirectTravelMode = "walking" | "transit" | "driving";
 
 export interface ResolvedDayStayOption {
   role: "single" | "morning_checkout" | "evening_checkin";
@@ -40,8 +54,17 @@ export interface ResolvedDayStayOption {
   matchedPlace: Place | null;
 }
 
+export interface HeaderHotelQuickContext {
+  activeDay: CityTripDaySummary | null;
+  bookings: BookingItem[];
+  places: Place[];
+  onFocusHotelOnMapAndDetails: (stay: ResolvedDayStayOption) => void;
+  onAddHotelToCurrentDay: (stay: ResolvedDayStayOption) => Promise<void>;
+}
+
 const VIEWPORT_PADDING_PX = 12;
-const TARGET_POPOVER_WIDTH_PX = 320;
+const TARGET_POPOVER_WIDTH_PX = 352;
+const CHANGEOVER_MORNING_CUTOFF_MINUTES = 11 * 60 + 30; // 11:30 локального времени
 
 /**
  * Вычисляет безопасные координаты `{ top, left, width }` для `position: fixed` поповера,
@@ -84,18 +107,36 @@ export function computeClampedPopoverPosition(params: {
   };
 }
 
-/** Определяет активное жилье (один или два отеля в день смены жилья) строго по календарной дате дня `dayDate`. */
+function formatLocalIsoDate(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function extractTimeHhmm(isoDatetime?: string | null): string | null {
+  const raw = (isoDatetime || "").trim();
+  if (!raw.includes("T")) return null;
+  const hhmm = raw.split("T")[1]?.slice(0, 5) || "";
+  if (!/^\d{2}:\d{2}$/.test(hhmm) || hhmm === "00:00" || hhmm === "23:59") {
+    return null;
+  }
+  return hhmm;
+}
+
+/**
+ * Определяет активное жилье (один или два варианта в день смены жилья с приоритетной сортировкой по времени суток)
+ * по календарной дате активного дня `day.trip_date` (с безопасным фоллбэком на текущую дату или первую подтвержденную бронь).
+ */
 export function resolveActiveStaysForDay(
   day: Pick<
     CityTripDaySummary,
     "trip_date" | "start_booking_id" | "end_booking_id"
   > | null,
   bookings: BookingItem[],
-  places: Place[]
+  places: Place[],
+  now: Date = new Date()
 ): ResolvedDayStayOption[] {
-  if (!day?.trip_date) return [];
-  const dStr = day.trip_date.slice(0, 10);
-
   const confirmedStays = bookings.filter(
     (b) => b.booking_type === "accommodation" && b.status === "confirmed"
   );
@@ -135,6 +176,9 @@ export function resolveActiveStaysForDay(
     );
   };
 
+  const localTodayStr = formatLocalIsoDate(now);
+  const dStr = day?.trip_date ? day.trip_date.slice(0, 10) : localTodayStr;
+
   let morningStay: BookingItem | null = null;
   let eveningStay: BookingItem | null = null;
 
@@ -150,30 +194,54 @@ export function resolveActiveStaysForDay(
   }
 
   // Дополнительный фоллбэк по start_booking_id / end_booking_id дня, если они указывают на accommodation
-  if (!morningStay && day.start_booking_id) {
+  if (!morningStay && day?.start_booking_id) {
     const byId = confirmedStays.find((b) => b.id === day.start_booking_id);
     if (byId) morningStay = byId;
   }
-  if (!eveningStay && day.end_booking_id) {
+  if (!eveningStay && day?.end_booking_id) {
     const byId = confirmedStays.find((b) => b.id === day.end_booking_id);
     if (byId) eveningStay = byId;
   }
 
-  if (morningStay && eveningStay && morningStay.id !== eveningStay.id) {
+  // Если дни еще загружаются (day === null), но подтвержденные брони жилья в поездке уже есть — отдаем первое жилье
+  if (!morningStay && !eveningStay && !day) {
+    const fallbackBk = confirmedStays[0];
+    const cinTime = extractTimeHhmm(fallbackBk.start_datetime);
     return [
       {
-        role: "morning_checkout",
-        roleLabel: "Утро / Выезд",
-        booking: morningStay,
-        matchedPlace: findMatchingPlace(morningStay),
-      },
-      {
-        role: "evening_checkin",
-        roleLabel: "Вечер / Заселение",
-        booking: eveningStay,
-        matchedPlace: findMatchingPlace(eveningStay),
+        role: "single",
+        roleLabel: cinTime ? `Заселение после ${cinTime}` : "Подтвержденное жилье",
+        booking: fallbackBk,
+        matchedPlace: findMatchingPlace(fallbackBk),
       },
     ];
+  }
+
+  if (morningStay && eveningStay && morningStay.id !== eveningStay.id) {
+    const coutTime = extractTimeHhmm(morningStay.end_datetime);
+    const cinTime = extractTimeHhmm(eveningStay.start_datetime);
+
+    const morningOpt: ResolvedDayStayOption = {
+      role: "morning_checkout",
+      roleLabel: coutTime ? `Выезд до ${coutTime}` : "Утро / Выезд",
+      booking: morningStay,
+      matchedPlace: findMatchingPlace(morningStay),
+    };
+    const eveningOpt: ResolvedDayStayOption = {
+      role: "evening_checkin",
+      roleLabel: cinTime ? `Заселение после ${cinTime}` : "Вечер / Заселение",
+      booking: eveningStay,
+      matchedPlace: findMatchingPlace(eveningStay),
+    };
+
+    const currentLocalMinutes = now.getHours() * 60 + now.getMinutes();
+    const isMorningOfChangeoverToday =
+      dStr === localTodayStr &&
+      currentLocalMinutes < CHANGEOVER_MORNING_CUTOFF_MINUTES;
+
+    return isMorningOfChangeoverToday
+      ? [morningOpt, eveningOpt]
+      : [eveningOpt, morningOpt];
   }
 
   const single = eveningStay || morningStay;
@@ -181,20 +249,29 @@ export function resolveActiveStaysForDay(
 
   const cout = (single.end_datetime || "").slice(0, 10);
   const isCheckoutOnly = !eveningStay && Boolean(morningStay) && cout === dStr;
+  const coutTime = extractTimeHhmm(single.end_datetime);
+  const cinTime = extractTimeHhmm(single.start_datetime);
 
   return [
     {
       role: isCheckoutOnly ? "morning_checkout" : "single",
-      roleLabel: isCheckoutOnly ? "Утро / Выезд" : "Жилье на эту дату",
+      roleLabel: isCheckoutOnly
+        ? coutTime
+          ? `Выезд до ${coutTime}`
+          : "Утро / Выезд"
+        : cinTime
+        ? `Заселение после ${cinTime}`
+        : "Жилье на эту дату",
       booking: single,
       matchedPlace: findMatchingPlace(single),
     },
   ];
 }
 
-/** Строит прямую ссылку навигации Google Maps от текущего GPS телефона к отелю. */
+/** Строит прямую ссылку навигации Google Maps от текущего GPS телефона к жилью выбранным способом передвижения. */
 export function buildHotelDirectNavigationUrl(
-  stay: ResolvedDayStayOption
+  stay: ResolvedDayStayOption,
+  travelMode: HotelDirectTravelMode = "walking"
 ): string {
   const lat = stay.matchedPlace?.lat ?? stay.booking.lat;
   const lng = stay.matchedPlace?.lng ?? stay.booking.lng;
@@ -204,35 +281,33 @@ export function buildHotelDirectNavigationUrl(
       : stay.booking.address || stay.booking.title;
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
     dest
-  )}&travelmode=walking`;
-}
-
-function shortenHotelName(raw: string, maxLen = 22): string {
-  const clean = (raw || "").trim();
-  if (clean.length <= maxLen) return clean;
-  return `${clean.slice(0, maxLen - 1).trim()}…`;
+  )}&travelmode=${travelMode}`;
 }
 
 export interface DayHotelQuickPopoverProps {
   activeDay: CityTripDaySummary | null;
   bookings: BookingItem[];
   places: Place[];
+  locale?: SupportedLocale;
   onFocusHotelOnMapAndDetails: (stay: ResolvedDayStayOption) => void;
   onAddHotelToCurrentDay: (stay: ResolvedDayStayOption) => Promise<void>;
 }
 
 /**
- * Рендерит кнопку активного отеля дня и фиксированный поповер в `document.body` с защитой от обрезки краями экрана.
+ * Рендерит компактную кнопку `BedDouble` для `HeaderBar` и фиксированный поповер в `document.body`
+ * с мгновенным выбором способа навигации (`Пешком`, `Транспорт`, `Машина / Такси`).
  */
 export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
   activeDay,
   bookings,
   places,
+  locale = "ru",
   onFocusHotelOnMapAndDetails,
   onAddHotelToCurrentDay,
 }) => {
   const [open, setOpen] = useState(false);
-  const triggerGroupRef = useRef<HTMLDivElement | null>(null);
+  const [selectedStayIndex, setSelectedStayIndex] = useState<number>(0);
+  const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState<{
     top: number;
@@ -249,11 +324,15 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
     [activeDay, bookings, places]
   );
 
+  useEffect(() => {
+    setSelectedStayIndex(0);
+  }, [activeDay?.trip_date, stays.length]);
+
   const recalculatePosition = useCallback(() => {
-    if (typeof window === "undefined" || !triggerGroupRef.current) return;
-    const rect = triggerGroupRef.current.getBoundingClientRect();
+    if (typeof window === "undefined" || !triggerBtnRef.current) return;
+    const rect = triggerBtnRef.current.getBoundingClientRect();
     const dirAttr =
-      triggerGroupRef.current.closest("[dir]")?.getAttribute("dir") ||
+      triggerBtnRef.current.closest("[dir]")?.getAttribute("dir") ||
       document.documentElement.getAttribute("dir") ||
       "ltr";
     const isRtl = dirAttr.toLowerCase() === "rtl";
@@ -271,7 +350,7 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
   useLayoutEffect(() => {
     if (!open) return;
     recalculatePosition();
-  }, [open, recalculatePosition, stays.length]);
+  }, [open, recalculatePosition, stays.length, selectedStayIndex]);
 
   useEffect(() => {
     if (!open || typeof window === "undefined") return;
@@ -280,7 +359,7 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
       const target = ev.target as Node | null;
       if (!target) return;
       if (
-        triggerGroupRef.current?.contains(target) ||
+        triggerBtnRef.current?.contains(target) ||
         popoverRef.current?.contains(target)
       ) {
         return;
@@ -306,12 +385,7 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
   if (stays.length === 0) return null;
 
   const isChangeover = stays.length > 1;
-  const primaryStay = stays[stays.length - 1];
-  const buttonTitle = isChangeover
-    ? `Отели (переезд)`
-    : shortenHotelName(
-        primaryStay.matchedPlace?.name || primaryStay.booking.title
-      );
+  const activeStay = stays[Math.min(selectedStayIndex, stays.length - 1)];
 
   const popoverNode =
     open && typeof document !== "undefined"
@@ -327,103 +401,177 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
             }}
             className="max-w-[calc(100vw-24px)] max-h-[calc(100vh-76px)] overflow-y-auto z-[1300] rounded-2xl bg-card border border-border shadow-2xl p-3 space-y-2.5 text-xs"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-1.5">
-              <span className="font-bold text-foreground inline-flex items-center gap-1.5">
-                <BedDouble className="w-3.5 h-3.5 text-primary" />
-                <span>
-                  {isChangeover
-                    ? "Смена жилья в этот день"
-                    : "Активный отель дня"}
-                </span>
-              </span>
+            {/* Заголовок активного выбранного жилья */}
+            <div className="flex items-start justify-between gap-2 border-b border-border pb-2">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary">
+                  <BedDouble className="w-3.5 h-3.5 shrink-0" />
+                  <span>{activeStay.roleLabel}</span>
+                </div>
+                <div
+                  data-testid="hotel-popover-navigation-title"
+                  className="font-bold text-sm text-foreground leading-snug break-words"
+                >
+                  Навигация к: {activeStay.booking.title}
+                </div>
+              </div>
               <button
                 type="button"
                 aria-label="Закрыть поповер отеля"
                 onClick={() => setOpen(false)}
-                className="p-0.5 rounded-md text-muted-foreground hover:text-foreground"
+                className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="space-y-2.5">
-              {stays.map((st) => {
-                const navUrl = buildHotelDirectNavigationUrl(st);
-                const cinDate = st.booking.start_datetime
-                  ?.slice(0, 16)
-                  .replace("T", " ");
-                const coutDate = st.booking.end_datetime
-                  ?.slice(0, 16)
-                  .replace("T", " ");
-                return (
-                  <div
-                    key={`${st.role}-${st.booking.id}`}
-                    data-testid={`day-hotel-card-${st.role}`}
-                    className="p-2.5 rounded-xl bg-surface border border-border space-y-2"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wide text-primary">
-                        {st.roleLabel}
+            {/* Переключатель вариантов жилья в день переезда (первым расположен наиболее вероятный вариант!) */}
+            {isChangeover && (
+              <div
+                data-testid="hotel-changeover-options-list"
+                className="space-y-1.5"
+              >
+                {stays.map((st, idx) => {
+                  const isExpanded = idx === selectedStayIndex;
+                  return (
+                    <button
+                      key={`${st.role}-${st.booking.id}`}
+                      type="button"
+                      data-testid={`day-hotel-card-${st.role}`}
+                      aria-pressed={isExpanded}
+                      onClick={() => setSelectedStayIndex(idx)}
+                      className={`w-full text-start p-2 rounded-xl border transition-colors ${
+                        isExpanded
+                          ? "bg-primary/10 border-primary text-foreground"
+                          : "bg-surface hover:bg-muted border-border text-foreground"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-primary">
+                          {st.roleLabel}
+                        </span>
+                        {idx === 0 && (
+                          <span
+                            data-testid="hotel-primary-recommended-badge"
+                            className="px-1.5 py-0.5 rounded bg-primary text-primary-foreground text-[10px] font-bold whitespace-nowrap shrink-0"
+                          >
+                            Актуально
+                          </span>
+                        )}
                       </div>
-                      <div className="font-bold text-foreground break-words">
+                      <div className="font-semibold text-xs leading-snug break-words mt-0.5">
                         {st.booking.title}
                       </div>
-                      {(st.booking.address || st.matchedPlace?.address) && (
-                        <div className="text-[11px] text-muted-foreground break-words">
-                          {st.booking.address || st.matchedPlace?.address}
-                        </div>
-                      )}
-                      <div className="text-[11px] text-muted-foreground">
-                        Заезд: {cinDate}
-                        {coutDate ? ` • Выезд: ${coutDate}` : ""}
-                        {st.booking.confirmation_code
-                          ? ` • Код: ${st.booking.confirmation_code}`
-                          : ""}
-                      </div>
-                    </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <a
-                        href={navUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-testid={`hotel-nav-action-${st.role}`}
-                        onClick={() => setOpen(false)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-[11px]"
-                      >
-                        <Navigation className="w-3 h-3" />
-                        <span>Навигация в отель</span>
-                      </a>
-
-                      <button
-                        type="button"
-                        data-testid={`hotel-focus-map-action-${st.role}`}
-                        onClick={() => {
-                          setOpen(false);
-                          onFocusHotelOnMapAndDetails(st);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border font-semibold text-[11px]"
-                      >
-                        <MapPin className="w-3 h-3 text-primary" />
-                        <span>На карте</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid={`hotel-add-to-day-action-${st.role}`}
-                        onClick={() => {
-                          setOpen(false);
-                          void onAddHotelToCurrentDay(st);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-card hover:bg-muted text-primary border border-border font-semibold text-[11px]"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>В маршрут дня</span>
-                      </button>
-                    </div>
+            {/* Детали выбранного жилья + 3 кнопки способа передвижения + вторичные ссылки */}
+            <div
+              data-testid={
+                !isChangeover ? `day-hotel-card-${activeStay.role}` : "hotel-active-stay-details"
+              }
+              className="p-2.5 rounded-xl bg-surface border border-border space-y-2.5"
+            >
+              <div className="space-y-0.5">
+                {(activeStay.booking.address ||
+                  activeStay.matchedPlace?.address) && (
+                  <div
+                    data-testid="hotel-popover-address"
+                    className="text-[11px] font-medium text-foreground break-words"
+                  >
+                    {activeStay.booking.address ||
+                      activeStay.matchedPlace?.address}
                   </div>
-                );
-              })}
+                )}
+                <div className="text-[11px] text-muted-foreground break-words">
+                  Заезд:{" "}
+                  {activeStay.booking.start_datetime
+                    ?.slice(0, 16)
+                    .replace("T", " ")}
+                  {activeStay.booking.end_datetime
+                    ? ` • Выезд: ${activeStay.booking.end_datetime
+                        .slice(0, 16)
+                        .replace("T", " ")}`
+                    : ""}
+                  {activeStay.booking.confirmation_code
+                    ? ` • Код: ${activeStay.booking.confirmation_code}`
+                    : ""}
+                </div>
+              </div>
+
+              {/* 3 прямые кнопки способа добраться от текущего GPS в Google Maps */}
+              <div
+                data-testid="hotel-transport-modes-grid"
+                className="grid grid-cols-3 gap-1.5"
+              >
+                <a
+                  href={buildHotelDirectNavigationUrl(activeStay, "walking")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="hotel-nav-mode-walking"
+                  onClick={() => setOpen(false)}
+                  className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl bg-primary text-primary-foreground font-bold text-[11px] text-center hover:opacity-90 transition-opacity"
+                >
+                  <Footprints className="w-4 h-4 shrink-0" />
+                  <span>Пешком</span>
+                </a>
+
+                <a
+                  href={buildHotelDirectNavigationUrl(activeStay, "transit")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="hotel-nav-mode-transit"
+                  onClick={() => setOpen(false)}
+                  className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl bg-card hover:bg-muted text-foreground border border-border font-bold text-[11px] text-center transition-colors"
+                >
+                  <TrainFront className="w-4 h-4 text-primary shrink-0" />
+                  <span>Транспорт</span>
+                </a>
+
+                <a
+                  href={buildHotelDirectNavigationUrl(activeStay, "driving")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="hotel-nav-mode-driving"
+                  onClick={() => setOpen(false)}
+                  className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl bg-card hover:bg-muted text-foreground border border-border font-bold text-[11px] text-center transition-colors"
+                >
+                  <CarTaxiFront className="w-4 h-4 text-primary shrink-0" />
+                  <span>Машина / Такси</span>
+                </a>
+              </div>
+
+              {/* Компактные вторичные ссылки */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border">
+                <button
+                  type="button"
+                  data-testid={`hotel-focus-map-action-${activeStay.role}`}
+                  onClick={() => {
+                    setOpen(false);
+                    onFocusHotelOnMapAndDetails(activeStay);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                >
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span>Показать на карте</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`hotel-add-to-day-action-${activeStay.role}`}
+                  onClick={() => {
+                    setOpen(false);
+                    void onAddHotelToCurrentDay(activeStay);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline ms-auto"
+                >
+                  <Plus className="w-3 h-3 shrink-0" />
+                  <span>+ В маршрут дня</span>
+                </button>
+              </div>
             </div>
           </div>,
           document.body
@@ -431,49 +579,45 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
       : null;
 
   return (
-    <div className="relative shrink-0">
-      <div
-        ref={triggerGroupRef}
-        className="inline-flex items-center rounded-xl bg-card border border-border shadow-sm overflow-hidden"
+    <>
+      <button
+        ref={triggerBtnRef}
+        type="button"
+        data-testid="header-hotel-nav-btn"
+        aria-expanded={open}
+        aria-label={
+          isChangeover
+            ? "Навигация к жилью (день смены жилья)"
+            : `Навигация к жилью: ${activeStay.booking.title}`
+        }
+        title={
+          isChangeover
+            ? `Смена жилья: ${stays.map((s) => s.booking.title).join(" / ")}`
+            : `Навигация к: ${activeStay.booking.title}`
+        }
+        onClick={() => {
+          setSelectedStayIndex(0);
+          setOpen((v) => !v);
+        }}
+        className={`inline-flex items-center gap-1 border rounded-lg px-2.5 py-1.5 text-xs font-semibold shrink-0 transition-colors ${
+          open
+            ? "bg-accent text-accent-foreground border-primary"
+            : "bg-surface hover:bg-muted text-foreground border-border"
+        }`}
       >
-        <button
-          type="button"
-          data-testid="day-active-hotel-btn"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          title={
-            isChangeover
-              ? "День смены жилья: утренний выезд и вечернее заселение"
-              : `Активный отель дня: ${primaryStay.booking.title}`
-          }
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-surface transition-colors"
-        >
-          <BedDouble className="w-3.5 h-3.5 text-primary shrink-0" />
-          <span className="max-w-[150px] truncate">{buttonTitle}</span>
-          {isChangeover && (
-            <span
-              aria-hidden="true"
-              className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
-            />
-          )}
-          <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
-        </button>
-
-        {!isChangeover && (
-          <a
-            href={buildHotelDirectNavigationUrl(primaryStay)}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="day-hotel-quick-nav-link"
-            title={`Навигация в отель: ${primaryStay.booking.title}`}
-            className="px-2 py-1.5 border-s border-border bg-surface hover:bg-muted text-primary flex items-center justify-center"
-          >
-            <Navigation className="w-3.5 h-3.5" />
-          </a>
+        <BedDouble className="w-3.5 h-3.5 text-primary shrink-0" />
+        <span className="hidden xl:inline">
+          {locale === "he" ? "מלון" : "Жилье"}
+        </span>
+        {isChangeover && (
+          <span
+            aria-hidden="true"
+            className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
+          />
         )}
-      </div>
+      </button>
 
       {popoverNode}
-    </div>
+    </>
   );
 };

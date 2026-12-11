@@ -46,6 +46,7 @@ from app.services.city_weather_and_layers import (
 from app.services.day_hotel_anchors import (
     compute_default_insert_index_before_end_anchor,
     ensure_day_accommodation_anchor_stops,
+    is_true_accommodation_change_day,
 )
 from app.services.google_routes_service import build_live_step_navigation_url
 from app.services.schedule_doc_importer import (
@@ -110,10 +111,12 @@ def list_trip_days(
     """Возвращает список всех календарных дней поездки с якорными бронями и признаком смены жилья."""
     _ = trip_slug
     days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
+    bookings_by_id = {b.id: b for b in db.query(Booking).all()}
     result: list[dict[str, Any]] = []
     for d in days:
-        is_change = bool(
-            d.start_booking_id and d.end_booking_id and d.start_booking_id != d.end_booking_id
+        is_change = is_true_accommodation_change_day(
+            bookings_by_id.get(d.start_booking_id) if d.start_booking_id else None,
+            bookings_by_id.get(d.end_booking_id) if d.end_booking_id else None,
         )
         stops_cnt = db.query(DayStop).filter(DayStop.day_id == d.id).count()
         try:
@@ -304,7 +307,7 @@ async def add_stop_to_city_day(
     existing_stops = ensure_day_accommodation_anchor_stops(
         db, trip_day, reset_suppression=False
     )
-    default_idx = compute_default_insert_index_before_end_anchor(existing_stops)
+    default_idx = compute_default_insert_index_before_end_anchor(existing_stops, db=db)
     if "order_index" in payload.model_fields_set and payload.order_index is not None:
         insert_idx = min(max(0, payload.order_index), len(existing_stops))
     else:
@@ -428,7 +431,7 @@ async def move_city_stop_to_another_day(
         target_stops = ensure_day_accommodation_anchor_stops(
             db, target_day, reset_suppression=False
         )
-        insert_pos = compute_default_insert_index_before_end_anchor(target_stops)
+        insert_pos = compute_default_insert_index_before_end_anchor(target_stops, db=db)
         for st_target in target_stops:
             if st_target.order_index >= insert_pos:
                 st_target.order_index += 1
@@ -462,6 +465,10 @@ async def remove_city_day_stop(
         trip_day.suppress_start_anchor = True
     elif stop.stop_role == "anchor_end":
         trip_day.suppress_end_anchor = True
+    elif stop.booking_id is not None:
+        linked_bk = db.query(Booking).filter(Booking.id == stop.booking_id).first()
+        if linked_bk is not None and linked_bk.booking_type == "car_rental":
+            trip_day.suppress_car_rental_anchor = True
 
     db.delete(stop)
     db.flush()
@@ -499,7 +506,7 @@ async def duplicate_city_day_stop_endpoint(
         st.order_index = norm_idx
 
     if position == "end":
-        insert_idx = compute_default_insert_index_before_end_anchor(ordered_stops)
+        insert_idx = compute_default_insert_index_before_end_anchor(ordered_stops, db=db)
     else:
         src_pos = next(
             (i for i, st in enumerate(ordered_stops) if st.id == source_stop.id),

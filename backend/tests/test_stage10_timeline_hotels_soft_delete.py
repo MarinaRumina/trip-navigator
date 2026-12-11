@@ -205,10 +205,12 @@ async def test_auto_accommodation_anchors_insert_before_end_anchor_and_duplicate
         assert "Harbor Flat One" in d2["stops"][0]["title"]
         assert "Airport Loft Two" in d2["stops"][-1]["title"]
 
-        # День 3 (03.07 — день вылета домой): утром Airport Loft Two, вечерней ночевки НЕТ!
+        # День 3 (03.07 — день вылета домой): утром Airport Loft Two (anchor_start), вечерней ночевки НЕТ, а финальным anchor_end стоит Аэропорт вылета (Flight AZ 770)!
         d3 = (await client.get(f"/api/trips/{slug}/days/3/context")).json()
-        assert [s["stop_role"] for s in d3["stops"]] == ["anchor_start"]
+        assert [s["stop_role"] for s in d3["stops"]] == ["anchor_start", "anchor_end"]
         assert "Airport Loft Two" in d3["stops"][0]["title"]
+        assert "AZ 770" in d3["stops"][-1]["title"]
+        assert "Airport Loft Two" not in d3["stops"][-1]["title"]
 
         # Добавляем Станцию и Музей в День 1 -> оба автоматически встают ПЕРЕД вечерним отелем anchor_end!
         station = (

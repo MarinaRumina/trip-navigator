@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   BedDouble,
   CalendarCheck,
+  Car,
   CheckCircle2,
   FileUp,
   Link2,
@@ -100,6 +101,13 @@ const renderBookingTypeIcon = (bookingType: BookingItem["booking_type"]) => {
       return (
         <BedDouble
           data-icon-type="accommodation"
+          className="w-3.5 h-3.5 text-primary shrink-0"
+        />
+      );
+    case "car_rental":
+      return (
+        <Car
+          data-icon-type="car_rental"
           className="w-3.5 h-3.5 text-primary shrink-0"
         />
       );

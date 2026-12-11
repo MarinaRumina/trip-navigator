@@ -229,8 +229,8 @@ def _backfill_trip_days_from_settings(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT OR IGNORE INTO trip_days "
-                "(day_number, trip_date, title, day_start_time, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor) "
-                "VALUES (:dnum, :tdate, :title, :stime, '[]', 0, 0);"
+                "(day_number, trip_date, title, day_start_time, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor, suppress_car_rental_anchor) "
+                "VALUES (:dnum, :tdate, :title, :stime, '[]', 0, 0, 0);"
             ),
             {
                 "dnum": day_num,
@@ -249,9 +249,11 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
         has_sched_col = any(str(r[1]) == "schedule_warnings_json" for r in td_info)
         has_sup_start = any(str(r[1]) == "suppress_start_anchor" for r in td_info)
         has_sup_end = any(str(r[1]) == "suppress_end_anchor" for r in td_info)
+        has_sup_car = any(str(r[1]) == "suppress_car_rental_anchor" for r in td_info)
         sched_select_expr = "COALESCE(schedule_warnings_json, '[]')" if has_sched_col else "'[]'"
         sup_start_expr = "COALESCE(suppress_start_anchor, 0)" if has_sup_start else "0"
         sup_end_expr = "COALESCE(suppress_end_anchor, 0)" if has_sup_end else "0"
+        sup_car_expr = "COALESCE(suppress_car_rental_anchor, 0)" if has_sup_car else "0"
         conn.execute(text("PRAGMA foreign_keys=OFF;"))
         conn.execute(
             text(
@@ -268,6 +270,7 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
                 "schedule_warnings_json TEXT NOT NULL DEFAULT '[]', "
                 "suppress_start_anchor BOOLEAN NOT NULL DEFAULT 0, "
                 "suppress_end_anchor BOOLEAN NOT NULL DEFAULT 0, "
+                "suppress_car_rental_anchor BOOLEAN NOT NULL DEFAULT 0, "
                 "CONSTRAINT uq_trip_days_day_number UNIQUE (day_number), "
                 "CONSTRAINT uq_trip_days_trip_date UNIQUE (trip_date)"
                 ");"
@@ -276,8 +279,8 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT INTO trip_days_v7_tmp "
-                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor) "
-                f"SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, {sched_select_expr}, {sup_start_expr}, {sup_end_expr} "
+                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor, suppress_car_rental_anchor) "
+                f"SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, {sched_select_expr}, {sup_start_expr}, {sup_end_expr}, {sup_car_expr} "
                 "FROM trip_days;"
             )
         )
@@ -477,7 +480,20 @@ def migrate_trip_db(
         if ping_cols and "user_id" not in ping_cols:
             conn.execute(text("ALTER TABLE gps_pings ADD COLUMN user_id INTEGER;"))
 
-        # 5. Снятие NOT NULL с day_start_time / planned_duration_min, добавление schedule_warnings_json и бэкфилл
+        # 5. Расширение bookings (терминал и локации аренды авто), снятие NOT NULL с day_start_time / planned_duration_min и бэкфилл
+        bk_cols = _table_columns(conn, "bookings")
+        if bk_cols:
+            bookings_ddl = [
+                ("terminal", "ALTER TABLE bookings ADD COLUMN terminal VARCHAR;"),
+                ("pickup_location", "ALTER TABLE bookings ADD COLUMN pickup_location VARCHAR;"),
+                ("dropoff_location", "ALTER TABLE bookings ADD COLUMN dropoff_location VARCHAR;"),
+                ("dropoff_lat", "ALTER TABLE bookings ADD COLUMN dropoff_lat FLOAT;"),
+                ("dropoff_lng", "ALTER TABLE bookings ADD COLUMN dropoff_lng FLOAT;"),
+            ]
+            for col_name, ddl in bookings_ddl:
+                if col_name not in bk_cols:
+                    conn.execute(text(ddl))
+
         _relax_not_null_on_flexible_timeline_columns(conn)
         td_cols = _table_columns(conn, "trip_days")
         if td_cols:
@@ -497,6 +513,12 @@ def migrate_trip_db(
                 conn.execute(
                     text(
                         "ALTER TABLE trip_days ADD COLUMN suppress_end_anchor BOOLEAN NOT NULL DEFAULT 0;"
+                    )
+                )
+            if "suppress_car_rental_anchor" not in td_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE trip_days ADD COLUMN suppress_car_rental_anchor BOOLEAN NOT NULL DEFAULT 0;"
                     )
                 )
         _backfill_trip_days_from_settings(conn)

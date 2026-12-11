@@ -174,7 +174,7 @@ def are_bookings_semantically_same(existing: Booking, candidate_data: dict[str, 
                 return True
         return False
 
-    # 3. Склейка жилья (accommodation): пересечение дат + близость < 100 м ИЛИ нечеткое совпадение названия/адреса
+        # 3. Склейка жилья (accommodation): пересечение дат + близость < 100 м ИЛИ нечеткое совпадение названия/адреса
     if b_type == "accommodation":
         if not ex_start_d or not cand_start_d:
             return False
@@ -202,6 +202,18 @@ def are_bookings_semantically_same(existing: Booking, candidate_data: dict[str, 
         addr_sim = _fuzzy_similarity(existing.address, str(candidate_data.get("address") or ""))
         if title_sim >= 0.72 or addr_sim >= 0.78:
             return True
+
+    # 4. Склейка аренды авто (car_rental): совпадающая дата получения + совпадение PNR / провайдера / названия
+    if b_type == "car_rental":
+        if ex_code and cand_code and ex_code == cand_code:
+            return True
+        if ex_start_d and cand_start_d and ex_start_d == cand_start_d:
+            ex_prov = _normalize_text_for_fuzzy(f"{existing.provider_name or ''} {existing.title}")
+            cand_prov = _normalize_text_for_fuzzy(
+                f"{candidate_data.get('provider_name') or ''} {candidate_data.get('title') or ''}"
+            )
+            if _fuzzy_similarity(ex_prov, cand_prov) >= 0.7:
+                return True
 
     return False
 
@@ -236,6 +248,18 @@ def merge_booking_fields_into_existing(target: Booking, incoming: dict[str, Any]
 
     if not target.google_place_id and incoming.get("google_place_id"):
         target.google_place_id = str(incoming["google_place_id"]).strip()
+    if not getattr(target, "terminal", None) and incoming.get("terminal"):
+        target.terminal = str(incoming["terminal"]).strip()
+    if not getattr(target, "pickup_location", None) and incoming.get("pickup_location"):
+        target.pickup_location = str(incoming["pickup_location"]).strip()
+    if not getattr(target, "dropoff_location", None) and incoming.get("dropoff_location"):
+        target.dropoff_location = str(incoming["dropoff_location"]).strip()
+    if getattr(target, "dropoff_lat", None) is None and incoming.get("dropoff_lat") is not None:
+        try:
+            target.dropoff_lat = float(incoming["dropoff_lat"])
+            target.dropoff_lng = float(incoming["dropoff_lng"])
+        except (TypeError, ValueError):
+            pass
 
     # Предпочитаем точные даты и часы check-in / check-out из письма бронирования (Gmail / ваучера)
     # перед цельнодневными датами T00:00 из Google Calendar, НО никогда не затираем реальное время (T10:15) заглушкой T00:00!
@@ -328,6 +352,11 @@ def deduplicate_existing_bookings_in_db(db: Session) -> int:
             "lat": bk.lat,
             "lng": bk.lng,
             "google_place_id": bk.google_place_id,
+            "terminal": getattr(bk, "terminal", None),
+            "pickup_location": getattr(bk, "pickup_location", None),
+            "dropoff_location": getattr(bk, "dropoff_location", None),
+            "dropoff_lat": getattr(bk, "dropoff_lat", None),
+            "dropoff_lng": getattr(bk, "dropoff_lng", None),
             "start_datetime": bk.start_datetime,
             "end_datetime": bk.end_datetime,
             "price_amount": bk.price_amount,
@@ -393,7 +422,7 @@ async def sync_confirmed_bookings_to_places(
         db.query(Booking)
         .filter(
             Booking.status == "confirmed",
-            Booking.booking_type.in_(("accommodation", "flight", "train", "ferry")),
+            Booking.booking_type.in_(("accommodation", "flight", "train", "ferry", "car_rental")),
         )
         .order_by(Booking.start_datetime.asc(), Booking.id.asc())
         .all()
@@ -410,11 +439,38 @@ async def sync_confirmed_bookings_to_places(
         if is_stay:
             place_title = bk.title.strip()
             search_query = f"{bk.title} {bk.address or base_city or ''}".strip()
+        elif bk.booking_type == "car_rental":
+            loc = (getattr(bk, "pickup_location", None) or bk.address or base_city or "").strip()
+            prov = (bk.provider_name or bk.title or "Прокат авто").strip()
+            place_title = f"Прокат авто: {prov}" if not loc else f"{prov} ({loc})"
+            search_query = f"{prov} car rental {loc}".strip()
         else:
             hub_query = _derive_transport_hub_query(bk, base_city)
             if not hub_query and bk.lat is None:
                 continue
-            place_title = (bk.address or hub_query or bk.title).strip()
+            raw_hub_title = (bk.address or hub_query or bk.title).strip()
+            low_hub = raw_hub_title.lower()
+            has_hub_word = any(
+                w in low_hub
+                for w in (
+                    "airport",
+                    "aeroporto",
+                    "аэропорт",
+                    "station",
+                    "stazione",
+                    "вокзал",
+                    "port",
+                    "porto",
+                    "порт",
+                    "נמל",
+                )
+            )
+            if not has_hub_word and bk.booking_type == "flight":
+                place_title = f"Аэропорт {raw_hub_title}"
+            elif not has_hub_word and bk.booking_type == "train":
+                place_title = f"Вокзал {raw_hub_title}"
+            else:
+                place_title = raw_hub_title
             search_query = hub_query or place_title
 
         # Однократное экономное геокодирование через Quota Guard + google_api_cache, если координат еще нет

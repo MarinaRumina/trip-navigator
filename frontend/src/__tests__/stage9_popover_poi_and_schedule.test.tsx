@@ -108,7 +108,7 @@ describe("Этап 9 — Портальный поповер Отель без �
       </div>
     );
 
-    const triggerBtn = screen.getByTestId("day-active-hotel-btn");
+    const triggerBtn = screen.getByTestId("header-hotel-nav-btn");
     fireEvent.click(triggerBtn);
 
     const popover = screen.getByTestId("day-active-hotel-popover");

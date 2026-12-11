@@ -100,12 +100,12 @@ class PlaceCategory(TripBase):
 
 
 class Booking(TripBase):
-    """Подтвержденная бронь жилья, перелета, поезда или парома (из Gmail, Google Calendar, Telegram или вручную)."""
+    """Подтвержденная бронь жилья, перелета, поезда, парома или аренды авто (из Gmail, Google Calendar, Telegram или вручную)."""
 
     __tablename__ = "bookings"
 
     id = Column(Integer, primary_key=True, index=True)
-    booking_type = Column(String, nullable=False)  # accommodation | flight | train | ferry | other
+    booking_type = Column(String, nullable=False)  # accommodation | flight | train | ferry | car_rental | event_ticket | other
     status = Column(String, nullable=False, default="confirmed")  # confirmed | draft | cancelled
     source = Column(String, nullable=False, default="manual")  # gmail | gcal | telegram | manual
     source_message_id = Column(String, nullable=True, index=True)
@@ -116,6 +116,11 @@ class Booking(TripBase):
     lat = Column(Float, nullable=True)
     lng = Column(Float, nullable=True)
     google_place_id = Column(String, nullable=True)
+    terminal = Column(String, nullable=True)
+    pickup_location = Column(String, nullable=True)
+    dropoff_location = Column(String, nullable=True)
+    dropoff_lat = Column(Float, nullable=True)
+    dropoff_lng = Column(Float, nullable=True)
     start_datetime = Column(String, nullable=False)  # ISO datetime / YYYY-MM-DDTHH:MM
     end_datetime = Column(String, nullable=True)
     price_amount = Column(Float, nullable=True)
@@ -156,6 +161,7 @@ class TripDay(TripBase):
     schedule_warnings_json = Column(Text, nullable=False, default="[]")
     suppress_start_anchor = Column(Boolean, nullable=False, default=False)
     suppress_end_anchor = Column(Boolean, nullable=False, default=False)
+    suppress_car_rental_anchor = Column(Boolean, nullable=False, default=False)
 
 
 class DayStop(TripBase):

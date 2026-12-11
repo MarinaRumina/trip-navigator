@@ -39,7 +39,11 @@ from app.services.city_weather_and_layers import (
     resolve_stop_weather_for_eta,
     weekday_code_for_date,
 )
-from app.services.day_hotel_anchors import ensure_day_accommodation_anchor_stops
+from app.services.day_hotel_anchors import (
+    ensure_day_accommodation_anchor_stops,
+    format_anchor_stop_display_title,
+    is_true_accommodation_change_day,
+)
 from app.services.flexible_day_anchors import (
     compute_backward_and_forward_anchor_hints,
     resolve_day_transport_bounds,
@@ -54,16 +58,29 @@ def _resolve_stop_coordinates(
     places_by_id: dict[int, Place],
     bookings_by_id: dict[int, Booking],
     fallback_coords: tuple[float, float],
+    trip_date_str: str | None = None,
 ) -> tuple[float, float, float | None, str]:
     """Возвращает `(lat, lng, elevation_m, title)` для остановки (`Place` или якорного `Booking`)."""
+    bk = bookings_by_id.get(stop.booking_id) if stop.booking_id else None
     if stop.place_id and stop.place_id in places_by_id:
         pl = places_by_id[stop.place_id]
-        return float(pl.lat), float(pl.lng), getattr(pl, "elevation_m", None), pl.name
-    if stop.booking_id and stop.booking_id in bookings_by_id:
-        bk = bookings_by_id[stop.booking_id]
+        display_title = format_anchor_stop_display_title(
+            stop=stop,
+            base_title=pl.name,
+            booking=bk,
+            trip_date_str=trip_date_str,
+        )
+        return float(pl.lat), float(pl.lng), getattr(pl, "elevation_m", None), display_title
+    if bk is not None:
         lat = float(bk.lat) if bk.lat is not None else fallback_coords[0]
         lng = float(bk.lng) if bk.lng is not None else fallback_coords[1]
-        return lat, lng, None, bk.title
+        display_title = format_anchor_stop_display_title(
+            stop=stop,
+            base_title=bk.address or bk.title,
+            booking=bk,
+            trip_date_str=trip_date_str,
+        )
+        return lat, lng, None, display_title
     return fallback_coords[0], fallback_coords[1], None, f"Stop #{stop.id}"
 
 
@@ -662,8 +679,11 @@ async def recalculate_city_day_timeline(
             base_coords=base_coords,
         )
         st.validation_warnings_json = json.dumps(warns, ensure_ascii=False)
-        s_lat, s_lng, _, s_title = _resolve_stop_coordinates(st, places_by_id, bookings_by_id, base_coords)
+        s_lat, s_lng, _, s_title = _resolve_stop_coordinates(
+            st, places_by_id, bookings_by_id, base_coords, trip_day.trip_date
+        )
         local_w = json.loads(st.local_weather_json) if st.local_weather_json else None
+        st_bk = bookings_by_id.get(st.booking_id) if st.booking_id else None
 
         serialized_stops.append(
             {
@@ -671,6 +691,7 @@ async def recalculate_city_day_timeline(
                 "day_id": st.day_id,
                 "place_id": st.place_id,
                 "booking_id": st.booking_id,
+                "booking_type": st_bk.booking_type if st_bk is not None else None,
                 "title": s_title,
                 "lat": s_lat,
                 "lng": s_lng,
@@ -691,10 +712,9 @@ async def recalculate_city_day_timeline(
         )
 
     db.commit()
-    is_change_day = bool(
-        trip_day.start_booking_id
-        and trip_day.end_booking_id
-        and trip_day.start_booking_id != trip_day.end_booking_id
+    is_change_day = is_true_accommodation_change_day(
+        bookings_by_id.get(trip_day.start_booking_id) if trip_day.start_booking_id else None,
+        bookings_by_id.get(trip_day.end_booking_id) if trip_day.end_booking_id else None,
     )
     draft_legs_count = sum(
         1

@@ -183,14 +183,19 @@ def compute_backward_and_forward_anchor_hints(
             target_name = st_pl.name if st_pl else None
             hard_anchors.append((idx, t_min, f"слоту {st.fixed_time_slot}", target_name))
 
-    # Дедлайн выезда в аэропорт/на вокзал действует после последней точки дня (виртуальный якорь на позиции n)
+    # Дедлайн выезда в аэропорт/на вокзал в финальный день:
+    # - если последняя точка дня (stops[n-1]) является якорем аэропорта/вокзала вылета (anchor_end),
+    #   дедлайн выезда из последней дневной точки к аэропорту равен dep_deadline_min (время выезда в аэропорт за 150 мин до рейса),
+    #   поэтому якорь привязан к позиции (n - 1) без лишнего вычитания последнего перехода!
     if dep_deadline_min is not None:
+        has_trailing_hub_anchor = n > 0 and stops[n - 1].stop_role == "anchor_end"
+        dep_anchor_pos = (n - 1) if has_trailing_hub_anchor else n
         reason = (
             f"выезду на рейс «{dep_title}» ({minutes_to_hhmm(dep_deadline_min)})"
             if dep_title
             else f"выезду в аэропорт ({minutes_to_hhmm(dep_deadline_min)})"
         )
-        hard_anchors.append((n, dep_deadline_min, reason, None))
+        hard_anchors.append((dep_anchor_pos, dep_deadline_min, reason, None))
 
     # 1. Обратный проход от каждого жесткого якоря к предыдущим свободным точкам
     prev_anchor_idx = -1
@@ -198,9 +203,15 @@ def compute_backward_and_forward_anchor_hints(
         running_deadline = anchor_min
         upper = anchor_idx - 1
         for i in range(upper, prev_anchor_idx, -1):
-            # Вычитаем время перехода от точки i к точке i+1 (если i+1 существует в массиве stops)
+            # Вычитаем время перехода от точки i к точке i+1 (если i+1 существует и не является самим якорем аэропорта вылета, где anchor_min уже является временем ВЫЕЗДА в аэропорт)
             leg_dur_to_next = 0
-            if i < n - 1:
+            is_dep_hub_anchor = (
+                dep_deadline_min is not None
+                and anchor_min == dep_deadline_min
+                and anchor_idx == n - 1
+                and stops[anchor_idx].stop_role == "anchor_end"
+            )
+            if i < n - 1 and not (is_dep_hub_anchor and i == anchor_idx - 1):
                 leg_dur_to_next = int(ordered_legs[i].duration_min or 0)
                 running_deadline -= leg_dur_to_next
 

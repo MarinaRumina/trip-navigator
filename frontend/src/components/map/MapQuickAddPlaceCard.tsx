@@ -232,24 +232,24 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
     return (
       <div
         data-testid="map-option-quick-assign-card"
-        className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 pe-10 space-y-2.5 text-xs"
+        className="absolute bottom-3 start-3 end-3 sm:max-w-md z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 space-y-2.5 text-xs"
       >
-        {/* Крестик закрытия плашки строго в правом верхнем углу (top-2 end-2) */}
+        {/* Крестик закрытия плашки строго в углу top-2.5 end-2.5 без резервирования пустого правого столбца под остальными строками */}
         <button
           type="button"
           data-testid="close-map-quick-card-btn"
           aria-label="Закрыть попап пина"
           onClick={onClose}
-          className="absolute top-2 end-2 p-1.5 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
+          className="absolute top-2.5 end-2.5 p-1.5 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
         >
           <X className="w-3.5 h-3.5" />
         </button>
 
-        <div className="min-w-0 space-y-1">
-          <div className="font-bold text-sm text-foreground leading-snug break-words">
+        <div className="w-full min-w-0 space-y-1">
+          <div className="w-full pe-8 font-bold text-sm text-foreground leading-snug break-words">
             {title}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="w-full flex flex-wrap items-center gap-1.5">
             <span className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-muted-foreground whitespace-nowrap shrink-0">
               {CITY_CATEGORIES_META[primaryCat]?.labelRu || primaryCat}
             </span>
@@ -272,15 +272,15 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
             )}
           </div>
           {subtitle && (
-            <p className="text-[11px] text-muted-foreground line-clamp-2 break-words">
+            <p className="w-full text-[11px] text-muted-foreground line-clamp-2 break-words">
               {subtitle}
             </p>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {placeId !== null && (
-            <>
+        {placeId !== null && (
+          <>
+            <div className="w-full flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={submitting}
@@ -309,58 +309,17 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
                   <span>Д{d}</span>
                 </button>
               ))}
+            </div>
 
-              <button
-                type="button"
-                data-testid="quick-assign-open-details-btn"
-                onClick={() => onOpenExistingPlaceDetails(placeId)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-semibold ms-auto whitespace-nowrap shrink-0"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Детали</span>
-              </button>
-            </>
-          )}
-        </div>
-
-        {/* Нижний ряд удаления (далеко от верхнего правого крестика X): убрать из текущего дня или удалить из поездки */}
-        {placeId !== null &&
-          (Boolean(isInActiveDay && onRemovePlaceFromActiveDay) ||
-            Boolean(onSoftDeleteExistingPlace)) && (
+            {/* Единая общая нижняя строка: слева (start) — удаление из дня/поездки, справа (end) — «Детали» */}
             <div
               data-testid="map-quick-card-delete-row"
-              className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-1.5"
+              className="w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border"
             >
-              {isInActiveDay && onRemovePlaceFromActiveDay && (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  data-testid={`quick-card-remove-from-day-${activeDayNumber}`}
-                  onClick={() => void handleQuickRemoveFromActiveDay()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-foreground hover:text-red-500 border border-border font-semibold text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Trash2 className="w-3 h-3 shrink-0" />
-                  <span>Убрать из Д{activeDayNumber}</span>
-                </button>
-              )}
-
-              {onSoftDeleteExistingPlace && !confirmDeleteTripOpen && (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  data-testid="quick-card-delete-from-trip-btn"
-                  onClick={() => void handleQuickSoftDeleteFromTrip()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-red-500/10 text-red-500 border border-border font-semibold text-[11px] disabled:opacity-50 ms-auto whitespace-nowrap shrink-0"
-                >
-                  <Trash2 className="w-3 h-3 shrink-0" />
-                  <span>Удалить из поездки</span>
-                </button>
-              )}
-
-              {onSoftDeleteExistingPlace && confirmDeleteTripOpen && (
+              {onSoftDeleteExistingPlace && confirmDeleteTripOpen ? (
                 <div
                   data-testid="quick-card-confirm-delete-trip"
-                  className="w-full flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]"
+                  className="w-full flex flex-wrap items-center justify-between gap-2 text-[11px]"
                 >
                   <span className="text-foreground font-medium">
                     В плане ({scheduledDays.map((d) => `Д${d}`).join(", ")}). Удалить из поездки?
@@ -385,9 +344,50 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
                     </button>
                   </div>
                 </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isInActiveDay && onRemovePlaceFromActiveDay && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        data-testid={`quick-card-remove-from-day-${activeDayNumber}`}
+                        onClick={() => void handleQuickRemoveFromActiveDay()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-foreground hover:text-red-500 border border-border font-semibold text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3 shrink-0" />
+                        <span>Убрать из Д{activeDayNumber}</span>
+                      </button>
+                    )}
+
+                    {onSoftDeleteExistingPlace && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        data-testid="quick-card-delete-from-trip-btn"
+                        onClick={() => void handleQuickSoftDeleteFromTrip()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-red-500/10 text-red-500 border border-border font-semibold text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3 shrink-0" />
+                        <span>Удалить из поездки</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="quick-assign-open-details-btn"
+                    onClick={() => onOpenExistingPlaceDetails(placeId)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-semibold ms-auto whitespace-nowrap shrink-0"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Детали</span>
+                  </button>
+                </>
               )}
             </div>
-          )}
+          </>
+        )}
       </div>
     );
   }
@@ -459,42 +459,41 @@ export const MapQuickAddPlaceCard: React.FC<MapQuickAddPlaceCardProps> = ({
       data-testid="map-new-place-quick-card"
       className="absolute bottom-3 start-3 end-3 sm:max-w-md max-h-[68vh] overflow-y-auto z-[465] rounded-2xl bg-card border border-border shadow-2xl p-3.5 space-y-2.5 text-xs"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-0.5">
-          {isNative && nativeDetails?.name ? (
-            <>
-              <div
-                data-testid="native-poi-resolved-title"
-                className="text-sm font-bold text-foreground break-words"
-              >
-                {nativeDetails.name}
-              </div>
-              {nativeDetails.local_name &&
-                nativeDetails.local_name !== nativeDetails.name && (
-                  <div className="text-[11px] text-muted-foreground">
-                    {nativeDetails.local_name}
-                  </div>
-                )}
-            </>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 font-bold text-foreground">
-              <MapPin className="w-4 h-4 text-primary shrink-0" />
-              <span>
-                {isNative
-                  ? "Информация о месте на карте"
-                  : "Новая точка на карте"}
-              </span>
+      <button
+        type="button"
+        aria-label="Закрыть карточку точки карты"
+        onClick={onClose}
+        className="absolute top-2.5 end-2.5 p-1.5 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+
+      <div className="w-full min-w-0 space-y-0.5">
+        {isNative && nativeDetails?.name ? (
+          <>
+            <div
+              data-testid="native-poi-resolved-title"
+              className="w-full pe-8 text-sm font-bold text-foreground leading-snug break-words"
+            >
+              {nativeDetails.name}
             </div>
-          )}
-        </div>
-        <button
-          type="button"
-          aria-label="Закрыть карточку точки карты"
-          onClick={onClose}
-          className="p-1 rounded-lg bg-surface text-muted-foreground hover:text-foreground shrink-0"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+            {nativeDetails.local_name &&
+              nativeDetails.local_name !== nativeDetails.name && (
+                <div className="w-full text-[11px] text-muted-foreground break-words">
+                  {nativeDetails.local_name}
+                </div>
+              )}
+          </>
+        ) : (
+          <div className="w-full pe-8 inline-flex items-center gap-1.5 font-bold text-foreground">
+            <MapPin className="w-4 h-4 text-primary shrink-0" />
+            <span>
+              {isNative
+                ? "Информация о месте на карте"
+                : "Новая точка на карте"}
+            </span>
+          </div>
+        )}
       </div>
 
       {isNativeLoading ? (

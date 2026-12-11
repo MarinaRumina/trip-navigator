@@ -493,5 +493,8 @@ async def test_flexible_day_backward_deadlines_flight_bounds_and_unlimited_place
                 json={"place_id": slotted_gallery["id"]},
             )
         ).json()
+        # В Дне 2 без отдельной брони отеля сама бронь вылета Return Flight HM 809 встала и на start_booking_id, и на end_booking_id:
+        # но если в этот же день нет ночевки, на Day 2 в финальный день аэропорт должен стоять ТОЛЬКО в конце (anchor_end), а не стартом дня!
         assert ctx_day2["day"]["transport_bounds"]["departure_deadline_time"] == "16:00"
-        assert "16:00" in (ctx_day2["stops"][0]["deadline_hint"] or "")
+        gallery_stop_d2 = next(s for s in ctx_day2["stops"] if s["place_id"] == slotted_gallery["id"])
+        assert "16:00" in (gallery_stop_d2["deadline_hint"] or "")

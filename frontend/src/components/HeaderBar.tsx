@@ -32,6 +32,10 @@ import {
 import { WcRestroomIcon } from "./PlaceLayerSelector";
 import { TripActionsMenu } from "./TripActionsMenu";
 import { UserMenuPopover } from "./UserMenuPopover";
+import {
+  DayHotelQuickPopover,
+  HeaderHotelQuickContext,
+} from "./itinerary/DayHotelQuickPopover";
 
 export interface HeaderBarProps {
   trips: TripSettings[];
@@ -50,6 +54,7 @@ export interface HeaderBarProps {
   onGoogleLogin?: () => Promise<void> | void;
   onLogout?: () => Promise<void> | void;
   onOpenTelegramSettings?: () => void;
+  hotelNavContext?: HeaderHotelQuickContext | null;
   onSaveParking: (note?: string) => Promise<void>;
   onOpenParkingModal?: () => void;
   parkingCountdownLabel?: string | null;
@@ -98,6 +103,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onGoogleLogin = () => {},
   onLogout = () => {},
   onOpenTelegramSettings = () => {},
+  hotelNavContext = null,
   onSaveParking,
   onOpenParkingModal,
   parkingCountdownLabel,
@@ -202,6 +208,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           data-testid="header-tools-group"
           className="ms-auto flex items-center gap-1.5 flex-nowrap shrink-0"
         >
+          {/* Быстрая навигация к жилью активного дня: непосредственно ПЕРЕД кнопкой «Где машина?» */}
+          {hotelNavContext && (
+            <DayHotelQuickPopover
+              activeDay={hotelNavContext.activeDay}
+              bookings={hotelNavContext.bookings}
+              places={hotelNavContext.places}
+              locale={locale}
+              onFocusHotelOnMapAndDetails={
+                hotelNavContext.onFocusHotelOnMapAndDetails
+              }
+              onAddHotelToCurrentDay={hotelNavContext.onAddHotelToCurrentDay}
+            />
+          )}
+
           {/* Единая компактная кнопка парковки: Где [Car]? + живой таймер */}
           <button
             type="button"

@@ -13,6 +13,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AiToastBanner } from "../components/AiToastBanner";
 import { CityDayTopBar } from "../components/itinerary/CityDayTopBar";
+import { DayHotelQuickPopover } from "../components/itinerary/DayHotelQuickPopover";
 import { CityLayerChipsBar } from "../components/map/CityLayerChipsBar";
 import { handleGoogleMapClickEvent } from "../components/map/GoogleMapAdapter";
 import { MapQuickAddPlaceCard } from "../components/map/MapQuickAddPlaceCard";
@@ -345,46 +346,53 @@ describe("Этап 8 — Многострочные тосты, богатая �
       },
     ];
 
-    // 1. Обычный день 1 (2026-12-13): виден Old Town Loft и прямая кнопка-ссылка навигации в 1 клик, кнопки Багаж в шапке нет!
+    // 1. Обычный день 1 (2026-12-13): в CityDayTopBar больше нет дубля отеля и багажа, кнопка навигации к жилью работает через DayHotelQuickPopover (в HeaderBar)
     const { rerender } = render(
-      <CityDayTopBar
-        days={days}
-        activeDayNumber={1}
-        onSelectDay={vi.fn()}
-        weatherAndDaylight={null}
-        bookings={bookings}
-        isWalkMode={false}
-        onToggleWalkMode={vi.fn()}
-        onOpenImportsAndMembers={vi.fn()}
-      />
+      <>
+        <CityDayTopBar
+          days={days}
+          activeDayNumber={1}
+          onSelectDay={vi.fn()}
+          weatherAndDaylight={null}
+          bookings={bookings}
+          isWalkMode={false}
+          onToggleWalkMode={vi.fn()}
+          onOpenImportsAndMembers={vi.fn()}
+        />
+        <DayHotelQuickPopover
+          activeDay={days[0]}
+          bookings={bookings}
+          places={[]}
+          onFocusHotelOnMapAndDetails={vi.fn()}
+          onAddHotelToCurrentDay={vi.fn().mockResolvedValue(undefined)}
+        />
+      </>
     );
 
     expect(screen.queryByTestId("accommodation-change-luggage-btn")).toBeNull();
-    expect(screen.getByTestId("day-active-hotel-btn")).toHaveTextContent(
-      "Old Town Loft"
-    );
+    expect(screen.queryByTestId("day-active-hotel-btn")).toBeNull();
+    fireEvent.click(screen.getByTestId("header-hotel-nav-btn"));
+    expect(
+      screen.getByTestId("hotel-popover-navigation-title")
+    ).toHaveTextContent("Навигация к: Old Town Loft");
     const navLink = screen.getByTestId(
-      "day-hotel-quick-nav-link"
+      "hotel-nav-mode-walking"
     ) as HTMLAnchorElement;
     expect(navLink.href).toContain("40.8405%2C14.2546");
+    expect(navLink.href).toContain("travelmode=walking");
 
-    // 2. День смены жилья (2026-12-16): поповер показывает оба отеля («Утро / Выезд» и «Вечер / Заселение»)
+    // 2. День смены жилья (2026-12-16): поповер показывает оба отеля
     rerender(
-      <CityDayTopBar
-        days={days}
-        activeDayNumber={2}
-        onSelectDay={vi.fn()}
-        weatherAndDaylight={null}
+      <DayHotelQuickPopover
+        activeDay={days[1]}
         bookings={bookings}
-        isWalkMode={false}
-        onToggleWalkMode={vi.fn()}
-        onOpenImportsAndMembers={vi.fn()}
+        places={[]}
+        onFocusHotelOnMapAndDetails={vi.fn()}
+        onAddHotelToCurrentDay={vi.fn().mockResolvedValue(undefined)}
       />
     );
 
-    const changeBtn = screen.getByTestId("day-active-hotel-btn");
-    expect(changeBtn).toHaveTextContent("Отели (переезд)");
-    fireEvent.click(changeBtn);
+    fireEvent.click(screen.getByTestId("header-hotel-nav-btn"));
     expect(
       screen.getByTestId("day-hotel-card-morning_checkout")
     ).toHaveTextContent("Old Town Loft");

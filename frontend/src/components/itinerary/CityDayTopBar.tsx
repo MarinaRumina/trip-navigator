@@ -22,10 +22,7 @@ import {
   CityDayWeatherAndDaylight,
   CityTripDaySummary,
 } from "../../types/cityMode";
-import {
-  DayHotelQuickPopover,
-  ResolvedDayStayOption,
-} from "./DayHotelQuickPopover";
+import { ResolvedDayStayOption } from "./DayHotelQuickPopover";
 
 export interface CityDayTopBarProps {
   days: CityTripDaySummary[];
@@ -67,17 +64,10 @@ export const CityDayTopBar: React.FC<CityDayTopBarProps> = ({
   activeDayNumber,
   onSelectDay,
   weatherAndDaylight,
-  bookings = [],
-  places = [],
-  onFocusHotelOnMapAndDetails,
-  onAddHotelToCurrentDay,
   isWalkMode,
   onToggleWalkMode,
   onOpenImportsAndMembers,
 }) => {
-  const activeDaySummary =
-    days.find((d) => d.day_number === activeDayNumber) || null;
-
   return (
     <div
       data-testid="city-day-top-bar"
@@ -108,20 +98,8 @@ export const CityDayTopBar: React.FC<CityDayTopBarProps> = ({
         })}
       </div>
 
-      {/* 2. Активный Отель на дату дня + Почасовая лента погоды + Закат Astral + Импорт + Режим */}
+      {/* 2. Почасовая лента погоды + Закат Astral + Импорт + Режим (навигация к жилью перенесена в HeaderBar перед «Где машина?») */}
       <div className="flex items-center gap-2 ms-auto flex-wrap">
-        <DayHotelQuickPopover
-          activeDay={activeDaySummary}
-          bookings={bookings}
-          places={places}
-          onFocusHotelOnMapAndDetails={(stay) =>
-            onFocusHotelOnMapAndDetails?.(stay)
-          }
-          onAddHotelToCurrentDay={async (stay) => {
-            await onAddHotelToCurrentDay?.(stay);
-          }}
-        />
-
         {weatherAndDaylight && (
           <div
             data-testid="city-hourly-weather-strip"

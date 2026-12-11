@@ -29,7 +29,7 @@ from app.place_logistics_schemas import (
 TripModeType = Literal["city", "roadtrip"]
 MapProviderType = Literal["google", "leaflet"]
 MemberRoleType = Literal["owner", "editor", "viewer"]
-BookingCategoryType = Literal["accommodation", "flight", "train", "ferry", "event_ticket", "other"]
+BookingCategoryType = Literal["accommodation", "flight", "train", "ferry", "car_rental", "event_ticket", "other"]
 BookingStatusType = Literal["confirmed", "draft", "cancelled"]
 StopRoleType = Literal["anchor_start", "visit", "meal", "anchor_end"]
 CityTransportModeType = Literal["walk", "transit", "taxi"]
@@ -120,6 +120,11 @@ class BookingCreateRequest(BaseModel):
     lat: Optional[float] = None
     lng: Optional[float] = None
     google_place_id: Optional[str] = None
+    terminal: Optional[str] = None
+    pickup_location: Optional[str] = None
+    dropoff_location: Optional[str] = None
+    dropoff_lat: Optional[float] = None
+    dropoff_lng: Optional[float] = None
     start_datetime: str
     end_datetime: Optional[str] = None
     price_amount: Optional[float] = Field(None, ge=0)

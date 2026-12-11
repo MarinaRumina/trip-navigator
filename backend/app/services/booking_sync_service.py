@@ -43,7 +43,10 @@ BOOKING_GMAIL_PROVIDERS_QUERY = (
     'OR from:italotreno OR from:bahn.de OR from:sncf OR from:renfe '
     'OR from:tiqets OR from:getyourguide OR from:viator OR from:headout OR from:klook '
     'OR from:ticketone OR from:vivaticket OR from:coopculture '
+    'OR from:hertz OR from:avis OR from:europcar OR from:sixt OR from:budget OR from:enterprise '
+    'OR from:discovercars OR from:rentalcars OR from:alamo OR from:thrifty OR from:maggiore '
     'OR subject:booking OR subject:confirmation OR subject:reservation OR subject:itinerary '
+    'OR subject:"car rental" OR subject:"rental car" OR subject:"аренда авто" OR subject:"השכרת רכב" '
     'OR subject:voucher OR subject:"e-ticket" OR subject:"boarding pass" OR subject:"check-in" '
     'OR ticket OR tickets OR entrance OR admission OR tour OR museum OR gallery OR order '
     'OR prenotazione OR conferma OR biglietteria OR ingresso OR ordine '
@@ -423,24 +426,27 @@ async def parse_booking_via_ai(
         "3. Если в одном PDF-файле несколько страниц с отдельными билетами ОДНОГО заказа на один и тот же визит/слот (например, 2 страницы по 12.00 EUR с разными кодами билетов) — верни ОДИН объединенный объект с суммарной стоимостью всех билетов заказа (`price_amount = сумма по всем страницам`, `quantity = число билетов`, `ticket_codes = список кодов всех билетов`).\n"
         "4. Если на билете указана дата покупки/транзакции — верни её в `payment_date` (`YYYY-MM-DD`).\n"
         "5. Если на билете указаны важные правила входа (например, жесткий лимит опоздания к слоту, обязательный документ, вход через конкретные ворота, запрет багажа) — обязательно вынеси их кратко на русском языке в поле `entry_rules`.\n"
-        "Если документ НЕ содержит брони жилья, перелета, поезда, парома или купленного входного билета (музей/галерея/достопримечательность/тур/шоу), верни `{\"is_booking\": false}`.\n"
+        "Если документ НЕ содержит брони жилья, перелета, поезда, парома, аренды автомобиля (car_rental) или купленного входного билета (музей/галерея/достопримечательность/тур/шоу), верни `{\"is_booking\": false}`.\n"
         "Иначе верни СТРОГО JSON:\n"
         "{\n"
         '  "is_booking": true,\n'
-        '  "booking_type": "accommodation" | "flight" | "train" | "ferry" | "event_ticket" | "other",\n'
+        '  "booking_type": "accommodation" | "flight" | "train" | "ferry" | "car_rental" | "event_ticket" | "other",\n'
         '  "status": "confirmed" | "draft" | "cancelled",\n'
-        '  "title": "Точное название отеля, номер рейса/поезда или название музея/объекта",\n'
+        '  "title": "Точное название отеля, номер рейса/поезда, провайдер аренды авто или название музея/объекта",\n'
         '  "place_name": "Для event_ticket: чистое название музея/объекта без слов Ticket/Order/Prenotazione",\n'
         '  "local_name": "Опциональное оригинальное название объекта на языке страны",\n'
         '  "confirmation_code": "Номер заказа / PNR",\n'
         '  "ticket_codes": ["Код билета 1", "Код билета 2"],\n'
         '  "quantity": 1,\n'
-        '  "provider_name": "Провайдер / авиакомпания / официальная касса",\n'
-        '  "address": "Точный адрес объекта или аэропорт/вокзал",\n'
+        '  "provider_name": "Провайдер / авиакомпания / прокатная компания / официальная касса",\n'
+        '  "address": "Точный адрес объекта, стойки проката или аэропорт/вокзал",\n'
+        '  "terminal": "Номер или буква терминала прилета/вылета, если указан в билете (например: Terminal 1, T3)",\n'
+        '  "pickup_location": "Для car_rental: точная локация/терминал получения авто",\n'
+        '  "dropoff_location": "Для car_rental: точная локация/терминал возврата авто",\n'
         '  "lat": null,\n'
         '  "lng": null,\n'
-        '  "start_datetime": "YYYY-MM-DDTHH:MM",\n'
-        '  "end_datetime": "YYYY-MM-DDTHH:MM",\n'
+        '  "start_datetime": "YYYY-MM-DDTHH:MM (заезд, вылет, получение авто или начало визита)",\n'
+        '  "end_datetime": "YYYY-MM-DDTHH:MM (выезд, прилет или возврат авто)",\n'
         '  "slot_date": "YYYY-MM-DD (дата визита для event_ticket)",\n'
         '  "slot_time": "HH:MM (точное время слота входа для event_ticket)",\n'
         '  "payment_date": "YYYY-MM-DD (дата покупки/оплаты билета, если есть)",\n'
@@ -541,6 +547,7 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
             flights_by_date.setdefault(s_date, []).append(bk)
 
     days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
+    total_days_cnt = len(days)
     for day in days:
         d_val = _extract_iso_date(day.trip_date)
         if not d_val:
@@ -555,21 +562,20 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
             None,
         )
         day_transports = flights_by_date.get(d_val, [])
+        is_departure_only_day = total_days_cnt > 1 and day.day_number == total_days_cnt and evening_stay is None
 
-        # В день заезда/прилета, когда предыдущего отеля еще нет, start_booking_id ставим на сам отель заселения
-        # (или рейс прилета, только если жилья на эту ночь нет), чтобы утренним/стартовым якорем дня выступал базовый отель,
-        # а ограничение времени прилета рейса учитывалось отдельно через resolve_day_transport_bounds!
+        # В день прилета (когда предыдущей ночевки morning_stay еще нет и это НЕ финальный день вылета домой!),
+        # первой точкой маршрута (start_booking_id) выступает АЭРОПОРТ / ВОКЗАЛ ПРИБЫТИЯ, а вечерним якорем — отель заселения!
         if morning_stay is not None:
             day.start_booking_id = morning_stay.id
+        elif day_transports and not is_departure_only_day:
+            day.start_booking_id = day_transports[0].id
         elif evening_stay is not None:
             day.start_booking_id = evening_stay.id
-        elif day_transports:
-            day.start_booking_id = day_transports[0].id
         else:
             day.start_booking_id = None
 
-        # В финальный день выезда (когда evening_stay is None) ночевки в городе уже нет:
-        # если есть обратный рейс — пишем рейс, иначе None (НЕ ставим утренний отель выезда вечерней ночевкой!)
+        # В финальный день вылета (когда evening_stay is None) последней точкой (end_booking_id) выступает АЭРОПОРТ / ВОКЗАЛ ВЫЛЕТА
         if evening_stay is not None:
             day.end_booking_id = evening_stay.id
         elif day_transports:

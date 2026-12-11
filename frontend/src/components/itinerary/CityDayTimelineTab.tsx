@@ -13,6 +13,7 @@ import {
   ArrowDown,
   ArrowUp,
   BedDouble,
+  Car,
   CheckCircle2,
   Clock,
   CloudRain,
@@ -25,6 +26,8 @@ import {
   Plane,
   Plus,
   Route,
+  Ship,
+  TrainFront,
   Trash2,
   X,
 } from "lucide-react";
@@ -456,15 +459,38 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                   data-testid={`city-stop-header-row-${stop.id}`}
                   className="w-full flex items-start gap-2"
                 >
-                  {!isAnchor ? (
+                  {stop.booking_type === "car_rental" ? (
+                    <Car
+                      data-icon-type="car_rental"
+                      className="w-4 h-4 mt-0.5 text-primary shrink-0"
+                    />
+                  ) : !isAnchor ? (
                     <span
                       title="Перетащите для изменения порядка"
                       className="mt-0.5 text-muted-foreground cursor-grab shrink-0"
                     >
                       <GripVertical className="w-4 h-4" />
                     </span>
+                  ) : stop.booking_type === "flight" ? (
+                    <Plane
+                      data-icon-type="flight"
+                      className="w-4 h-4 mt-0.5 text-primary shrink-0"
+                    />
+                  ) : stop.booking_type === "train" ? (
+                    <TrainFront
+                      data-icon-type="train"
+                      className="w-4 h-4 mt-0.5 text-primary shrink-0"
+                    />
+                  ) : stop.booking_type === "ferry" ? (
+                    <Ship
+                      data-icon-type="ferry"
+                      className="w-4 h-4 mt-0.5 text-primary shrink-0"
+                    />
                   ) : (
-                    <BedDouble className="w-4 h-4 mt-0.5 text-primary shrink-0" />
+                    <BedDouble
+                      data-icon-type="accommodation"
+                      className="w-4 h-4 mt-0.5 text-primary shrink-0"
+                    />
                   )}
 
                   <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-accent text-accent-foreground text-[11px] font-bold shrink-0 mt-0.5">

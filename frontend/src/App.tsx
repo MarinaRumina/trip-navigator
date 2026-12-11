@@ -47,6 +47,7 @@ import {
 import { AiToastBanner, isErrorToastMessage } from "./components/AiToastBanner";
 import { AuthGateOverlay } from "./components/auth/AuthGateOverlay";
 import { CityModeWorkspace } from "./components/CityModeWorkspace";
+import { HeaderHotelQuickContext } from "./components/itinerary/DayHotelQuickPopover";
 import { DayTimelineSheet } from "./components/DayTimelineSheet";
 import { GeminiChatDrawer } from "./components/GeminiChatDrawer";
 import { HeaderBar } from "./components/HeaderBar";
@@ -158,6 +159,8 @@ export const App: React.FC = () => {
   const [actionToasts, setActionToasts] = useState<ActionToastItem[]>([]);
   const [enrichProgress, setEnrichProgress] =
     useState<AiEnrichProgressState | null>(null);
+  const [headerHotelContext, setHeaderHotelContext] =
+    useState<HeaderHotelQuickContext | null>(null);
 
   const dismissActionToast = useCallback((id: string) => {
     setActionToasts((prev) => prev.filter((item) => item.id !== id));
@@ -1537,6 +1540,7 @@ export const App: React.FC = () => {
         onGoogleLogin={handleGoogleLogin}
         onLogout={handleLogout}
         onOpenTelegramSettings={() => setIsTelegramSettingsOpen(true)}
+        hotelNavContext={isTripHubOpen ? null : headerHotelContext}
         onSaveParking={handleSaveParking}
         onOpenParkingModal={() => setIsParkingModalOpen(true)}
         parkingCountdownLabel={parkingTimer.countdownLabel}
@@ -1680,6 +1684,7 @@ export const App: React.FC = () => {
             onOpenTripSettingsModal={() =>
               setEditingTripSettings(activeTripObj)
             }
+            onHeaderHotelContextChange={setHeaderHotelContext}
             onNotify={(msg) => pushActionToast(msg)}
           />
         ) : (
