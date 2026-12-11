@@ -173,13 +173,15 @@ def compute_backward_and_forward_anchor_hints(
         for _ in range(n)
     ]
 
-    # Список жестких временных якорей справа: (anchor_stop_index_or_end, anchor_time_min, anchor_reason_text)
+    # Список жестких временных якорей справа: (anchor_stop_index_or_end, anchor_time_min, anchor_reason_text, target_title)
     # Если у точки k задан fixed_time_slot = T_k, то все точки i < k обязаны завершиться вовремя, чтобы дойти до k к T_k.
-    hard_anchors: list[tuple[int, int, str]] = []
+    hard_anchors: list[tuple[int, int, str, str | None]] = []
     for idx, st in enumerate(stops):
         if st.fixed_time_slot and ":" in st.fixed_time_slot:
             t_min = parse_hhmm_to_minutes(st.fixed_time_slot)
-            hard_anchors.append((idx, t_min, f"слоту {st.fixed_time_slot}"))
+            st_pl = places_by_id.get(st.place_id) if st.place_id else None
+            target_name = st_pl.name if st_pl else None
+            hard_anchors.append((idx, t_min, f"слоту {st.fixed_time_slot}", target_name))
 
     # Дедлайн выезда в аэропорт/на вокзал действует после последней точки дня (виртуальный якорь на позиции n)
     if dep_deadline_min is not None:
@@ -188,18 +190,19 @@ def compute_backward_and_forward_anchor_hints(
             if dep_title
             else f"выезду в аэропорт ({minutes_to_hhmm(dep_deadline_min)})"
         )
-        hard_anchors.append((n, dep_deadline_min, reason))
+        hard_anchors.append((n, dep_deadline_min, reason, None))
 
     # 1. Обратный проход от каждого жесткого якоря к предыдущим свободным точкам
     prev_anchor_idx = -1
-    for anchor_idx, anchor_min, reason_label in hard_anchors:
+    for anchor_idx, anchor_min, reason_label, target_name in hard_anchors:
         running_deadline = anchor_min
         upper = anchor_idx - 1
         for i in range(upper, prev_anchor_idx, -1):
             # Вычитаем время перехода от точки i к точке i+1 (если i+1 существует в массиве stops)
+            leg_dur_to_next = 0
             if i < n - 1:
-                leg_dur = int(ordered_legs[i].duration_min or 0)
-                running_deadline -= leg_dur
+                leg_dur_to_next = int(ordered_legs[i].duration_min or 0)
+                running_deadline -= leg_dur_to_next
 
             # Теперь running_deadline — самое позднее время ВЫХОДА (latest_exit_time) из точки i
             latest_exit_m = running_deadline
@@ -210,9 +213,21 @@ def compute_backward_and_forward_anchor_hints(
                 exit_hhmm = minutes_to_hhmm(max(0, latest_exit_m))
                 results[i]["latest_exit_time"] = exit_hhmm
                 results[i]["must_finish_by"] = exit_hhmm
-                results[i]["deadline_hint"] = (
-                    f"Выйти не позже {exit_hhmm}, чтобы успеть к {reason_label}"
-                )
+
+                # Спокойную информационную подсказку выхода выводим ТОЛЬКО на одной остановке,
+                # стоящей непосредственно перед точкой с fixed_time_slot (или на финальной точке перед выездом в аэропорт),
+                # чтобы не спамить одинаковыми плашками на все карточки дня подряд!
+                if i == anchor_idx - 1:
+                    if anchor_idx < n and target_name:
+                        slot_str = stops[anchor_idx].fixed_time_slot or minutes_to_hhmm(anchor_min)
+                        results[i]["deadline_hint"] = (
+                            f"Выйти к «{target_name}» не позже {exit_hhmm} "
+                            f"(~{leg_dur_to_next} мин в пути к слоту {slot_str})"
+                        )
+                    else:
+                        results[i]["deadline_hint"] = (
+                            f"Выйти не позже {exit_hhmm}, чтобы успеть к {reason_label}"
+                        )
 
                 # Проверяем физическую помещаемость точки i перед якорем:
                 # а) по времени открытия объекта в этот день недели

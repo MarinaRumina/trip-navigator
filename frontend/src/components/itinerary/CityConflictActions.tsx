@@ -40,7 +40,7 @@ export const CityConflictActions: React.FC<CityConflictActionsProps> = ({
   return (
     <div
       data-testid={`stop-${stopId}-conflict-box`}
-      className="mt-2 pt-2 border-t border-border space-y-2 text-xs"
+      className="w-full mt-2 pt-2 border-t border-border space-y-2 text-xs"
     >
       <div className="space-y-1">
         {warnings.map((w, idx) => {

@@ -93,6 +93,29 @@ export async function moveCityStopToDay(
   );
 }
 
+/** Дублирует остановку в том же дне (`position='after'` — сразу ниже `order_index + 1`, `'end'` — в конец перед вечерним отелем) за `0` вызовов Google. */
+export async function duplicateCityDayStop(
+  tripSlug: string,
+  dayNumber: number,
+  stopId: number,
+  position: "after" | "end" = "after"
+): Promise<DayContextResponse> {
+  return requestCityJson<DayContextResponse>(
+    `/api/trips/${tripSlug}/days/${dayNumber}/stops/${stopId}/duplicate?position=${position}`,
+    { method: "POST" }
+  );
+}
+
+/** Загружает мягко удаленные пользователем места (`is_deleted === true`) для раздела «Удаленные (N) -> Восстановить». */
+export async function fetchDeletedCityPlaces(
+  tripSlug: string
+): Promise<Place[]> {
+  const all = await requestCityJson<Place[]>(
+    `/api/trips/${tripSlug}/places?include_deleted=true`
+  );
+  return (all || []).filter((p) => Boolean(p.is_deleted));
+}
+
 /** Запускает локальную черновую автогруппировку нераспределенных опций по дням поездки (`0` вызовов API). */
 export async function runDraftAutoGroupingByDays(
   tripSlug: string,

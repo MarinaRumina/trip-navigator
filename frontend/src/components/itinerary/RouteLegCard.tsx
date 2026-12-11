@@ -38,23 +38,23 @@ export interface RouteLegCardProps {
 
 const MODE_OPTIONS: Array<{
   mode: CityTransportMode;
-  label: string;
+  ariaLabel: string;
   icon: React.ReactNode;
 }> = [
   {
     mode: "walk",
-    label: "Пешком",
-    icon: <Footprints className="w-3.5 h-3.5 shrink-0" />,
+    ariaLabel: "Пешком",
+    icon: <Footprints className="w-[18px] h-[18px] shrink-0" />,
   },
   {
     mode: "transit",
-    label: "Транспорт",
-    icon: <TrainFront className="w-3.5 h-3.5 shrink-0" />,
+    ariaLabel: "Общественный транспорт",
+    icon: <TrainFront className="w-[18px] h-[18px] shrink-0" />,
   },
   {
     mode: "taxi",
-    label: "Такси",
-    icon: <CarTaxiFront className="w-3.5 h-3.5 shrink-0" />,
+    ariaLabel: "Такси / Авто",
+    icon: <CarTaxiFront className="w-[18px] h-[18px] shrink-0" />,
   },
 ];
 
@@ -106,76 +106,84 @@ export const RouteLegCard: React.FC<RouteLegCardProps> = ({
   return (
     <div
       data-testid={`route-leg-card-${leg.id}`}
-      className="ms-4 my-1.5 ps-3 border-s-2 border-border py-1.5 space-y-1.5 text-xs"
+      className="ms-4 my-1 ps-3 border-s-2 border-border py-1 space-y-1 text-xs"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {/* Переключатель Пешком / Транспорт / Такси */}
-        <div className="inline-flex items-center rounded-xl bg-surface border border-border p-0.5">
+      <div
+        data-testid={`route-leg-main-row-${leg.id}`}
+        className="flex items-center justify-between gap-2"
+      >
+        {/* Компактный переключатель иконок способа передвижения (18px SVG без текстовых подписей) */}
+        <div className="inline-flex items-center rounded-xl bg-surface border border-border p-0.5 shrink-0">
           {MODE_OPTIONS.map((opt) => {
             const active = leg.transport_mode === opt.mode;
             return (
               <button
                 key={opt.mode}
                 type="button"
+                title={opt.ariaLabel}
+                aria-label={opt.ariaLabel}
                 data-testid={`leg-${leg.id}-mode-${opt.mode}`}
                 onClick={() => onChangeMode(leg.id, opt.mode)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold transition-colors ${
+                className={`inline-flex items-center justify-center p-1.5 rounded-lg transition-colors ${
                   active
                     ? "bg-accent text-accent-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {opt.icon}
-                <span>{opt.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Метрики времени, дистанции, подъема, статус черновика и кнопка «В путь» */}
-        <div className="flex flex-wrap items-center gap-1.5 ms-auto">
-          <span className="font-semibold text-foreground">
+        {/* Длительность, дистанция и набор высоты в одной строке */}
+        <div className="flex items-center gap-1.5 min-w-0 truncate">
+          <span className="font-semibold text-foreground whitespace-nowrap">
             {isDraftLeg ? "~" : ""}
             {leg.duration_min ?? 0} мин • {distKm} км
           </span>
+          {leg.elevation_gain_m !== null && leg.elevation_gain_m > 0 && (
+            <span
+              data-testid={`leg-${leg.id}-elevation`}
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-surface border border-border text-muted-foreground whitespace-nowrap"
+            >
+              <Mountain className="w-3 h-3 text-amber-500 shrink-0" />
+              <span>+{leg.elevation_gain_m} м</span>
+            </span>
+          )}
           {isDraftLeg && (
             <span
               data-testid={`leg-${leg.id}-draft-badge`}
               title="Локальная черновая оценка Haversine * 1.3 (0 запросов к Google API)"
-              className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-amber-500"
+              className="hidden sm:inline-block px-1.5 py-0.5 rounded-md bg-surface border border-border text-[10px] font-semibold text-amber-500 whitespace-nowrap"
             >
               Черновик
             </span>
           )}
+        </div>
+
+        {/* Компактные кнопки перехода («Уточнить» / «В путь») */}
+        <div className="flex items-center gap-1 ms-auto shrink-0">
           {isDraftLeg && onCalculateExactLeg && (
             <button
               type="button"
               data-testid={`leg-${leg.id}-calc-exact-btn`}
               onClick={() => onCalculateExactLeg(leg.id)}
               title="Рассчитать точный переход через Google Routes API"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface hover:bg-muted text-primary border border-border text-[11px] font-semibold"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface hover:bg-muted text-primary border border-border text-[11px] font-semibold whitespace-nowrap"
             >
-              <Route className="w-3 h-3" />
+              <Route className="w-3 h-3 shrink-0" />
               <span>Уточнить</span>
             </button>
-          )}
-          {leg.elevation_gain_m !== null && leg.elevation_gain_m > 0 && (
-            <span
-              data-testid={`leg-${leg.id}-elevation`}
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-surface border border-border text-muted-foreground"
-            >
-              <Mountain className="w-3 h-3 text-amber-500" />
-              <span>+{leg.elevation_gain_m} м</span>
-            </span>
           )}
           <button
             type="button"
             data-testid={`leg-${leg.id}-nav-btn`}
             onClick={() => onOpenLiveNavigation(leg.id)}
             title="Живая навигация от текущего GPS"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-semibold"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface hover:bg-muted text-primary border border-border font-semibold whitespace-nowrap"
           >
-            <Navigation className="w-3 h-3" />
+            <Navigation className="w-3 h-3 shrink-0" />
             <span>В путь</span>
           </button>
         </div>

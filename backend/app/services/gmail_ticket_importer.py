@@ -275,11 +275,13 @@ def insert_or_update_ticket_stop_in_trip_day(
     if not trip_day:
         return None
 
-    day_stops = (
-        db.query(DayStop)
-        .filter(DayStop.day_id == trip_day.id)
-        .order_by(DayStop.order_index.asc(), DayStop.id.asc())
-        .all()
+    from app.services.day_hotel_anchors import (
+        compute_default_insert_index_before_end_anchor,
+        ensure_day_accommodation_anchor_stops,
+    )
+
+    day_stops = ensure_day_accommodation_anchor_stops(
+        db, trip_day, reset_suppression=False
     )
     # Если это место уже стоит в плане этого дня (без другого конфликтующего слота) — привязываем слот к нему
     existing_same_place = next(
@@ -287,6 +289,7 @@ def insert_or_update_ticket_stop_in_trip_day(
             st
             for st in day_stops
             if st.place_id == place.id
+            and st.stop_role not in ("anchor_start", "anchor_end")
             and (not st.fixed_time_slot or st.fixed_time_slot == slot_time)
         ),
         None,
@@ -297,8 +300,8 @@ def insert_or_update_ticket_stop_in_trip_day(
         db.flush()
         return existing_same_place
 
-    # Вычисляем хронологическую позицию среди существующих точек с fixed_time_slot
-    insert_idx = len(day_stops)
+    # Вычисляем хронологическую позицию среди существующих точек с fixed_time_slot (всегда ПЕРЕД вечерним отелем anchor_end!)
+    insert_idx = compute_default_insert_index_before_end_anchor(day_stops)
     if slot_time:
         target_min = parse_hhmm_to_minutes(slot_time)
         for pos, st in enumerate(day_stops):

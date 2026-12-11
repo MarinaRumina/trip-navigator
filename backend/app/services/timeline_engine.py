@@ -39,6 +39,7 @@ from app.services.city_weather_and_layers import (
     resolve_stop_weather_for_eta,
     weekday_code_for_date,
 )
+from app.services.day_hotel_anchors import ensure_day_accommodation_anchor_stops
 from app.services.flexible_day_anchors import (
     compute_backward_and_forward_anchor_hints,
     resolve_day_transport_bounds,
@@ -242,6 +243,8 @@ async def _build_suggested_fixes_for_stop(
     option_candidates: list[tuple[float, Place]] = []
 
     for cand_pl in places_by_id.values():
+        if getattr(cand_pl, "is_deleted", False):
+            continue
         if cand_pl.id in planned_place_ids or cand_pl.id == cur_place.id:
             continue
         if cand_pl.visit_status != "unvisited" or cand_pl.status in ("visited", "skipped"):
@@ -290,6 +293,7 @@ async def recalculate_city_day_timeline(
 ) -> dict[str, Any]:
     """Пересчитывает сегменты `route_legs`, свободный или каскадный график дня, обратные дедлайны до жестких слотов/рейсов и `suggested_fixes`."""
     settings = db.query(TripSettings).first()
+    ensure_day_accommodation_anchor_stops(db, trip_day, reset_suppression=False)
     places_by_id = {p.id: p for p in db.query(Place).all()}
     bookings_by_id = {b.id: b for b in db.query(Booking).all()}
     all_days = db.query(TripDay).all()
@@ -482,49 +486,75 @@ async def recalculate_city_day_timeline(
             )
 
         stop_warns: list[dict[str, Any]] = []
-        eta_min: int | None = cursor_min
-        effective_start_min: int | None = eta_min
+        raw_eta_min: int | None = cursor_min
+        effective_start_min: int | None = raw_eta_min
+        has_fixed_slot = bool(st.fixed_time_slot and ":" in st.fixed_time_slot)
 
-        if st.fixed_time_slot and ":" in st.fixed_time_slot:
+        if has_fixed_slot:
             slot_m = parse_hhmm_to_minutes(st.fixed_time_slot)
-            if eta_min is None:
-                eta_min = slot_m
+            if raw_eta_min is None:
                 effective_start_min = slot_m
-            elif eta_min < slot_m:
+            elif raw_eta_min < slot_m:
                 effective_start_min = slot_m
-            elif eta_min > slot_m:
+            elif raw_eta_min > slot_m:
                 stop_warns.append(
                     {
                         "code": "missed_last_entry",
                         "deadline_min": slot_m,
                         "fixed_time_slot": st.fixed_time_slot,
-                        "message": f"Опоздание к фиксированному слоту билета ({st.fixed_time_slot}): прибытие в {minutes_to_hhmm(eta_min)}",
+                        "message": (
+                            f"Опоздание к фиксированному слоту билета ({st.fixed_time_slot}): "
+                            f"расчетное прибытие в {minutes_to_hhmm(raw_eta_min)}"
+                        ),
                     }
                 )
+            # Отображаемое время визита слотовой точки всегда начинается со времени слота (напр. 17:30 – 18:15),
+            # а не с раннего прихода raw_eta (10:42 – 18:15)!
+            display_eta_min: int | None = slot_m
+        else:
+            display_eta_min = raw_eta_min
 
-        has_duration = st.planned_duration_min is not None
+        has_positive_duration = (
+            st.planned_duration_min is not None and int(st.planned_duration_min) > 0
+        )
         dur_min = max(0, int(st.planned_duration_min or 0))
         if effective_start_min is not None:
-            if has_explicit_day_start or has_duration:
+            if has_positive_duration:
                 etd_min: int | None = effective_start_min + dur_min
+            elif has_explicit_day_start and not has_fixed_slot:
+                # В режиме «Без часов» (planned_duration_min is None) точка не задерживает курсор времени,
+                # но мы НЕ выводим нулевые бессмысленные интервалы вида «09:30 – 09:30»!
+                etd_min = effective_start_min
             else:
-                # В свободном дне без заданной длительности слотовая точка фиксирует только вход, не навязывая часы следующим точкам
+                # Свободный день или слотовая точка без заданной длительности: показываем только сам слот (17:30)
                 etd_min = None
         else:
             etd_min = None
 
-        st.calculated_eta = minutes_to_hhmm(eta_min) if eta_min is not None else None
-        st.calculated_etd = (
-            minutes_to_hhmm(etd_min)
-            if (etd_min is not None and (has_explicit_day_start or has_duration))
-            else None
-        )
+        if has_fixed_slot:
+            st.calculated_eta = minutes_to_hhmm(display_eta_min) if display_eta_min is not None else None
+            st.calculated_etd = (
+                minutes_to_hhmm(display_eta_min + dur_min)
+                if (display_eta_min is not None and has_positive_duration)
+                else None
+            )
+        elif has_positive_duration and display_eta_min is not None and etd_min is not None:
+            st.calculated_eta = minutes_to_hhmm(display_eta_min)
+            st.calculated_etd = minutes_to_hhmm(etd_min)
+        else:
+            # Режим «Без часов» (planned_duration_min is None / 0) без фиксированного слота:
+            # никаких бессмысленных нулевых интервалов вида «09:30 – 09:30» или «09:42 – 09:42»!
+            st.calculated_eta = None
+            st.calculated_etd = None
 
         s_lat, s_lng, s_el, _ = _resolve_stop_coordinates(st, places_by_id, bookings_by_id, base_coords)
         pl_obj = places_by_id.get(st.place_id) if st.place_id else None
         is_outdoor = (getattr(pl_obj, "environment", "mixed") == "outdoor") if pl_obj else False
 
-        weather_probe_hhmm = st.calculated_eta or "13:00"
+        weather_probe_hhmm = (
+            st.calculated_eta
+            or (minutes_to_hhmm(effective_start_min) if effective_start_min is not None else "13:00")
+        )
         eta_weather, remote_weather = await resolve_stop_weather_for_eta(
             db=db,
             base_coords=base_coords,
@@ -588,7 +618,7 @@ async def recalculate_city_day_timeline(
                     }
                 )
 
-        stop_etas_min.append(eta_min)
+        stop_etas_min.append(effective_start_min)
         stop_etds_min.append(etd_min)
         stop_rain_flags.append(is_rainy_now)
         stop_warnings_list.append(stop_warns)

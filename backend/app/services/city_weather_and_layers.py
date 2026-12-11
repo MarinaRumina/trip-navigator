@@ -376,7 +376,12 @@ def build_day_context_layers(
     from app.routers.places import serialize_place
 
     _ = planned_place_ids
-    all_places = db.query(Place).order_by(Place.sort_order.asc(), Place.id.asc()).all()
+    all_places = (
+        db.query(Place)
+        .filter(Place.is_deleted.is_(False))
+        .order_by(Place.sort_order.asc(), Place.id.asc())
+        .all()
+    )
     cat_map = load_trip_categories_map(db)
     all_days = db.query(TripDay).order_by(TripDay.day_number.asc()).all()
     days_by_id = {d.id: d.day_number for d in all_days}
@@ -486,7 +491,7 @@ def find_nearby_open_now(
     allowed_radar_cats = OPTION_PRIMARY_CATEGORIES | {"food_meal", "food_snack", "shopping"}
 
     matches: list[dict[str, Any]] = []
-    for pl in db.query(Place).all():
+    for pl in db.query(Place).filter(Place.is_deleted.is_(False)).all():
         if pl.visit_status != "unvisited" or pl.status in ("visited", "skipped"):
             continue
         cats = set(cat_map.get(pl.id, []))

@@ -229,8 +229,8 @@ def _backfill_trip_days_from_settings(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT OR IGNORE INTO trip_days "
-                "(day_number, trip_date, title, day_start_time, schedule_warnings_json) "
-                "VALUES (:dnum, :tdate, :title, :stime, '[]');"
+                "(day_number, trip_date, title, day_start_time, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor) "
+                "VALUES (:dnum, :tdate, :title, :stime, '[]', 0, 0);"
             ),
             {
                 "dnum": day_num,
@@ -247,7 +247,11 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
     # В PRAGMA table_info индекс 3 — это флаг notnull (1 == NOT NULL)
     if any(str(r[1]) == "day_start_time" and int(r[3] or 0) == 1 for r in td_info):
         has_sched_col = any(str(r[1]) == "schedule_warnings_json" for r in td_info)
+        has_sup_start = any(str(r[1]) == "suppress_start_anchor" for r in td_info)
+        has_sup_end = any(str(r[1]) == "suppress_end_anchor" for r in td_info)
         sched_select_expr = "COALESCE(schedule_warnings_json, '[]')" if has_sched_col else "'[]'"
+        sup_start_expr = "COALESCE(suppress_start_anchor, 0)" if has_sup_start else "0"
+        sup_end_expr = "COALESCE(suppress_end_anchor, 0)" if has_sup_end else "0"
         conn.execute(text("PRAGMA foreign_keys=OFF;"))
         conn.execute(
             text(
@@ -262,6 +266,8 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
                 "weather_cache_json TEXT, "
                 "weather_updated_at DATETIME, "
                 "schedule_warnings_json TEXT NOT NULL DEFAULT '[]', "
+                "suppress_start_anchor BOOLEAN NOT NULL DEFAULT 0, "
+                "suppress_end_anchor BOOLEAN NOT NULL DEFAULT 0, "
                 "CONSTRAINT uq_trip_days_day_number UNIQUE (day_number), "
                 "CONSTRAINT uq_trip_days_trip_date UNIQUE (trip_date)"
                 ");"
@@ -270,8 +276,8 @@ def _relax_not_null_on_flexible_timeline_columns(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT INTO trip_days_v7_tmp "
-                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, schedule_warnings_json) "
-                f"SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, {sched_select_expr} "
+                "(id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, schedule_warnings_json, suppress_start_anchor, suppress_end_anchor) "
+                f"SELECT id, day_number, trip_date, title, day_start_time, start_booking_id, end_booking_id, weather_cache_json, weather_updated_at, {sched_select_expr}, {sup_start_expr}, {sup_end_expr} "
                 "FROM trip_days;"
             )
         )
@@ -445,6 +451,7 @@ def migrate_trip_db(
                 ("visit_status", "ALTER TABLE places ADD COLUMN visit_status VARCHAR NOT NULL DEFAULT 'unvisited';"),
                 ("visited_on_day_id", "ALTER TABLE places ADD COLUMN visited_on_day_id INTEGER;"),
                 ("source", "ALTER TABLE places ADD COLUMN source VARCHAR NOT NULL DEFAULT 'manual';"),
+                ("is_deleted", "ALTER TABLE places ADD COLUMN is_deleted BOOLEAN NOT NULL DEFAULT 0;"),
             ]
             for col_name, ddl in places_ddl:
                 if col_name not in place_cols:
@@ -473,12 +480,25 @@ def migrate_trip_db(
         # 5. Снятие NOT NULL с day_start_time / planned_duration_min, добавление schedule_warnings_json и бэкфилл
         _relax_not_null_on_flexible_timeline_columns(conn)
         td_cols = _table_columns(conn, "trip_days")
-        if td_cols and "schedule_warnings_json" not in td_cols:
-            conn.execute(
-                text(
-                    "ALTER TABLE trip_days ADD COLUMN schedule_warnings_json TEXT NOT NULL DEFAULT '[]';"
+        if td_cols:
+            if "schedule_warnings_json" not in td_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE trip_days ADD COLUMN schedule_warnings_json TEXT NOT NULL DEFAULT '[]';"
+                    )
                 )
-            )
+            if "suppress_start_anchor" not in td_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE trip_days ADD COLUMN suppress_start_anchor BOOLEAN NOT NULL DEFAULT 0;"
+                    )
+                )
+            if "suppress_end_anchor" not in td_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE trip_days ADD COLUMN suppress_end_anchor BOOLEAN NOT NULL DEFAULT 0;"
+                    )
+                )
         _backfill_trip_days_from_settings(conn)
         _backfill_places_categories_and_stories(conn, trip_dir)
 

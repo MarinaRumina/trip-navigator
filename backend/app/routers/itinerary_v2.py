@@ -43,6 +43,10 @@ from app.services.city_weather_and_layers import (
     build_day_context_layers,
     find_nearby_open_now,
 )
+from app.services.day_hotel_anchors import (
+    compute_default_insert_index_before_end_anchor,
+    ensure_day_accommodation_anchor_stops,
+)
 from app.services.google_routes_service import build_live_step_navigation_url
 from app.services.schedule_doc_importer import (
     ScheduleSourceError,
@@ -295,15 +299,21 @@ async def add_stop_to_city_day(
         if not bk:
             raise HTTPException(status_code=404, detail="Бронь не найдена")
 
-    existing_stops = (
-        db.query(DayStop)
-        .filter(DayStop.day_id == trip_day.id)
-        .order_by(DayStop.order_index.asc(), DayStop.id.asc())
-        .all()
+    # Перед вычислением позиции вставки убеждаемся, что якорные отели дня уже стоят на своих краях,
+    # чтобы новые музеи и кафе вставлялись внутрь дня ПЕРЕД вечерним отелем ночевки (anchor_end)!
+    existing_stops = ensure_day_accommodation_anchor_stops(
+        db, trip_day, reset_suppression=False
     )
-    insert_idx = min(max(0, payload.order_index), len(existing_stops)) if payload.order_index else len(existing_stops)
-    if "order_index" not in payload.model_fields_set:
-        insert_idx = len(existing_stops)
+    default_idx = compute_default_insert_index_before_end_anchor(existing_stops)
+    if "order_index" in payload.model_fields_set and payload.order_index is not None:
+        insert_idx = min(max(0, payload.order_index), len(existing_stops))
+    else:
+        insert_idx = default_idx
+
+    if payload.stop_role == "anchor_start":
+        trip_day.suppress_start_anchor = False
+    elif payload.stop_role == "anchor_end":
+        trip_day.suppress_end_anchor = False
 
     for st in existing_stops:
         if st.order_index >= insert_idx:
@@ -415,9 +425,15 @@ async def move_city_stop_to_another_day(
         raise HTTPException(status_code=404, detail="Остановка дня не найдена")
 
     if target_day.id != source_day.id:
-        target_count = db.query(DayStop).filter(DayStop.day_id == target_day.id).count()
+        target_stops = ensure_day_accommodation_anchor_stops(
+            db, target_day, reset_suppression=False
+        )
+        insert_pos = compute_default_insert_index_before_end_anchor(target_stops)
+        for st_target in target_stops:
+            if st_target.order_index >= insert_pos:
+                st_target.order_index += 1
         stop.day_id = target_day.id
-        stop.order_index = target_count
+        stop.order_index = insert_pos
         db.flush()
         await recalculate_city_day_timeline(db, target_day, allow_external_routes_api=False)
 
@@ -442,8 +458,86 @@ async def remove_city_day_stop(
     if not stop:
         raise HTTPException(status_code=404, detail="Остановка дня не найдена")
 
+    if stop.stop_role == "anchor_start":
+        trip_day.suppress_start_anchor = True
+    elif stop.stop_role == "anchor_end":
+        trip_day.suppress_end_anchor = True
+
     db.delete(stop)
     db.flush()
+    return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
+
+
+@router.post("/days/{day_number}/stops/{stop_id}/duplicate")
+async def duplicate_city_day_stop_endpoint(
+    trip_slug: str,
+    day_number: int,
+    stop_id: int,
+    position: str = Query(
+        "after",
+        description="Куда вставить копию: 'after' (сразу ниже текущей точки, order_index + 1) или 'end' (в конец дня перед вечерним отелем)",
+    ),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Создает копию остановки в этом же дне (`order_index + 1` или в конец дня перед `anchor_end`) за `0` вызовов Google Routes API."""
+    trip_day = _get_trip_day_or_404(db, day_number)
+    source_stop = (
+        db.query(DayStop)
+        .filter(DayStop.id == stop_id, DayStop.day_id == trip_day.id)
+        .first()
+    )
+    if not source_stop:
+        raise HTTPException(status_code=404, detail="Исходная остановка дня не найдена")
+
+    ordered_stops = (
+        db.query(DayStop)
+        .filter(DayStop.day_id == trip_day.id)
+        .order_by(DayStop.order_index.asc(), DayStop.id.asc())
+        .all()
+    )
+    for norm_idx, st in enumerate(ordered_stops):
+        st.order_index = norm_idx
+
+    if position == "end":
+        insert_idx = compute_default_insert_index_before_end_anchor(ordered_stops)
+    else:
+        src_pos = next(
+            (i for i, st in enumerate(ordered_stops) if st.id == source_stop.id),
+            len(ordered_stops) - 1,
+        )
+        # Если дублируют сам вечерний якорь anchor_end — ставим копию перед ним как дневной заход
+        if source_stop.stop_role == "anchor_end":
+            insert_idx = src_pos
+        else:
+            insert_idx = min(src_pos + 1, len(ordered_stops))
+
+    for st in ordered_stops:
+        if st.order_index >= insert_idx:
+            st.order_index += 1
+
+    dup_role = (
+        "visit"
+        if source_stop.stop_role in ("anchor_start", "anchor_end")
+        else source_stop.stop_role
+    )
+    duplicated = DayStop(
+        day_id=trip_day.id,
+        place_id=source_stop.place_id,
+        booking_id=source_stop.booking_id if source_stop.place_id is None else None,
+        order_index=insert_idx,
+        stop_role=dup_role,
+        planned_duration_min=source_stop.planned_duration_min,
+        # Жесткий билетный слот не дублируем автоматически, чтобы не создать ложный конфликт двух входов в одну минуту
+        fixed_time_slot=None,
+    )
+    db.add(duplicated)
+    db.flush()
+    log_audit(
+        db,
+        "Марина",
+        "day_stop_duplicate",
+        f"Дублирована остановка #{stop_id} в День {day_number} ({trip_slug}, position={position})",
+    )
     return await _build_full_day_context_response(db, trip_day, allow_external_routes_api=False)
 
 

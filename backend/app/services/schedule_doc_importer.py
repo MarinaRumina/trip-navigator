@@ -742,6 +742,9 @@ async def build_schedule_import_preview(
                 matched_pid = fallback_match.id
 
         matched_place = places_by_id.get(matched_pid) if matched_pid else None
+        if matched_place is not None and getattr(matched_place, "is_deleted", False):
+            # Мягко удаленную пользователем локацию не включаем в Preview и не воскрешаем
+            continue
         display_title = matched_place.name if matched_place else name
 
         lock = _match_lock_for_item(
@@ -1112,6 +1115,9 @@ async def apply_schedule_import_plan(
             )
 
         if place is not None:
+            if getattr(place, "is_deleted", False):
+                # Защита мягко удаленных пользователем мест: повторный импорт расписания не воскрешает и не добавляет их
+                continue
             matched_places_count += 1
             if notes:
                 place.user_notes = _append_note_safely(place.user_notes, notes)
@@ -1147,6 +1153,8 @@ async def apply_schedule_import_plan(
                     None,
                 )
                 if merged_existing is not None:
+                    if getattr(merged_existing, "is_deleted", False):
+                        continue
                     place = merged_existing
                     matched_places_count += 1
                     if notes:
@@ -1318,20 +1326,31 @@ async def apply_schedule_import_plan(
         if day_entries:
             touched_days.add(d_num)
 
-        current_stops = (
-            db.query(DayStop)
-            .filter(DayStop.day_id == d_obj.id)
-            .order_by(DayStop.order_index.asc(), DayStop.id.asc())
-            .all()
+        from app.services.day_hotel_anchors import (
+            compute_default_insert_index_before_end_anchor,
+            ensure_day_accommodation_anchor_stops,
+        )
+
+        current_stops = ensure_day_accommodation_anchor_stops(
+            db, d_obj, reset_suppression=False
         )
         existing_by_place_id = {
-            int(st.place_id): st for st in current_stops if st.place_id is not None
+            int(st.place_id): st
+            for st in current_stops
+            if st.place_id is not None and st.stop_role not in ("anchor_start", "anchor_end")
         }
 
         for entry in day_entries:
             pl: Place = entry["place"]
             slot_val: str | None = entry["fixed_time_slot"]
             stop_role = "meal" if pl.layer_category in ("meal", "snack") else "visit"
+
+            # Если точка в расписании совпадает с утренним или вечерним якорным отелем этого дня — не дублируем её как visit
+            if any(
+                st.place_id == pl.id and st.stop_role in ("anchor_start", "anchor_end")
+                for st in current_stops
+            ):
+                continue
 
             if pl.id in existing_by_place_id:
                 ex_st = existing_by_place_id[pl.id]
@@ -1341,17 +1360,22 @@ async def apply_schedule_import_plan(
                     ex_st.fixed_time_slot = slot_val
                 continue
 
+            insert_pos = compute_default_insert_index_before_end_anchor(current_stops)
+            for st_shift in current_stops:
+                if st_shift.order_index >= insert_pos:
+                    st_shift.order_index += 1
+
             new_st = DayStop(
                 day_id=d_obj.id,
                 place_id=pl.id,
-                order_index=len(current_stops),
+                order_index=insert_pos,
                 stop_role=stop_role,
                 planned_duration_min=None,
                 fixed_time_slot=slot_val,
             )
             db.add(new_st)
             db.flush()
-            current_stops.append(new_st)
+            current_stops.insert(insert_pos, new_st)
             existing_by_place_id[pl.id] = new_st
             assigned_stops_count += 1
 
@@ -1475,6 +1499,9 @@ async def clear_city_day_stops(
     removed_count = 0
     remaining: list[DayStop] = []
     for st in stops:
+        if st.stop_role in ("anchor_start", "anchor_end"):
+            remaining.append(st)
+            continue
         if keep_purchased_tickets and st.place_id is not None and st.place_id in locked_place_ids:
             remaining.append(st)
             continue
@@ -1486,6 +1513,10 @@ async def clear_city_day_stops(
 
     trip_day.schedule_warnings_json = "[]"
     db.flush()
+    from app.services.day_hotel_anchors import ensure_day_accommodation_anchor_stops
+
+    # При кнопке «Очистить день» восстанавливаем базовые якоря жилья этого дня (снимая флаги ручного подавления)
+    ensure_day_accommodation_anchor_stops(db, trip_day, reset_suppression=True)
     await recalculate_city_day_timeline(db, trip_day, allow_external_routes_api=False)
     db.commit()
     return removed_count
@@ -1522,6 +1553,9 @@ async def reset_trip_schedule_import(
         )
         kept_stops: list[DayStop] = []
         for st in d_stops:
+            if st.stop_role in ("anchor_start", "anchor_end"):
+                kept_stops.append(st)
+                continue
             if keep_purchased_tickets and st.place_id is not None and (int(st.place_id), int(d.id)) in locked_pairs:
                 kept_stops.append(st)
                 continue

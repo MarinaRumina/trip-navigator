@@ -488,6 +488,10 @@ def import_kml_to_trip(
 
             if matched:
                 matched_ids.add(matched.id)
+                if getattr(matched, "is_deleted", False):
+                    # Защита мягко удаленных пользователем точек при повторной загрузке KML/KMZ
+                    stats["skipped_deleted"] = int(stats.get("skipped_deleted", 0)) + 1
+                    continue
                 matched.name = name
                 matched.lat = lat
                 matched.lng = lng

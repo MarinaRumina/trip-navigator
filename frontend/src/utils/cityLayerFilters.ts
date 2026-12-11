@@ -156,7 +156,7 @@ export function resolveVisibleCityMapPins(
   // Собираем индекс мест из категорийных слоев и active_options для проверки мультикатегорийности
   const candidateMap = new Map<number, Place>();
   Object.values(placesById).forEach((pl) => {
-    if (seenPlaceIds.has(pl.id)) return;
+    if (seenPlaceIds.has(pl.id) || pl.is_deleted) return;
     const cats = extractPlaceCategories(pl);
     if (cats.includes("accommodation") && (enabledLayers.plan || enabledLayers.active_options)) {
       candidateMap.set(pl.id, pl);

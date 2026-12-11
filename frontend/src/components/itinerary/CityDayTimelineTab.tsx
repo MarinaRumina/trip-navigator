@@ -10,14 +10,15 @@
  */
 import React, { useState } from "react";
 import {
-  AlertCircle,
   ArrowDown,
   ArrowUp,
   BedDouble,
   CheckCircle2,
   Clock,
   CloudRain,
+  Copy,
   GripVertical,
+  Info,
   Loader2,
   Lock,
   MapPin,
@@ -57,6 +58,7 @@ export interface CityDayTimelineTabProps {
   onCalculateExactDayRoute?: () => Promise<void>;
   onCalculateExactLeg?: (legId: number) => Promise<void>;
   onMoveStopToDay?: (stopId: number, targetDayNumber: number) => Promise<void>;
+  onDuplicateStop?: (stopId: number, position: "after" | "end") => Promise<void>;
   onSelectStopFromList: (stop: CityDayStop) => void;
   onOpenPlaceDetail: (placeId: number) => void;
   onReorderStops: (orderedStopIds: number[]) => Promise<void>;
@@ -103,6 +105,7 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
   onCalculateExactDayRoute,
   onCalculateExactLeg,
   onMoveStopToDay,
+  onDuplicateStop,
   onSelectStopFromList,
   onOpenPlaceDetail,
   onReorderStops,
@@ -151,60 +154,63 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
 
   return (
     <div data-testid="city-day-timeline-tab" className="p-3 space-y-2.5">
-      {/* Панель свободного графика / опционального времени старта дня и точного расчета маршрута */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-border text-xs">
-        <div className="inline-flex flex-wrap items-center gap-1.5">
-          <Clock className="w-3.5 h-3.5 text-primary" />
-          <span className="font-semibold text-foreground">
-            Д{dayNumber}:
-          </span>
-          {dayStartTime ? (
-            <>
-              <input
-                type="time"
-                aria-label="Время старта дня"
-                value={dayStartTime}
-                onChange={(e) =>
-                  void onChangeDayStartTime(e.target.value || null)
-                }
-                className="bg-card text-foreground border border-border rounded-lg px-2 py-1 text-xs font-semibold"
-              />
-              <button
-                type="button"
-                data-testid="clear-day-start-time-btn"
-                title="Переключить на свободный график без фиксированного старта"
-                onClick={() => void onChangeDayStartTime(null)}
-                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px]"
-              >
-                <X className="w-3 h-3" />
-                <span>Свободно</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <span
-                data-testid="flexible-day-schedule-badge"
-                className="px-2 py-0.5 rounded-lg bg-card border border-border text-foreground font-semibold"
-              >
-                Свободный график
-              </span>
-              <button
-                type="button"
-                data-testid="set-day-start-time-btn"
-                onClick={() =>
-                  void onChangeDayStartTime(
-                    transportBounds?.earliest_start_time || "09:30"
-                  )
-                }
-                className="px-2 py-0.5 rounded-lg bg-card hover:bg-muted text-primary border border-border text-[11px] font-semibold"
-              >
-                + Время старта
-              </button>
-            </>
-          )}
-        </div>
+      {/* Панель управления днем: строго первая строка (старт дня + «Очистить день» на одном уровне) и при необходимости кнопка точного маршрута */}
+      <div className="px-3 py-2 rounded-xl bg-surface border border-border text-xs space-y-2">
+        <div
+          data-testid="day-header-first-row"
+          className="flex items-center justify-between gap-2 flex-nowrap"
+        >
+          <div className="inline-flex items-center gap-1.5 min-w-0">
+            <Clock className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span className="font-semibold text-foreground shrink-0">
+              Д{dayNumber}:
+            </span>
+            {dayStartTime ? (
+              <>
+                <input
+                  type="time"
+                  aria-label="Время старта дня"
+                  value={dayStartTime}
+                  onChange={(e) =>
+                    void onChangeDayStartTime(e.target.value || null)
+                  }
+                  className="bg-card text-foreground border border-border rounded-lg px-2 py-1 text-xs font-semibold"
+                />
+                <button
+                  type="button"
+                  data-testid="clear-day-start-time-btn"
+                  title="Переключить на свободный график без фиксированного старта"
+                  onClick={() => void onChangeDayStartTime(null)}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px] shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Свободно</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <span
+                  data-testid="flexible-day-schedule-badge"
+                  className="px-2 py-0.5 rounded-lg bg-card border border-border text-foreground font-semibold truncate"
+                >
+                  Свободный график
+                </span>
+                <button
+                  type="button"
+                  data-testid="set-day-start-time-btn"
+                  onClick={() =>
+                    void onChangeDayStartTime(
+                      transportBounds?.earliest_start_time || "09:30"
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-lg bg-card hover:bg-muted text-primary border border-border text-[11px] font-semibold whitespace-nowrap shrink-0"
+                >
+                  + Время старта
+                </button>
+              </>
+            )}
+          </div>
 
-        <div className="inline-flex flex-wrap items-center gap-1.5">
           {onClearDayStops && stops.length > 0 && (
             <button
               type="button"
@@ -212,20 +218,22 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
               data-testid="clear-day-stops-btn"
               title="Очистить маршрут этого дня (места останутся в Пуле опций)"
               onClick={() => setConfirmClearDayOpen((v) => !v)}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-card hover:bg-muted text-muted-foreground hover:text-red-500 border border-border font-semibold transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-red-500 border border-border font-semibold transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 ms-auto"
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span>Очистить день</span>
             </button>
           )}
+        </div>
 
-          {onCalculateExactDayRoute && legs.length > 0 && (
+        {onCalculateExactDayRoute && legs.length > 0 && (
+          <div className="flex items-center justify-end">
             <button
               type="button"
               disabled={isCalculatingExactRoute}
               data-testid="calculate-exact-day-route-btn"
               onClick={onCalculateExactDayRoute}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold border transition-colors ${
+              className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold border transition-colors ${
                 draftLegsCount > 0
                   ? "bg-accent text-accent-foreground border-border shadow-sm"
                   : "bg-card hover:bg-muted text-foreground border-border"
@@ -246,8 +254,8 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                 </span>
               )}
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {confirmClearDayOpen && onClearDayStops && (
@@ -459,14 +467,25 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                         {stop.title}
                       </button>
 
-                      {/* ETA - ETD, свободное окно после слота и фиксированный слот билета */}
+                      {/* ETA - ETD (без бессмысленных 09:30 – 09:30 у точек «Без часов»), свободное окно и фиксированный слот */}
                       <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
-                        {stop.calculated_eta && (
-                          <span className="font-semibold text-foreground">
-                            {stop.calculated_eta}
-                            {stop.calculated_etd ? ` – ${stop.calculated_etd}` : ""}
-                          </span>
-                        )}
+                        {stop.calculated_eta &&
+                          (stop.fixed_time_slot ||
+                            (stop.planned_duration_min !== null &&
+                              stop.planned_duration_min > 0) ||
+                            (stop.calculated_etd &&
+                              stop.calculated_etd !== stop.calculated_eta)) && (
+                            <span
+                              data-testid={`stop-visit-time-${stop.id}`}
+                              className="font-semibold text-foreground"
+                            >
+                              {stop.calculated_eta}
+                              {stop.calculated_etd &&
+                              stop.calculated_etd !== stop.calculated_eta
+                                ? ` – ${stop.calculated_etd}`
+                                : ""}
+                            </span>
+                          )}
                         {!stop.calculated_eta && stop.flexible_window_hint && (
                           <span
                             data-testid={`stop-flexible-window-${stop.id}`}
@@ -488,44 +507,61 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                           </span>
                         )}
                       </div>
-
-                      {/* Обратный дедлайн до следующего жесткого слота или выезда в аэропорт/вокзал */}
-                      {stop.deadline_hint && (
-                        <div
-                          data-testid={`stop-deadline-hint-${stop.id}`}
-                          className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-[11px] font-semibold text-foreground"
-                        >
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                          <span>{stop.deadline_hint}</span>
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  {/* Правая часть: перенос в другой день, кнопки порядка и возврат в пул опций */}
+                  {/* Правая часть: перенос в другой день / копия в конец дня, дублирование ниже, кнопки порядка и возврат в пул опций */}
                   <div className="flex items-center gap-1 shrink-0">
-                    {!isAnchor && onMoveStopToDay && allDayNumbers.length > 1 && (
-                      <select
-                        aria-label="Перенести остановку в другой день"
-                        data-testid={`move-stop-day-select-${stop.id}`}
-                        value=""
-                        onChange={(e) => {
-                          const targetDay = Number(e.target.value);
-                          if (targetDay && targetDay !== dayNumber) {
-                            void onMoveStopToDay(stop.id, targetDay);
-                          }
-                        }}
-                        className="bg-surface text-foreground border border-border rounded-lg px-1.5 py-1 text-[11px] font-semibold"
-                      >
-                        <option value="">В день...</option>
-                        {allDayNumbers
-                          .filter((d) => d !== dayNumber)
-                          .map((d) => (
-                            <option key={d} value={d}>
-                              В День {d}
+                    {!isAnchor &&
+                      (onMoveStopToDay || onDuplicateStop) &&
+                      (allDayNumbers.length > 1 || Boolean(onDuplicateStop)) && (
+                        <select
+                          aria-label="Перенести или скопировать остановку"
+                          data-testid={`move-stop-day-select-${stop.id}`}
+                          value=""
+                          onChange={(e) => {
+                            const rawVal = e.target.value;
+                            if (rawVal === "__copy_end__" && onDuplicateStop) {
+                              void onDuplicateStop(stop.id, "end");
+                              return;
+                            }
+                            const targetDay = Number(rawVal);
+                            if (
+                              targetDay &&
+                              targetDay !== dayNumber &&
+                              onMoveStopToDay
+                            ) {
+                              void onMoveStopToDay(stop.id, targetDay);
+                            }
+                          }}
+                          className="bg-surface text-foreground border border-border rounded-lg px-1.5 py-1 text-[11px] font-semibold"
+                        >
+                          <option value="">В день...</option>
+                          {onDuplicateStop && (
+                            <option value="__copy_end__">
+                              + Копия в конец этого дня
                             </option>
-                          ))}
-                      </select>
+                          )}
+                          {allDayNumbers
+                            .filter((d) => d !== dayNumber)
+                            .map((d) => (
+                              <option key={d} value={d}>
+                                В День {d}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                    {onDuplicateStop && (
+                      <button
+                        type="button"
+                        data-testid={`city-stop-duplicate-${stop.id}`}
+                        title="Добавить копию точки ниже"
+                        aria-label="Дублировать точку"
+                        onClick={() => void onDuplicateStop(stop.id, "after")}
+                        className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-primary"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
                     )}
                     {!isAnchor && (
                       <>
@@ -560,6 +596,19 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Спокойная информационная подсказка выхода перед фиксированным слотом / рейсом на ВСЮ ширину карточки (w-full) */}
+                {stop.deadline_hint && (
+                  <div
+                    data-testid={`stop-deadline-hint-${stop.id}`}
+                    className="w-full mt-2 flex items-start gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface border border-border text-[11px] font-medium text-foreground"
+                  >
+                    <Info className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                    <span className="leading-snug break-words">
+                      {stop.deadline_hint}
+                    </span>
+                  </div>
+                )}
 
                 {/* Редактирование длительности, фиксированного слота и локальный бейдж погоды */}
                 {!isAnchor && (

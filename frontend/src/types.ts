@@ -142,6 +142,7 @@ export interface Place {
   visit_status?: "unvisited" | "visited" | "skipped";
   is_active_in_route: boolean;
   is_unplanned: boolean;
+  is_deleted?: boolean;
   skip_reason: string | null;
   postponed_from_day: number | null;
   postponed_to_day: number | null;

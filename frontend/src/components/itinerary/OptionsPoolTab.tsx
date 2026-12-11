@@ -16,7 +16,9 @@ import {
   Loader2,
   MapPin,
   Plus,
+  RotateCcw,
   Search,
+  Trash2,
   Wand2,
   X,
 } from "lucide-react";
@@ -54,6 +56,9 @@ export interface OptionsPoolTabProps {
   onAddPlaceToDay: (placeId: number, targetDayNumber?: number) => Promise<void>;
   onRunAutoGroupDraft?: () => Promise<void>;
   onSelectOptionPlace: (place: Place) => void;
+  deletedPlaces?: Place[];
+  onSoftDeletePlace?: (place: Place) => Promise<void>;
+  onRestoreDeletedPlace?: (place: Place) => Promise<void>;
 }
 
 /**
@@ -74,6 +79,9 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
   onAddPlaceToDay,
   onRunAutoGroupDraft,
   onSelectOptionPlace,
+  deletedPlaces = [],
+  onSoftDeletePlace,
+  onRestoreDeletedPlace,
 }) => {
   const sessionManagerRef = useRef(new AutocompleteSessionManager());
   const [searchQuery, setSearchQuery] = useState("");
@@ -83,6 +91,11 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
     PlaceCategoryCode | "all"
   >("all");
   const [hideAlreadyPlanned, setHideAlreadyPlanned] = useState(false);
+  const [confirmDeletePlaceId, setConfirmDeletePlaceId] = useState<number | null>(
+    null
+  );
+  const [busyPlaceId, setBusyPlaceId] = useState<number | null>(null);
+  const [showDeletedPlaces, setShowDeletedPlaces] = useState(false);
 
   const handleQueryChange = async (nextVal: string) => {
     setSearchQuery(nextVal);
@@ -114,11 +127,13 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
     await onCreatePlaceFromSuggestion(suggestion, addToDay);
   };
 
-  // Формируем единый пул всех доступных мест (жилье, транспорт, кафе, достопримечательности) без вечного удаления после добавления в день
+  // Формируем единый пул всех доступных не удаленных мест (жилье, транспорт, кафе, достопримечательности)
   const mergedPoolMap = new Map<number, Place>();
-  activeOptions.forEach((pl) => mergedPoolMap.set(pl.id, pl));
+  activeOptions.forEach((pl) => {
+    if (!pl.is_deleted) mergedPoolMap.set(pl.id, pl);
+  });
   allPlaces.forEach((pl) => {
-    if (pl.status !== "skipped" && !mergedPoolMap.has(pl.id)) {
+    if (!pl.is_deleted && pl.status !== "skipped" && !mergedPoolMap.has(pl.id)) {
       mergedPoolMap.set(pl.id, pl);
     }
   });
@@ -380,15 +395,79 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
                 </button>
 
                 <div className="flex flex-col items-end gap-1 shrink-0">
-                  <button
-                    type="button"
-                    data-testid={`add-option-to-day-${place.id}`}
-                    onClick={() => onAddPlaceToDay(place.id, dayNumber)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface hover:bg-accent hover:text-accent-foreground text-primary border border-border text-xs font-semibold transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>В Д{dayNumber}</span>
-                  </button>
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid={`add-option-to-day-${place.id}`}
+                      onClick={() => onAddPlaceToDay(place.id, dayNumber)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface hover:bg-accent hover:text-accent-foreground text-primary border border-border text-xs font-semibold transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>В Д{dayNumber}</span>
+                    </button>
+
+                    {onSoftDeletePlace && (
+                      <button
+                        type="button"
+                        disabled={busyPlaceId === place.id}
+                        data-testid={`delete-option-place-${place.id}`}
+                        title="Удалить место из Пула опций поездки"
+                        aria-label={`Удалить ${place.name} из поездки`}
+                        onClick={async () => {
+                          if (scheduledDays.length > 0 && confirmDeletePlaceId !== place.id) {
+                            setConfirmDeletePlaceId(place.id);
+                            return;
+                          }
+                          setBusyPlaceId(place.id);
+                          try {
+                            await onSoftDeletePlace(place);
+                            setConfirmDeletePlaceId(null);
+                          } finally {
+                            setBusyPlaceId(null);
+                          }
+                        }}
+                        className="p-1.5 rounded-xl bg-surface hover:bg-muted text-muted-foreground hover:text-red-500 border border-border transition-colors disabled:opacity-50"
+                      >
+                        {busyPlaceId === place.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {confirmDeletePlaceId === place.id && onSoftDeletePlace && (
+                    <div
+                      data-testid={`confirm-delete-planned-option-${place.id}`}
+                      className="flex items-center gap-1 text-[10px]"
+                    >
+                      <button
+                        type="button"
+                        disabled={busyPlaceId === place.id}
+                        data-testid={`confirm-delete-option-yes-${place.id}`}
+                        onClick={async () => {
+                          setBusyPlaceId(place.id);
+                          try {
+                            await onSoftDeletePlace(place);
+                            setConfirmDeletePlaceId(null);
+                          } finally {
+                            setBusyPlaceId(null);
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-red-500 text-primary-foreground font-bold"
+                      >
+                        Убрать из {scheduledDays.map((d) => `Д${d}`).join(", ")} и удалить
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeletePlaceId(null)}
+                        className="px-1.5 py-0.5 rounded-md bg-surface border border-border text-muted-foreground"
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  )}
 
                   {allDayNumbers.length > 1 && (
                     <select
@@ -417,6 +496,61 @@ export const OptionsPoolTab: React.FC<OptionsPoolTabProps> = ({
           })
         )}
       </div>
+
+      {/* Ненавязчивый переключатель «Удаленные (N)» с возможностью восстановления */}
+      {deletedPlaces.length > 0 && onRestoreDeletedPlace && (
+        <div className="pt-2 border-t border-border space-y-2">
+          <button
+            type="button"
+            data-testid="toggle-deleted-places-btn"
+            onClick={() => setShowDeletedPlaces((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px] font-semibold transition-colors"
+          >
+            <Trash2 className="w-3 h-3" />
+            <span>Удаленные ({deletedPlaces.length})</span>
+          </button>
+
+          {showDeletedPlaces && (
+            <div
+              data-testid="deleted-places-list"
+              className="space-y-1.5"
+            >
+              {deletedPlaces.map((delPlace) => (
+                <div
+                  key={delPlace.id}
+                  data-testid={`deleted-place-card-${delPlace.id}`}
+                  className="px-2.5 py-2 rounded-xl bg-surface border border-border flex items-center justify-between gap-2 text-xs"
+                >
+                  <span className="text-muted-foreground line-through truncate">
+                    {delPlace.name}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busyPlaceId === delPlace.id}
+                    data-testid={`restore-place-btn-${delPlace.id}`}
+                    onClick={async () => {
+                      setBusyPlaceId(delPlace.id);
+                      try {
+                        await onRestoreDeletedPlace(delPlace);
+                      } finally {
+                        setBusyPlaceId(null);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card hover:bg-muted text-primary border border-border text-[11px] font-semibold shrink-0 disabled:opacity-50"
+                  >
+                    {busyPlaceId === delPlace.id ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <RotateCcw className="w-3 h-3" />
+                    )}
+                    <span>Восстановить</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

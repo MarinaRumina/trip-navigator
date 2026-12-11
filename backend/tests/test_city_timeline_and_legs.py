@@ -307,9 +307,9 @@ async def test_cascade_timeline_siesta_last_entry_last_train_cross_day_visited_a
             )
         ).json()
 
-        # Настраиваем старт Дня 1 на 14:15:
-        # Stop 0 (Набережная, 90 мин: 14:15 -> 15:45) -> пешком ~45 мин (~2.6 км) -> Stop 1 (Музей: прибытие ~16:30 > last_entry 16:00!)
-        await client.patch("/api/trips/naples-timeline/days/1", json={"day_start_time": "14:15"})
+        # Настраиваем старт Дня 1 на 13:13:
+        # Apt 1 (13:13) -> пешком 62 мин -> Набережная (14:15 -> 15:45, 90 мин) -> пешком 58 мин -> Музей (прибытие 16:43 > last_entry 16:00, на такси 12 мин -> 15:57 <= 16:00!)
+        await client.patch("/api/trips/naples-timeline/days/1", json={"day_start_time": "13:13"})
         await client.post(
             "/api/trips/naples-timeline/days/1/stops",
             json={"place_id": pl_a["id"], "planned_duration_min": 90},
@@ -320,7 +320,11 @@ async def test_cascade_timeline_siesta_last_entry_last_train_cross_day_visited_a
         )
         assert tl_resp.status_code == 200
         tl = tl_resp.json()
-        stop_b = tl["stops"][1]
+        # С учетом автоматических якорей жилья Дня 1 (Apt 1 старт -> Набережная -> Королевский музей -> Apt 1 ночевка):
+        # Набережная — stops[1], Королевский музей — stops[2]
+        assert tl["stops"][0]["stop_role"] == "anchor_start"
+        assert tl["stops"][-1]["stop_role"] == "anchor_end"
+        stop_b = next(s for s in tl["stops"] if s["place_id"] == pl_b["id"])
         warn_codes_b = {w["code"] for w in stop_b["validation_warnings"]}
         assert "missed_last_entry" in warn_codes_b
 
@@ -335,7 +339,8 @@ async def test_cascade_timeline_siesta_last_entry_last_train_cross_day_visited_a
         )
 
         # Проверяем ссылку живой навигации Google Maps от текущего GPS смартфона через via-точку
-        leg0_id = tl["legs"][0]["id"]
+        stop_a_id = next(s["id"] for s in tl["stops"] if s["place_id"] == pl_a["id"])
+        leg0_id = next(l["id"] for l in tl["legs"] if l["from_stop_id"] == stop_a_id)
         await client.patch(
             f"/api/trips/naples-timeline/legs/{leg0_id}",
             json={
@@ -360,19 +365,20 @@ async def test_cascade_timeline_siesta_last_entry_last_train_cross_day_visited_a
                 json={"place_id": pl_siesta["id"], "planned_duration_min": 60},
             )
         ).json()
-        stop_c = tl_with_c["stops"][2]
+        stop_c = next(s for s in tl_with_c["stops"] if s["place_id"] == pl_siesta["id"])
         assert any(w["code"] == "siesta_overlap" for w in stop_c["validation_warnings"])
 
-        leg1_id = tl_with_c["legs"][1]["id"]
+        leg1_id = next(l["id"] for l in tl_with_c["legs"] if l["to_stop_id"] == stop_c["id"])
         tl_after_train = (
             await client.patch(
                 f"/api/trips/naples-timeline/legs/{leg1_id}",
                 json={"transport_mode": "transit", "last_departure_time": "16:00"},
             )
         ).json()
+        updated_leg1 = next(l for l in tl_after_train["legs"] if l["id"] == leg1_id)
         assert any(
             w["code"] == "after_last_transit"
-            for w in tl_after_train["legs"][1]["leg_warnings"]
+            for w in updated_leg1["leg_warnings"]
         )
 
         # Кросс-дневной статус: ставим pl_a также в план Дня 3, а затем отмечаем её посещенной в День 1!
@@ -380,14 +386,15 @@ async def test_cascade_timeline_siesta_last_entry_last_train_cross_day_visited_a
             "/api/trips/naples-timeline/days/3/stops",
             json={"place_id": pl_a["id"], "planned_duration_min": 60},
         )
-        stop_a_day1_id = tl_after_train["stops"][0]["id"]
+        stop_a_day1_id = next(s["id"] for s in tl_after_train["stops"] if s["place_id"] == pl_a["id"])
         await client.patch(
             f"/api/trips/naples-timeline/days/1/stops/{stop_a_day1_id}",
             json={"visit_status": "visited"},
         )
 
         day3_ctx = (await client.get("/api/trips/naples-timeline/days/3/context")).json()
-        day3_warns = day3_ctx["stops"][0]["validation_warnings"]
+        stop_a_day3 = next(s for s in day3_ctx["stops"] if s["place_id"] == pl_a["id"])
+        day3_warns = stop_a_day3["validation_warnings"]
         assert any(
             w["code"] == "already_visited_other_day" and w["visited_day_number"] == 1
             for w in day3_warns

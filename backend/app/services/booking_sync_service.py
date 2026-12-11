@@ -556,20 +556,33 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
         )
         day_transports = flights_by_date.get(d_val, [])
 
+        # В день заезда/прилета, когда предыдущего отеля еще нет, start_booking_id ставим на сам отель заселения
+        # (или рейс прилета, только если жилья на эту ночь нет), чтобы утренним/стартовым якорем дня выступал базовый отель,
+        # а ограничение времени прилета рейса учитывалось отдельно через resolve_day_transport_bounds!
         if morning_stay is not None:
             day.start_booking_id = morning_stay.id
-        elif day_transports:
-            day.start_booking_id = day_transports[0].id
         elif evening_stay is not None:
             day.start_booking_id = evening_stay.id
+        elif day_transports:
+            day.start_booking_id = day_transports[0].id
+        else:
+            day.start_booking_id = None
 
+        # В финальный день выезда (когда evening_stay is None) ночевки в городе уже нет:
+        # если есть обратный рейс — пишем рейс, иначе None (НЕ ставим утренний отель выезда вечерней ночевкой!)
         if evening_stay is not None:
             day.end_booking_id = evening_stay.id
         elif day_transports:
             day.end_booking_id = day_transports[-1].id
-        elif morning_stay is not None:
-            day.end_booking_id = morning_stay.id
+        else:
+            day.end_booking_id = None
 
+    db.flush()
+
+    from app.services.day_hotel_anchors import ensure_day_accommodation_anchor_stops
+
+    for day in days:
+        ensure_day_accommodation_anchor_stops(db, day, reset_suppression=False)
     db.flush()
 
     # Детекция конфликтов ночей:

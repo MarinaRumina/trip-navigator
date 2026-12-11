@@ -105,6 +105,8 @@ def auto_group_unassigned_places_into_days(db: Session) -> dict[str, Any]:
 
     candidates: list[Place] = []
     for pl in db.query(Place).order_by(Place.id.asc()).all():
+        if getattr(pl, "is_deleted", False):
+            continue
         if pl.id in already_planned_ids:
             continue
         if pl.visit_status == "visited" or pl.status in ("visited", "skipped"):
@@ -188,6 +190,11 @@ def auto_group_unassigned_places_into_days(db: Session) -> dict[str, Any]:
             (c_lng * cnt + float(pl.lng)) / (cnt + 1),
         )
 
+    from app.services.day_hotel_anchors import (
+        compute_default_insert_index_before_end_anchor,
+        ensure_day_accommodation_anchor_stops,
+    )
+
     days_updated: list[int] = []
     total_assigned = 0
     for d in days:
@@ -195,7 +202,14 @@ def auto_group_unassigned_places_into_days(db: Session) -> dict[str, Any]:
         if not batch:
             continue
         ordered_batch = _order_places_nearest_neighbor(batch, day_anchors[d.id])
-        next_idx = len(existing_stops_by_day[d.id])
+        current_day_stops = ensure_day_accommodation_anchor_stops(
+            db, d, reset_suppression=False
+        )
+        insert_pos = compute_default_insert_index_before_end_anchor(current_day_stops)
+        for st_shift in current_day_stops:
+            if st_shift.order_index >= insert_pos:
+                st_shift.order_index += len(ordered_batch)
+        next_idx = insert_pos
         for pl in ordered_batch:
             db.add(
                 DayStop(

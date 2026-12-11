@@ -15,8 +15,10 @@ import {
   calculateExactCityDayRoute,
   createCityPlace,
   deleteCityDayStop,
+  duplicateCityDayStop,
   fetchCityDayContext,
   fetchCityTripDays,
+  fetchDeletedCityPlaces,
   fetchGoogleNativePoiDetails,
   fetchLegLiveNavigationLink,
   fetchOsmPoiFallbackDetails,
@@ -26,6 +28,7 @@ import {
   moveCityStopToDay,
   patchCityDayMeta,
   patchCityDayStop,
+  patchCityPlace,
   patchCityRouteLeg,
   patchTripSettingsV2,
   reorderCityDayStops,
@@ -142,6 +145,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   const [isMapPinPlacementMode, setIsMapPinPlacementMode] = useState(false);
   const [isImportsModalOpen, setIsImportsModalOpen] = useState(false);
   const [isNearbyModalOpen, setIsNearbyModalOpen] = useState(false);
+  const [deletedPlaces, setDeletedPlaces] = useState<Place[]>([]);
 
   const [fitDayTrigger, setFitDayTrigger] = useState(0);
   const [focusRequest, setFocusRequest] =
@@ -196,6 +200,15 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
     }
   }, [trip.slug, activeDayNumber]);
 
+  const loadDeletedPlaces = useCallback(async () => {
+    try {
+      const removed = await fetchDeletedCityPlaces(trip.slug);
+      setDeletedPlaces(removed);
+    } catch {
+      /* офлайн-режим */
+    }
+  }, [trip.slug]);
+
   useEffect(() => {
     void loadDaysAndBookings();
   }, [loadDaysAndBookings]);
@@ -203,6 +216,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   useEffect(() => {
     void loadDayContext();
   }, [loadDayContext]);
+
+  useEffect(() => {
+    void loadDeletedPlaces();
+  }, [loadDeletedPlaces]);
 
   const placesById = useMemo(() => {
     const map: Record<number, Place> = {};
@@ -484,6 +501,62 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       onNotify(`Ошибка автогруппировки: ${(e as Error).message}`);
     } finally {
       setIsAutoGrouping(false);
+    }
+  };
+
+  const handleSoftDeletePlace = async (targetPlace: Place) => {
+    try {
+      await patchCityPlace(trip.slug, targetPlace.id, { is_deleted: true });
+      if (selectedPlaceId === targetPlace.id) setSelectedPlaceId(null);
+      if (detailPlaceId === targetPlace.id) setDetailPlaceId(null);
+      setQuickMapSelection(null);
+      await onRefreshPlacesAndTrips();
+      await loadDayContext();
+      await loadDaysAndBookings();
+      await loadDeletedPlaces();
+      onNotify(
+        `«${targetPlace.name}» удалено из опций (повторный импорт списка его не вернет)`
+      );
+    } catch (e) {
+      onNotify(`Не удалось удалить место: ${extractApiErrorMessage(e)}`);
+    }
+  };
+
+  const handleRestoreDeletedPlace = async (targetPlace: Place) => {
+    try {
+      const restored = await patchCityPlace(trip.slug, targetPlace.id, {
+        is_deleted: false,
+      });
+      onPlaceUpdatedInList(restored);
+      await onRefreshPlacesAndTrips();
+      await loadDayContext();
+      await loadDeletedPlaces();
+      onNotify(`«${targetPlace.name}» восстановлено в Пул опций`);
+    } catch (e) {
+      onNotify(`Не удалось восстановить место: ${extractApiErrorMessage(e)}`);
+    }
+  };
+
+  const handleDuplicateStop = async (
+    stopId: number,
+    position: "after" | "end" = "after"
+  ) => {
+    try {
+      const next = await duplicateCityDayStop(
+        trip.slug,
+        activeDayNumber,
+        stopId,
+        position
+      );
+      setDayContext(next);
+      await loadDaysAndBookings();
+      onNotify(
+        position === "end"
+          ? "Копия точки добавлена в конец маршрута дня (0 API)"
+          : "Копия точки добавлена сразу ниже (0 API)"
+      );
+    } catch (e) {
+      onNotify(`Не удалось дублировать точку: ${extractApiErrorMessage(e)}`);
     }
   };
 
@@ -899,6 +972,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                     await loadDaysAndBookings();
                     onNotify(`Точка перенесена в День ${targetDay} (0 API)`);
                   }}
+                  onDuplicateStop={handleDuplicateStop}
                   onSelectStopFromList={handleSelectStopFromList}
                   onOpenPlaceDetail={(pid) => openDetailAndCenterOnVisibleMap(pid)}
                   onReorderStops={async (ids) => {
@@ -1031,6 +1105,9 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                     setDetailPlaceId(pl.id);
                     triggerFocus(pl.lat, pl.lng, "list");
                   }}
+                  deletedPlaces={deletedPlaces}
+                  onSoftDeletePlace={handleSoftDeletePlace}
+                  onRestoreDeletedPlace={handleRestoreDeletedPlace}
                 />
               )}
             </div>
@@ -1117,11 +1194,17 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
         tripSlug={trip.slug}
         place={detailPlace}
         baseCurrency={trip.base_currency}
+        scheduledDays={
+          detailPlace
+            ? dayContext?.planned_days_by_place_id?.[String(detailPlace.id)] || []
+            : []
+        }
         onClose={() => setDetailPlaceId(null)}
         onPlaceUpdated={(updated) => {
           onPlaceUpdatedInList(updated);
           void loadDayContext();
         }}
+        onSoftDeletePlace={handleSoftDeletePlace}
         onTimelineRefreshNeeded={async () => {
           await onRefreshPlacesAndTrips();
           await loadDayContext();
@@ -1174,6 +1257,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
           await onRefreshPlacesAndTrips();
           await loadDaysAndBookings();
           await loadDayContext();
+          await loadDeletedPlaces();
         }}
         onNotify={onNotify}
       />

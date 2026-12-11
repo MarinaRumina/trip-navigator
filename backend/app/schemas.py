@@ -199,6 +199,7 @@ class PlaceUpdateRequest(BaseModel):
     visited_on_day_number: Optional[int] = None
     is_active_in_route: Optional[bool] = None
     is_unplanned: Optional[bool] = None
+    is_deleted: Optional[bool] = None
     skip_reason: Optional[str] = None
     postponed_from_day: Optional[int] = None
     postponed_to_day: Optional[int] = None
@@ -259,6 +260,7 @@ class PlaceResponse(BaseModel):
     visit_status: str = "unvisited"
     is_active_in_route: bool
     is_unplanned: bool
+    is_deleted: bool = False
     skip_reason: Optional[str]
     postponed_from_day: Optional[int]
     postponed_to_day: Optional[int]

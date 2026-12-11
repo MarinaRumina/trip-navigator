@@ -154,6 +154,7 @@ class Place(TripBase):
     visited_on_day_id = Column(Integer, nullable=True)
     is_active_in_route = Column(Boolean, nullable=False, default=True)
     is_unplanned = Column(Boolean, nullable=False, default=False)
+    is_deleted = Column(Boolean, nullable=False, default=False)
     skip_reason = Column(String, nullable=True)
     postponed_from_day = Column(Integer, nullable=True)
     postponed_to_day = Column(Integer, nullable=True)

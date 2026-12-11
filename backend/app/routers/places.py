@@ -184,6 +184,7 @@ def serialize_place(place: Place, db: Session | None = None) -> PlaceResponse:
         status=place.status,
         is_active_in_route=place.is_active_in_route,
         is_unplanned=place.is_unplanned,
+        is_deleted=bool(getattr(place, "is_deleted", False)),
         skip_reason=place.skip_reason,
         postponed_from_day=place.postponed_from_day,
         postponed_to_day=place.postponed_to_day,
@@ -217,6 +218,7 @@ def list_places(
     trip_slug: str,
     background_tasks: BackgroundTasks,
     day_number: int | None = None,
+    include_deleted: bool = False,
     db: Session = Depends(get_db),
 ) -> list[PlaceResponse]:
     """Возвращает все точки маршрута поездки, отсортированные по дню и порядковому номеру.
@@ -228,12 +230,15 @@ def list_places(
         trip_slug (str): Идентификатор поездки.
         background_tasks (BackgroundTasks): Фоновый менеджер задач FastAPI.
         day_number (int | None): Опциональный фильтр по конкретному дню.
+        include_deleted (bool): Включать ли мягко удаленные точки (`is_deleted == True`).
         db (Session): Сессия базы данных поездки.
 
     Returns:
         list[PlaceResponse]: Список точек маршрута.
     """
     query = db.query(Place)
+    if not include_deleted:
+        query = query.filter(Place.is_deleted.is_(False))
     if day_number is not None:
         query = query.filter(Place.day_number == day_number)
     places = query.order_by(Place.day_number.asc(), Place.sort_order.asc(), Place.id.asc()).all()
@@ -598,6 +603,18 @@ def update_place(
 
     apply_manual_v2_patch_to_place(db, place, update_data)
 
+    # При мягком удалении точки (is_deleted = True) убираем её из всех day_stops и пересчитываем затронутые дни
+    soft_delete_requested = update_data.get("is_deleted") is True and not bool(getattr(place, "is_deleted", False))
+    affected_day_ids: set[int] = set()
+    if soft_delete_requested:
+        from app.models import DayStop, LegViaPoint
+
+        for st in db.query(DayStop).filter(DayStop.place_id == place.id).all():
+            affected_day_ids.add(int(st.day_id))
+            db.delete(st)
+        for vp in db.query(LegViaPoint).filter(LegViaPoint.place_id == place.id).all():
+            db.delete(vp)
+
     if "postponed_to_day" in update_data and update_data["postponed_to_day"] is not None:
         target_day = update_data["postponed_to_day"]
         if not place.postponed_from_day:
@@ -629,6 +646,24 @@ def update_place(
     place.updated_by = user_name
     place.updated_at = utc_now()
     db.flush()
+
+    if affected_day_ids:
+        from app.models import DayStop, TripDay
+        from app.services.timeline_engine import _sync_adjacent_route_legs
+
+        for d_id in affected_day_ids:
+            d_obj = db.query(TripDay).filter(TripDay.id == d_id).first()
+            if d_obj:
+                rem_stops = (
+                    db.query(DayStop)
+                    .filter(DayStop.day_id == d_obj.id)
+                    .order_by(DayStop.order_index.asc(), DayStop.id.asc())
+                    .all()
+                )
+                for idx_s, s_row in enumerate(rem_stops):
+                    s_row.order_index = idx_s
+                _sync_adjacent_route_legs(db, d_obj, rem_stops)
+        db.flush()
 
     if place.day_number and place.day_number > 0:
         if "postponed_to_day" in update_data:

@@ -458,10 +458,12 @@ async def test_flexible_day_backward_deadlines_flight_bounds_and_unlimited_place
         assert stops_d1[0]["planned_duration_min"] is None
         assert stops_d1[1]["planned_duration_min"] is None
 
-        # Обратный дедлайн на точках #1 и #2 ПЕРЕД жестким слотом 12:00 рассчитан автоматически!
+        # Обратный дедлайн latest_exit_time рассчитан для точек #1 и #2, но подсказка выхода deadline_hint
+        # показывается ТОЛЬКО на остановке #2, стоящей непосредственно перед слотом 12:00 (без спама на карточке #1)!
         assert stops_d1[0]["latest_exit_time"] is not None
-        assert "12:00" in (stops_d1[0]["deadline_hint"] or "")
+        assert stops_d1[0]["deadline_hint"] is None
         assert stops_d1[1]["latest_exit_time"] is not None
+        assert "12:00" in (stops_d1[1]["deadline_hint"] or "")
         # Терраса открывается в 11:55 и не успевает до слота 12:00 с учетом перехода -> конфликт cannot_fit_before_slot!
         warn_codes = [w["code"] for w in stops_d1[1]["validation_warnings"]]
         assert "cannot_fit_before_slot" in warn_codes

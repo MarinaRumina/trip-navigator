@@ -407,8 +407,12 @@ async def sync_google_saved_list_to_trip(
 
     new_candidates: list[SavedListPlaceItem] = []
     skipped_existing = 0
+    skipped_deleted = 0
     for item in parsed_items:
-        if _find_matching_existing_place(existing_places, item) is not None:
+        matched_pl = _find_matching_existing_place(existing_places, item)
+        if matched_pl is not None:
+            if getattr(matched_pl, "is_deleted", False):
+                skipped_deleted += 1
             skipped_existing += 1
         else:
             new_candidates.append(item)
@@ -536,6 +540,7 @@ async def sync_google_saved_list_to_trip(
         "total_in_list": len(parsed_items),
         "created_count": len(created_places),
         "skipped_existing_count": skipped_existing,
+        "skipped_deleted_count": skipped_deleted,
         "enrichment_deferred": defer_details_enrichment,
         "created_place_ids": [p.id for p in created_places],
     }
