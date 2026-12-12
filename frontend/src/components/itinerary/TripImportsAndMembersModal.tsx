@@ -103,6 +103,7 @@ export const TripImportsAndMembersModal: React.FC<
   const [kmlFile, setKmlFile] = useState<File | null>(null);
   const [voucherText, setVoucherText] = useState("");
   const [voucherFile, setVoucherFile] = useState<File | null>(null);
+  const [localBookings, setLocalBookings] = useState<BookingItem[]>(bookings);
   const [editingBooking, setEditingBooking] = useState<BookingItem | null>(null);
   const [editFocusField, setEditFocusField] = useState<"checkin_time" | null>(null);
   const [members, setMembers] = useState<TripMemberItem[]>([]);
@@ -116,6 +117,10 @@ export const TripImportsAndMembersModal: React.FC<
   } | null>(null);
   const [syncedListInSession, setSyncedListInSession] = useState(false);
   const [syncedBookingsInSession, setSyncedBookingsInSession] = useState(false);
+
+  useEffect(() => {
+    setLocalBookings(bookings);
+  }, [bookings]);
 
   useEffect(() => {
     setSavedListUrl(initialSavedListUrl || "");
@@ -256,9 +261,18 @@ export const TripImportsAndMembersModal: React.FC<
       });
       setVoucherFile(null);
       setVoucherText("");
+      setLocalBookings((prev) => {
+        const exists = prev.some((b) => b.id === res.booking.id);
+        return exists
+          ? prev.map((b) => (b.id === res.booking.id ? res.booking : b))
+          : [...prev, res.booking];
+      });
+      const extendedNote = res.dates_extended
+        ? " (даты поездки автоматически расширены под новую бронь)"
+        : "";
       const okMsg = res.ticket_ingested
         ? `Входной билет «${res.booking.title}» сохранен в Ticket Vault, добавлен в расходы и поставлен в слот нужного дня`
-        : `Бронь «${res.booking.title}» сохранена и привязана к дням`;
+        : `Бронь «${res.booking.title}» сохранена и привязана к дням${extendedNote}`;
       setLastFeedback({ tone: "success", text: okMsg });
       onNotify(okMsg);
       await onDataSynced();
@@ -278,7 +292,10 @@ export const TripImportsAndMembersModal: React.FC<
   ) => {
     setBusyKey(`edit-booking-${bookingId}`);
     try {
-      await patchTripBooking(tripSlug, bookingId, payload);
+      const res = await patchTripBooking(tripSlug, bookingId, payload);
+      setLocalBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? res.booking : b))
+      );
       setEditingBooking(null);
       setEditFocusField(null);
       const okMsg = "Бронь обновлена, якоря и слоты пересчитаны";
@@ -298,6 +315,7 @@ export const TripImportsAndMembersModal: React.FC<
     setBusyKey(`delete-booking-${bookingId}`);
     try {
       await deleteTripBooking(tripSlug, bookingId);
+      setLocalBookings((prev) => prev.filter((b) => b.id !== bookingId));
       const okMsg = "Бронь удалена, календарь дней обновлен";
       setLastFeedback({ tone: "success", text: okMsg });
       onNotify(okMsg);
@@ -725,13 +743,13 @@ export const TripImportsAndMembersModal: React.FC<
           ))}
 
           {/* Список активных броней с профильными иконками по booking_type и кнопкой склейки дублей */}
-          {bookings.length > 0 && (
+          {localBookings.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-muted-foreground">
-                  Активные брони и билеты ({bookings.filter((b) => b.status !== "cancelled").length})
+                  Активные брони и билеты ({localBookings.filter((b) => b.status !== "cancelled").length})
                 </span>
-                {bookings.filter((b) => b.status !== "cancelled").length > 1 && (
+                {localBookings.filter((b) => b.status !== "cancelled").length > 1 && (
                   <button
                     type="button"
                     data-testid="deduplicate-bookings-btn"
@@ -744,7 +762,7 @@ export const TripImportsAndMembersModal: React.FC<
                 )}
               </div>
               <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                {bookings
+                {localBookings
                   .filter((b) => b.status !== "cancelled")
                   .map((b) => (
                     <BookingCardRow

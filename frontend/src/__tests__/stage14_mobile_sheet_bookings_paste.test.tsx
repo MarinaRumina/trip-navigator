@@ -11,6 +11,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { CityModeWorkspace } from "../components/CityModeWorkspace";
 import { TripImportsAndMembersModal } from "../components/itinerary/TripImportsAndMembersModal";
 import { ScheduleImportPanel } from "../components/itinerary/ScheduleImportPanel";
+import { AuthGateOverlay } from "../components/auth/AuthGateOverlay";
 import * as cityModeApi from "../services/cityModeApi";
 import * as ticketsAndImportsApi from "../services/ticketsAndImportsApi";
 import { BookingItem } from "../types/cityMode";
@@ -339,5 +340,53 @@ describe("Этап 14: мобильная панель 20%, двухстрочн
         })
       );
     });
+  });
+
+  it("обновляет список броней сразу после импорта ваучера и вызывает onRefreshSession в AuthGateOverlay", async () => {
+    vi.spyOn(ticketsAndImportsApi, "fetchTripMembersList").mockResolvedValue([]);
+    vi.spyOn(ticketsAndImportsApi, "importTripBookingDocument").mockResolvedValue({
+      booking: SAMPLE_BOOKINGS[0],
+      deduplicated: false,
+      dates_extended: true,
+      ticket_ingested: false,
+      conflicts: [],
+    });
+
+    const onRefreshSession = vi.fn().mockResolvedValue(undefined);
+    render(
+      <AuthGateOverlay
+        isCheckingSession={false}
+        onGoogleSignIn={vi.fn()}
+        onRefreshSession={onRefreshSession}
+      />
+    );
+    fireEvent(window, new Event("focus"));
+    expect(onRefreshSession).toHaveBeenCalledTimes(1);
+
+    render(
+      <TripImportsAndMembersModal
+        isOpen={true}
+        tripSlug="napoli-test"
+        trip={BASE_TRIP}
+        mapProvider="google"
+        bookings={[]}
+        bookingConflicts={[]}
+        onClose={vi.fn()}
+        onChangeMapProvider={vi.fn().mockResolvedValue(undefined)}
+        onDataSynced={vi.fn().mockResolvedValue(undefined)}
+        onNotify={vi.fn()}
+      />
+    );
+
+    const textarea = screen.getByTestId("voucher-raw-text-input");
+    fireEvent.change(textarea, { target: { value: "Flight W4 6924 TLV -> NAP" } });
+    fireEvent.click(screen.getByTestId("voucher-import-submit-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("booking-row-1")).toBeTruthy();
+    });
+    expect(screen.getByTestId("imports-inline-feedback-block").textContent).toContain(
+      "даты поездки автоматически расширены"
+    );
   });
 });

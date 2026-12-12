@@ -343,17 +343,27 @@ def _resolve_oauth_redirect_uri_for_request(
     request: Request,
     explicit_redirect_uri: Optional[str] = None,
 ) -> Optional[str]:
-    """Определяет корректный `redirect_uri` Google OAuth с учетом `X-Forwarded-Proto` за Nginx/Cloudflare.
+    """Определяет корректный `redirect_uri` Google OAuth с учетом проксированного хоста и `X-Forwarded-Proto`.
 
-    Приоритет:
-    1. Явно переданный `explicit_redirect_uri` из параметра запроса.
-    2. Заданная в окружении переменная `GOOGLE_OAUTH_REDIRECT_URI` (если она не пустая и не указывает на `localhost` при внешнем HTTPS-запросе).
-    3. Динамически определенный публичный адрес `{public_origin}/api/auth/google/callback` (например, `https://trip.hevratit.co.il/api/auth/google/callback`).
+    Гарантирует единый origin (hostname + port) между открытым UI и OAuth callback,
+    чтобы `Set-Cookie` (`trippilot_session`) всегда ставился ровно на тот же домен,
+    на котором открыта вкладка (`localhost:5173`, `127.0.0.1:5173` или `https://trip.hevratit.co.il`).
     """
     if explicit_redirect_uri and explicit_redirect_uri.strip():
         return explicit_redirect_uri.strip()
     public_origin = resolve_public_origin(request)
+    is_valid_public_origin = bool(
+        public_origin
+        and not public_origin.endswith("//test")
+        and not public_origin.endswith("//testserver")
+    )
     configured = os.getenv("GOOGLE_OAUTH_REDIRECT_URI", "").strip()
+    if configured and is_valid_public_origin and public_origin:
+        # Если в .env задан локальный порт бэкенда (127.0.0.1:8000), а запрос пришел через Vite proxy
+        # (localhost:5173 / 127.0.0.1:5173) или с боевого домена — используем именно origin запроса!
+        if configured.startswith(public_origin):
+            return configured
+        return f"{public_origin}/api/auth/google/callback"
     if configured:
         is_local_cfg = "localhost" in configured or "127.0.0.1" in configured
         is_remote_req = bool(
@@ -365,7 +375,7 @@ def _resolve_oauth_redirect_uri_for_request(
         )
         if not (is_local_cfg and is_remote_req):
             return configured
-    if public_origin and not public_origin.endswith("//test") and not public_origin.endswith("//testserver"):
+    if is_valid_public_origin and public_origin:
         return f"{public_origin}/api/auth/google/callback"
     return configured or None
 

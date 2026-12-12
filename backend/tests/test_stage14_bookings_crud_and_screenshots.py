@@ -377,3 +377,106 @@ async def test_multimodal_screenshot_import_for_booking_ticket_vault_and_schedul
 
         assert len(captured_inline_docs) == 2
         assert all(doc is not None and doc[0] == "image/png" for doc in captured_inline_docs)
+
+
+@pytest.mark.asyncio
+async def test_local_vite_proxy_xfwd_unified_oauth_redirect_uri_and_manual_flight_outside_dates(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Проверяет:
+    1) единый hostname/origin для `redirect_uri` при запросе через Vite proxy (`X-Forwarded-Host: localhost:5173`
+       или `127.0.0.1:5173`), даже если в `.env` задан `127.0.0.1:8000`;
+    2) ручной `POST /bookings/import-document` со скриншотом нового рейса за пределами старых дат поездки
+       сохраняет рейс в `bookings` и автоматически расширяет `start_date..end_date` и `trip_days`.
+    """
+    monkeypatch.setenv("GOOGLE_OAUTH_REDIRECT_URI", "http://127.0.0.1:8000/api/auth/google/callback")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+
+    async def fake_ai_flight(
+        prompt: str,
+        system_context: str,
+        use_google_search: bool = True,
+        expect_json: bool = False,
+        inline_document: tuple[str, bytes] | None = None,
+    ) -> AIResponse:
+        _ = (prompt, system_context, use_google_search, expect_json, inline_document)
+        return AIResponse(
+            text=json.dumps(
+                {
+                    "is_booking": True,
+                    "booking_type": "flight",
+                    "status": "confirmed",
+                    "title": "FR 9912",
+                    "origin_city": "Napoli",
+                    "origin_code": "NAP",
+                    "destination_city": "Tel Aviv",
+                    "destination_code": "TLV",
+                    "confirmation_code": "RYAN99",
+                    "start_datetime": "2026-12-18T11:20",
+                    "end_datetime": "2026-12-18T16:10",
+                },
+                ensure_ascii=False,
+            ),
+            model_used="gemini: gemini-2.5-flash",
+            is_error=False,
+        )
+
+    monkeypatch.setattr("app.services.booking_sync_service.ask_ai_navigator_with_meta", fake_ai_flight)
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
+        # 1a. Vite proxy с localhost:5173 -> redirect_uri должен вести на localhost:5173
+        r_localhost = await client.get(
+            "/api/auth/google/consent-url?mode=login",
+            headers={
+                "Host": "127.0.0.1:8000",
+                "X-Forwarded-Host": "localhost:5173",
+                "X-Forwarded-Proto": "http",
+            },
+        )
+        assert r_localhost.status_code == 200
+        assert "redirect_uri=http%3A%2F%2Flocalhost%3A5173%2Fapi%2Fauth%2Fgoogle%2Fcallback" in r_localhost.json()["authorization_url"]
+
+        # 1b. Vite proxy с 127.0.0.1:5173 -> redirect_uri должен вести на 127.0.0.1:5173
+        r_loopback = await client.get(
+            "/api/auth/google/consent-url?mode=login",
+            headers={
+                "Host": "127.0.0.1:8000",
+                "X-Forwarded-Host": "127.0.0.1:5173",
+                "X-Forwarded-Proto": "http",
+            },
+        )
+        assert r_loopback.status_code == 200
+        assert "redirect_uri=http%3A%2F%2F127.0.0.1%3A5173%2Fapi%2Fauth%2Fgoogle%2Fcallback" in r_loopback.json()["authorization_url"]
+
+        # 2. Ручной импорт скриншота рейса на 2026-12-18 при поездке 2026-12-12..2026-12-16
+        trip_resp = await client.post(
+            "/api/trips",
+            json={
+                "name": "Extend Dates On Flight",
+                "trip_mode": "city",
+                "base_lat": 40.8518,
+                "base_lng": 14.2681,
+                "start_date": "2026-12-12",
+                "end_date": "2026-12-16",
+            },
+        )
+        slug = trip_resp.json()["slug"]
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+
+        bk_resp = await client.post(
+            f"/api/trips/{slug}/bookings/import-document",
+            files={"file": ("new_return_flight.png", png_bytes, "image/png")},
+            data={"source": "manual"},
+        )
+        assert bk_resp.status_code == 200
+        bk_json = bk_resp.json()
+        assert bk_json["dates_extended"] is True
+        assert bk_json["booking"]["title"] == "FR 9912"
+        assert bk_json["booking"]["origin_code"] == "NAP"
+        assert bk_json["booking"]["destination_code"] == "TLV"
+
+        days_resp = await client.get(f"/api/trips/{slug}/days")
+        assert days_resp.status_code == 200
+        day_dates = [d["trip_date"] for d in days_resp.json()]
+        assert "2026-12-18" in day_dates

@@ -10,7 +10,7 @@
 - `POST /api/trips/{trip_slug}/bookings/import-document` — парсинг пересланного текста письма или PDF-ваучера.
 """
 
-from datetime import date
+from datetime import date, timedelta
 import hashlib
 import json
 import time
@@ -700,8 +700,9 @@ async def import_booking_from_text_or_pdf(
         raise HTTPException(
             status_code=422,
             detail=(
-                "Не удалось распознать подтвержденную бронь или входной билет в документе. "
-                "Проверьте, что PDF содержит читаемые данные заказа или дату и время визита."
+                "Не удалось распознать подтвержденную бронь, рейс или входной билет в документе/скриншоте. "
+                "Убедитесь, что на изображении четко видны название/номер рейса, дата и время, "
+                "или добавьте пару слов пояснения в текстовое поле."
             ),
         )
 
@@ -712,6 +713,52 @@ async def import_booking_from_text_or_pdf(
         source_message_id=doc_hash_id,
         attachment_path=saved_rel_path,
     )
+
+    # При ручном импорте рейса/брони с датами за пределами текущего окна поездки
+    # автоматически расширяем даты поездки и создаем недостающие календарные дни TripDay.
+    dates_extended = False
+    settings = db.query(TripSettings).first()
+    if settings and settings.start_date and settings.end_date:
+        try:
+            trip_start = date.fromisoformat(settings.start_date[:10])
+            trip_end = date.fromisoformat(settings.end_date[:10])
+            cand_dates: list[date] = []
+            for raw_dt in (booking.start_datetime, booking.end_datetime):
+                if raw_dt and len(raw_dt) >= 10:
+                    try:
+                        cand_dates.append(date.fromisoformat(raw_dt[:10]))
+                    except ValueError:
+                        pass
+            if cand_dates:
+                new_start = min([trip_start, *cand_dates])
+                new_end = max([trip_end, *cand_dates])
+                if (new_start < trip_start or new_end > trip_end) and (new_end - new_start).days <= 60:
+                    settings.start_date = new_start.isoformat()
+                    settings.end_date = new_end.isoformat()
+                    existing_days = db.query(TripDay).all()
+                    days_by_date = {d.trip_date: d for d in existing_days}
+                    total_span = (new_end - new_start).days + 1
+                    default_stime = "09:00" if settings.trip_mode == "roadtrip" else None
+                    for offset in range(total_span):
+                        cur_d = (new_start + timedelta(days=offset)).isoformat()
+                        if cur_d not in days_by_date:
+                            new_td = TripDay(
+                                day_number=offset + 1,
+                                trip_date=cur_d,
+                                title=f"День {offset + 1}",
+                                day_start_time=default_stime,
+                                schedule_warnings_json="[]",
+                            )
+                            db.add(new_td)
+                            days_by_date[cur_d] = new_td
+                    db.flush()
+                    for idx_d, cur_d in enumerate(sorted(days_by_date.keys()), start=1):
+                        days_by_date[cur_d].day_number = idx_d
+                        if days_by_date[cur_d].title and days_by_date[cur_d].title.startswith("День "):
+                            days_by_date[cur_d].title = f"День {idx_d}"
+                    dates_extended = True
+        except ValueError:
+            pass
 
     b_type_val = str(parsed.get("booking_type") or "other").strip().lower()
     ticket_id_out: Optional[int] = None
@@ -742,6 +789,7 @@ async def import_booking_from_text_or_pdf(
     return {
         "booking": BookingResponse.model_validate(booking),
         "deduplicated": was_merged,
+        "dates_extended": dates_extended,
         "ticket_ingested": ticket_id_out is not None,
         "ticket_id": ticket_id_out,
         "day_anchors": _day_anchors_snapshot(db),

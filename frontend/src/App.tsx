@@ -354,6 +354,21 @@ export const App: React.FC = () => {
     refreshTripData();
   }, [authChecked, isAuthenticated, refreshTripData]);
 
+  const refreshCurrentSession = useCallback(async () => {
+    try {
+      const account = await fetchCurrentUser();
+      if (account) {
+        setUserAccount(account);
+        setAuthGateError(null);
+        if (account.name) {
+          setActiveUser(account.name);
+        }
+      }
+    } catch {
+      /* Сессия еще не установлена */
+    }
+  }, []);
+
   // Восстановление авторизованного профиля Google (30-дневная httpOnly cookie) и обработка редиректа OAuth Callback
   useEffect(() => {
     let oauthReturnTrip = "";
@@ -1651,6 +1666,7 @@ export const App: React.FC = () => {
           isCheckingSession={!authChecked}
           authError={authGateError}
           onGoogleSignIn={handleGoogleLogin}
+          onRefreshSession={refreshCurrentSession}
         />
       )}
 

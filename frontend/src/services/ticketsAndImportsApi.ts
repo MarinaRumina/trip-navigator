@@ -198,6 +198,7 @@ export async function importTripBookingDocument(
 ): Promise<{
   booking: BookingItem;
   deduplicated: boolean;
+  dates_extended?: boolean;
   ticket_ingested?: boolean;
   ticket_id?: number | null;
   conflicts: BookingConflictItem[];

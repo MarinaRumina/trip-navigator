@@ -4,7 +4,7 @@
  * вход через Google OAuth с установкой постоянной 30-дневной `httpOnly` сессии.
  * Строго соблюдает семантические токены, логические RTL-свойства и Zero Emoji Policy.
  */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Compass, Loader2, LogIn, ShieldCheck } from "lucide-react";
 
 export interface AuthGateOverlayProps {
@@ -14,14 +14,40 @@ export interface AuthGateOverlayProps {
   authError?: string | null;
   /** Обработчик нажатия кнопки «Войти через Google». */
   onGoogleSignIn: () => Promise<void> | void;
+  /** Опциональная повторная проверка `GET /api/auth/me` после возврата фокуса или OAuth `postMessage`. */
+  onRefreshSession?: () => Promise<void> | void;
 }
 
 export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
   isCheckingSession,
   authError,
   onGoogleSignIn,
+  onRefreshSession,
 }) => {
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!onRefreshSession) return;
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (
+        event.data &&
+        typeof event.data === "object" &&
+        (event.data.type === "trippilot-oauth-success" || event.data.oauth_login === "1")
+      ) {
+        void onRefreshSession();
+      }
+    };
+    const handleFocus = () => {
+      void onRefreshSession();
+    };
+    window.addEventListener("message", handleMessage);
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      window.removeEventListener("message", handleMessage);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [onRefreshSession]);
 
   const handleClick = async () => {
     if (submitting || isCheckingSession) return;
