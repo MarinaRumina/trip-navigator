@@ -817,7 +817,7 @@
 </span><span id="L-31"><a href="#L-31"><span class="linenos"> 31</span></a><span class="n">MemberRoleType</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"owner"</span><span class="p">,</span> <span class="s2">"editor"</span><span class="p">,</span> <span class="s2">"viewer"</span><span class="p">]</span>
 </span><span id="L-32"><a href="#L-32"><span class="linenos"> 32</span></a><span class="n">BookingCategoryType</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"accommodation"</span><span class="p">,</span> <span class="s2">"flight"</span><span class="p">,</span> <span class="s2">"train"</span><span class="p">,</span> <span class="s2">"ferry"</span><span class="p">,</span> <span class="s2">"car_rental"</span><span class="p">,</span> <span class="s2">"event_ticket"</span><span class="p">,</span> <span class="s2">"other"</span><span class="p">]</span>
 </span><span id="L-33"><a href="#L-33"><span class="linenos"> 33</span></a><span class="n">BookingStatusType</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"confirmed"</span><span class="p">,</span> <span class="s2">"draft"</span><span class="p">,</span> <span class="s2">"cancelled"</span><span class="p">]</span>
-</span><span id="L-34"><a href="#L-34"><span class="linenos"> 34</span></a><span class="n">StopRoleType</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"anchor_start"</span><span class="p">,</span> <span class="s2">"visit"</span><span class="p">,</span> <span class="s2">"meal"</span><span class="p">,</span> <span class="s2">"anchor_end"</span><span class="p">]</span>
+</span><span id="L-34"><a href="#L-34"><span class="linenos"> 34</span></a><span class="n">StopRoleType</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"anchor_start"</span><span class="p">,</span> <span class="s2">"checkin_hotel"</span><span class="p">,</span> <span class="s2">"visit"</span><span class="p">,</span> <span class="s2">"meal"</span><span class="p">,</span> <span class="s2">"anchor_end"</span><span class="p">]</span>
 </span><span id="L-35"><a href="#L-35"><span class="linenos"> 35</span></a><span class="n">CityTransportModeType</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"walk"</span><span class="p">,</span> <span class="s2">"transit"</span><span class="p">,</span> <span class="s2">"taxi"</span><span class="p">]</span>
 </span><span id="L-36"><a href="#L-36"><span class="linenos"> 36</span></a><span class="n">TicketStatusType</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"not_required"</span><span class="p">,</span> <span class="s2">"need_to_buy"</span><span class="p">,</span> <span class="s2">"purchased"</span><span class="p">]</span>
 </span><span id="L-37"><a href="#L-37"><span class="linenos"> 37</span></a>
@@ -1778,7 +1778,7 @@
                             </div>
                             <div id="DayStopCreateRequest.stop_role" class="classattr">
                                 <div class="attr variable">
-            <span class="name">stop_role</span><span class="annotation">: Literal[&#39;anchor_start&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]</span>        =
+            <span class="name">stop_role</span><span class="annotation">: Literal[&#39;anchor_start&#39;, &#39;checkin_hotel&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]</span>        =
 <span class="default_value">&#39;visit&#39;</span>
 
         
@@ -1914,7 +1914,7 @@
                             </div>
                             <div id="DayStopSchema.stop_role" class="classattr">
                                 <div class="attr variable">
-            <span class="name">stop_role</span><span class="annotation">: Literal[&#39;anchor_start&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]</span>        =
+            <span class="name">stop_role</span><span class="annotation">: Literal[&#39;anchor_start&#39;, &#39;checkin_hotel&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]</span>        =
 <span class="default_value">&#39;visit&#39;</span>
 
         
@@ -2072,7 +2072,7 @@
 
                             <div id="DayStopUpdateRequest.stop_role" class="classattr">
                                 <div class="attr variable">
-            <span class="name">stop_role</span><span class="annotation">: Optional[Literal[&#39;anchor_start&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]]</span>        =
+            <span class="name">stop_role</span><span class="annotation">: Optional[Literal[&#39;anchor_start&#39;, &#39;checkin_hotel&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]]</span>        =
 <span class="default_value">None</span>
 
         
@@ -2917,7 +2917,7 @@
                 <section id="StopRoleType">
                     <div class="attr variable">
             <span class="name">StopRoleType</span>        =
-<span class="default_value">typing.Literal[&#39;anchor_start&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]</span>
+<span class="default_value">typing.Literal[&#39;anchor_start&#39;, &#39;checkin_hotel&#39;, &#39;visit&#39;, &#39;meal&#39;, &#39;anchor_end&#39;]</span>
 
         
     </div>

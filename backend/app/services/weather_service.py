@@ -11,21 +11,22 @@
   без ложных тревог при низкой вероятности (`< 25%` и `< 0.2 мм/ч`).
 """
 
-from datetime import datetime
+from datetime import date, datetime
 import json
 import math
+import re
 from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
-from app.config import DEFAULT_START_DATE, OPEN_METEO_FORECAST_URL
+from app.config import OPEN_METEO_FORECAST_URL
 from app.models import Place, TripSettings, WeatherCache, utc_now
 from app.schemas import DayWeatherResponse, StopWeatherSchema
-from app.services.routing import (
-    SLOVAKIA_TZ,
-    calculate_day_route,
-    calculate_sunset_hhmm,
-    get_trip_day_date,
+from app.services.day_briefing_resolver import (
+    build_unified_day_plan_for_weather_and_briefing,
+    purge_foreign_weather_cache_entries,
+    resolve_day_reference_coordinates,
+    resolve_trip_timezone_obj,
 )
 
 WEATHER_CACHE_TTL_SECONDS = 30 * 60  # 30 минут
@@ -208,6 +209,11 @@ def is_outdoor_natural_place(place: Place) -> bool:
     Returns:
         bool: `True`, если локация находится под открытым небом и чувствительна к осадкам.
     """
+    env = (getattr(place, "environment", None) or "").strip().lower()
+    if env == "outdoor":
+        return True
+    if env == "indoor":
+        return False
     cat = (place.layer_category or "attraction").lower()
     if cat in ("snack", "meal", "food", "hotel", "shopping", "logistics", "parking", "waypoint"):
         return False
@@ -221,21 +227,34 @@ def _build_deterministic_hourly_fallback(
     lat: float,
     lng: float,
     elevation_m: float | None = None,
+    date_str: str | None = None,
 ) -> dict[str, list[Any]]:
-    """Строит реалистичный почасовой профиль с учетом высотного градиента (-6.5°C / 1000 м) при оффлайне.
+    """Строит реалистичный почасовой профиль с учетом широты, месяца года и высотного градиента (-6.5°C / 1000 м) при офлайне.
 
     Args:
         lat (float): Широта точки.
         lng (float): Долгота точки.
         elevation_m (float | None): Высота над уровнем моря в метрах.
+        date_str (str | None): Календарная дата `'YYYY-MM-DD'` для учета сезона.
 
     Returns:
         dict[str, list[Any]]: Списки `temperature_2m`, `precipitation_probability`,
         `precipitation`, `weather_code`, `wind_speed_10m` на 24 часа.
     """
-    elev = float(elevation_m) if elevation_m is not None else (900.0 if lat > 49.05 else 350.0)
-    lapse_delta = -0.0065 * max(0.0, elev - 300.0)
-    base_afternoon = 13.5 + lapse_delta - (lat - 48.5) * 2.2
+    default_elev = 900.0 if (48.8 <= lat <= 49.4 and 18.8 <= lng <= 20.6) else 60.0
+    elev = float(elevation_m) if elevation_m is not None else default_elev
+    lapse_delta = -0.0065 * max(0.0, elev - 200.0)
+
+    month = 10
+    if date_str and len(date_str) >= 7:
+        try:
+            month = date.fromisoformat(date_str[:10]).month
+        except ValueError:
+            month = 10
+    # Сезонная поправка (зимой прохладнее, летом теплее; южные широты вроде Неаполя 40.8° мягче зимой)
+    seasonal_offset = 7.5 * math.cos((month - 7) * math.pi / 6.0)
+    lat_base = 22.0 - max(0.0, abs(lat) - 35.0) * 0.65
+    base_afternoon = lat_base + seasonal_offset * 0.55 + lapse_delta
     temps: list[float] = []
     precips: list[int] = []
     precip_mms: list[float] = []
@@ -244,8 +263,8 @@ def _build_deterministic_hourly_fallback(
 
     coord_seed = int(abs(round(lat * 100) + round(lng * 100))) % 5
     for h in range(24):
-        diurnal = -4.5 * math.cos((h - 4) * math.pi / 12.0)
-        t_val = round(base_afternoon + diurnal - 2.0, 1)
+        diurnal = -4.0 * math.cos((h - 4) * math.pi / 12.0)
+        t_val = round(base_afternoon + diurnal - 1.5, 1)
         temps.append(t_val)
         is_mountain_afternoon = elev >= 850.0 and 13 <= h <= 17 and coord_seed == 0
         p_prob = 55 if is_mountain_afternoon else (15 if 12 <= h <= 18 else 10)
@@ -253,7 +272,7 @@ def _build_deterministic_hourly_fallback(
         precips.append(p_prob)
         precip_mms.append(p_mm)
         codes.append(61 if p_prob >= 50 else (2 if 10 <= h <= 17 else 1))
-        winds.append(round(12.0 + (elev / 250.0), 1))
+        winds.append(round(10.0 + (elev / 250.0), 1))
 
     return {
         "temperature_2m": temps,
@@ -330,7 +349,7 @@ async def fetch_open_meteo_hourly(
         hourly_data = None
 
     if hourly_data is None:
-        hourly_data = _build_deterministic_hourly_fallback(lat, lng, elevation_m)
+        hourly_data = _build_deterministic_hourly_fallback(lat, lng, elevation_m, date_str=date_str)
 
     _WEATHER_MEM_CACHE[cache_key] = (now, hourly_data)
     if db is not None:
@@ -349,58 +368,73 @@ async def fetch_open_meteo_hourly(
     return hourly_data
 
 
+def _extract_hour_from_eta_label(eta_str: str | None, fallback_hour: int = 12) -> int:
+    """Извлекает час суток (`0..23`) из строки времени (`'14:30'`, `'после 13:15'`, `'~11:00'`, `'до 16:00'`)."""
+    if not eta_str:
+        return max(0, min(23, int(fallback_hour)))
+    match = re.search(r"(\d{1,2}):(\d{2})", str(eta_str))
+    if match:
+        return max(0, min(23, int(match.group(1))))
+    return max(0, min(23, int(fallback_hour)))
+
+
 async def get_day_weather_forecast(
     db: Session,
     day_number: int,
     start_time: str = "09:00",
     date_mode: str = "trip_date",
 ) -> DayWeatherResponse:
-    """Формирует полный прогноз погоды по активным точкам маршрута дня строго на час их ETA.
+    """Формирует полный прогноз погоды по реальным остановкам дня (`day_stops` в City v2 или `Place` в Roadtrip) строго по координатам поездки.
 
     Поддерживает два режима даты (`date_mode`):
-    - `'trip_date'` — прогноз на календарную дату дня маршрута (например, `2026-10-26`).
-    - `'today'` — живая погода сегодня в Словакии по тем же точкам маршрута дня.
+    - `'trip_date'` — прогноз на календарную дату дня маршрута (например, `2026-12-14`).
+    - `'today'` — живая погода сегодня в регионе поездки по тем же точкам дня.
 
-    Args:
-        db (Session): Сессия базы данных поездки.
-        day_number (int): Номер дня маршрута (1..8).
-        start_time (str): Время утреннего выезда `'HH:MM'`.
-        date_mode (str): Режим даты прогноза (`'trip_date'` или `'today'`).
-
-    Returns:
-        DayWeatherResponse: Погода по каждой остановке и сводка температур утро/день/вечер.
+    Никогда не подставляет зашитые координаты другой страны: если в дне еще нет остановок,
+    берет координаты активной брони жилья/аэропорта, медианные координаты точек поездки или базового города.
     """
+    from app.services.city_weather_and_layers import compute_city_daylight_times
+
     settings = db.query(TripSettings).first()
-    trip_date = get_trip_day_date(
-        settings.start_date if settings else DEFAULT_START_DATE, day_number
+    plan = await build_unified_day_plan_for_weather_and_briefing(
+        db=db,
+        day_number=day_number,
+        start_time=start_time,
     )
-    trip_date_str = trip_date.isoformat()
+    trip_date = plan["trip_date"]
+    trip_date_str = plan["trip_date_str"]
+    route_res = plan["route_res"]
+    places_by_id: dict[int, Place] = plan["places_by_id"]
+    visited_keys: set[int] = plan["visited_stop_keys"]
+    stop_coords: list[tuple[float, float]] = plan["stop_coords"]
+
+    ref_lat, ref_lng = await resolve_day_reference_coordinates(
+        db=db,
+        day_number=day_number,
+        trip_date_str=trip_date_str,
+        day_stop_coords=stop_coords,
+    )
+    purge_foreign_weather_cache_entries(
+        db=db,
+        valid_coords=[*stop_coords, (ref_lat, ref_lng)],
+    )
+
+    trip_tz = resolve_trip_timezone_obj(settings, fallback_coords=(ref_lat, ref_lng))
     normalized_mode = "today" if str(date_mode).strip().lower() == "today" else "trip_date"
-    target_date = datetime.now(SLOVAKIA_TZ).date() if normalized_mode == "today" else trip_date
+    target_date = datetime.now(trip_tz).date() if normalized_mode == "today" else trip_date
     date_str = target_date.isoformat()
-
-    route_res = await calculate_day_route(db=db, day_number=day_number, start_time=start_time)
-
-    place_map = {
-        p.id: p
-        for p in db.query(Place).filter(Place.day_number == day_number).all()
-    }
-    now_hour = datetime.now(SLOVAKIA_TZ).hour
+    now_hour = datetime.now(trip_tz).hour
 
     stop_forecasts: list[StopWeatherSchema] = []
     elevations: list[float] = []
 
     for stop in route_res.stops:
-        pl = place_map.get(stop.place_id)
+        pl = places_by_id.get(stop.place_id)
         elev = getattr(pl, "elevation_m", None) if pl else None
         if elev is not None:
             elevations.append(float(elev))
 
-        try:
-            eta_hour = max(0, min(23, int(stop.eta.split(":")[0])))
-        except Exception:
-            eta_hour = now_hour
-
+        eta_hour = _extract_hour_from_eta_label(stop.eta, fallback_hour=now_hour)
         hourly = await fetch_open_meteo_hourly(db, stop.lat, stop.lng, date_str, elev)
         temp_c = round(float(hourly["temperature_2m"][eta_hour]))
         precip_pct = int(hourly.get("precipitation_probability", [0] * 24)[eta_hour] or 0)
@@ -408,7 +442,7 @@ async def get_day_weather_forecast(
         precip_mm = round(float(precip_list[eta_hour] or 0.0), 1)
         wmo = int(hourly["weather_code"][eta_hour] or 1)
         wind_kmh = round(float(hourly["wind_speed_10m"][eta_hour] or 0.0), 1)
-        outdoor = is_outdoor_natural_place(pl) if pl else True
+        outdoor = is_outdoor_natural_place(pl) if pl else False
 
         cond_code, cond_label, precip_intensity_label, rain_warn = classify_precipitation(
             precip_prob_pct=precip_pct,
@@ -434,16 +468,16 @@ async def get_day_weather_forecast(
                 condition=cond_code,
                 condition_label=cond_label,
                 is_outdoor=outdoor,
-                is_visited=is_place_visited(pl),
+                is_visited=(stop.place_id in visited_keys) or is_place_visited(pl),
                 rain_warning=rain_warn,
             )
         )
 
+    # Синхронизируем карточки Утро / День / Вечер с часами городской шкалы city_weather_and_layers.py (9ч / 15ч / 21ч в City v2)
+    afternoon_hr = 15 if plan["is_city_mode"] else 14
+    evening_hr = 21 if plan["is_city_mode"] else 19
+
     if stop_forecasts:
-        temps = [s.temp_c for s in stop_forecasts]
-        min_t, max_t = min(temps), max(temps)
-        max_p = max(s.precip_prob_pct for s in stop_forecasts)
-        max_mm = max(s.precip_mm for s in stop_forecasts)
         first_hourly = await fetch_open_meteo_hourly(
             db, stop_forecasts[0].lat, stop_forecasts[0].lng, date_str
         )
@@ -451,23 +485,28 @@ async def get_day_weather_forecast(
             db, stop_forecasts[-1].lat, stop_forecasts[-1].lng, date_str
         )
         morning_t = round(float(first_hourly["temperature_2m"][9]))
-        afternoon_t = round(float(first_hourly["temperature_2m"][14]))
-        evening_t = round(float(last_hourly["temperature_2m"][19]))
+        afternoon_t = round(float(first_hourly["temperature_2m"][afternoon_hr]))
+        evening_t = round(float(last_hourly["temperature_2m"][evening_hr]))
+        all_day_temps = [s.temp_c for s in stop_forecasts] + [morning_t, afternoon_t, evening_t]
+        min_t, max_t = min(all_day_temps), max(all_day_temps)
+        max_p = max(s.precip_prob_pct for s in stop_forecasts)
+        max_mm = max(s.precip_mm for s in stop_forecasts)
         dom_cond = (
             "rain"
             if any(s.condition == "rain" for s in stop_forecasts)
             else stop_forecasts[len(stop_forecasts) // 2].condition
         )
     else:
-        ref_hourly = await fetch_open_meteo_hourly(db, 48.9, 19.5, date_str)
+        ref_hourly = await fetch_open_meteo_hourly(db, ref_lat, ref_lng, date_str)
         morning_t = round(float(ref_hourly["temperature_2m"][9]))
-        afternoon_t = round(float(ref_hourly["temperature_2m"][14]))
-        evening_t = round(float(ref_hourly["temperature_2m"][19]))
+        afternoon_t = round(float(ref_hourly["temperature_2m"][afternoon_hr]))
+        evening_t = round(float(ref_hourly["temperature_2m"][evening_hr]))
         min_t = min(morning_t, afternoon_t, evening_t)
         max_t = max(morning_t, afternoon_t, evening_t)
-        max_p = int(max(ref_hourly["precipitation_probability"][9:19] or [0]))
-        max_mm = round(float(max((ref_hourly.get("precipitation") or [0.0] * 24)[9:19] or [0.0])), 1)
-        dom_cond = "cloudy"
+        max_p = int(max(ref_hourly["precipitation_probability"][9:22] or [0]))
+        max_mm = round(float(max((ref_hourly.get("precipitation") or [0.0] * 24)[9:22] or [0.0])), 1)
+        wmo_mid = int((ref_hourly.get("weather_code") or [1] * 24)[afternoon_hr] or 1)
+        dom_cond, _ = map_wmo_weather_code(wmo_mid)
 
     if elevations and (max(elevations) - min(elevations) >= 350):
         elev_note = (
@@ -477,7 +516,8 @@ async def get_day_weather_forecast(
     else:
         elev_note = f"Температура в течение дня: от {min_t:+d}°C до {max_t:+d}°C"
 
-    sunset_hhmm = calculate_sunset_hhmm(48.9, 19.5, target_date)
+    daylight = compute_city_daylight_times(ref_lat, ref_lng, date_str, trip_tz.key)
+    sunset_hhmm = daylight["sunset_time"]
 
     return DayWeatherResponse(
         day_number=day_number,

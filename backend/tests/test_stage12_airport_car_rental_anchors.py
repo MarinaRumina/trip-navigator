@@ -185,7 +185,7 @@ async def test_airport_terminal_and_car_rental_pickup_dropoff_chain():
         assert d1_titles[1].startswith("Получение авто: Europcar")
         assert d1["stops"][1]["booking_type"] == "car_rental"
         assert "Baixa Boutique Residence" in d1_titles[2]
-        assert d1["stops"][2]["stop_role"] == "visit"
+        assert d1["stops"][2]["stop_role"] == "checkin_hotel"
         assert d1_titles[3] == "Belem Tower"
         assert d1["stops"][4]["stop_role"] == "anchor_end"
         assert "Baixa Boutique Residence" in d1_titles[4]

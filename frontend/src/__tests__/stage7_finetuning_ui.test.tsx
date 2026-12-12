@@ -10,6 +10,7 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AuthGateOverlay } from "../components/auth/AuthGateOverlay";
+import { MorningBriefingModal } from "../components/MorningBriefingModal";
 import { CityDayTimelineTab } from "../components/itinerary/CityDayTimelineTab";
 import { CityDayTopBar } from "../components/itinerary/CityDayTopBar";
 import { OptionsPoolTab } from "../components/itinerary/OptionsPoolTab";
@@ -78,6 +79,25 @@ describe("Этап 7 Fine-tuning UI", () => {
       <AuthGateOverlay isCheckingSession={true} onGoogleSignIn={onSignIn} />
     );
     expect(screen.getByTestId("auth-gate-overlay")).toBeInTheDocument();
+    const card = screen.getByTestId("auth-gate-card");
+    expect(card.className).toContain("bg-white");
+    expect(card.className).toContain("dark:bg-slate-900");
+    expect(card.className).toContain("border-slate-200");
+    expect(card.className).toContain("dark:border-slate-800");
+
+    const title = screen.getByRole("heading", { name: "TripPilot" });
+    expect(title.className).toContain("text-slate-900");
+    expect(title.className).toContain("dark:text-slate-50");
+
+    const subtitle = screen.getByTestId("auth-gate-subtitle");
+    expect(subtitle.className).toContain("text-slate-600");
+    expect(subtitle.className).toContain("dark:text-slate-300");
+    expect(subtitle.className).toContain("font-normal");
+
+    const sessionNote = screen.getByTestId("auth-gate-session-note");
+    expect(sessionNote.className).toContain("text-slate-500");
+    expect(sessionNote.className).toContain("dark:text-slate-400");
+
     expect(screen.getByTestId("auth-gate-checking")).toHaveTextContent(
       "Проверяем сохраненную сессию..."
     );
@@ -96,6 +116,72 @@ describe("Этап 7 Fine-tuning UI", () => {
     expect(btn).toHaveTextContent("Войти через Google");
     fireEvent.click(btn);
     expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("отображает в MorningBriefingModal для City Mode v2 реальные day_stops со Свободным графиком или честную подпись об отсутствии точек", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            day_number: 2,
+            date_str: "2026-12-15",
+            trip_date_str: "2026-12-15",
+            date_mode: "trip_date",
+            day_start_time: null,
+            total_planned_stops: 0,
+            sunset_time: "16:35",
+            total_drive_min: 0,
+            total_distance_km: 0,
+            weather: {
+              day_number: 2,
+              date_str: "2026-12-15",
+              trip_date_str: "2026-12-15",
+              date_mode: "trip_date",
+              sunset_time: "16:35",
+              min_temp_c: 12,
+              max_temp_c: 16,
+              max_precip_prob_pct: 10,
+              max_precip_mm: 0,
+              dominant_condition: "clear",
+              morning_temp_c: 13,
+              afternoon_temp_c: 16,
+              evening_temp_c: 12,
+              elevation_delta_note: "Температура в течение дня: от +12°C до +16°C",
+              stops: [],
+            },
+            warnings: [],
+            share_text: "В план этого дня еще не добавлены точки.",
+            whatsapp_url: "https://wa.me/?text=test",
+            telegram_url: "https://t.me/share/url?url=test",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    render(
+      <MorningBriefingModal
+        tripSlug="coastal-city-2026"
+        dayPlan={{
+          day_number: 2,
+          date: "2026-12-15",
+          title: "День 2",
+          region: "Coastal City",
+          start_time: null,
+        }}
+        places={[makePlace(101, "Museo Civico")]}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+    );
+
+    const emptyNote = await screen.findByTestId("empty-upcoming-stops-note");
+    expect(emptyNote).toHaveTextContent("В план этого дня еще не добавлены точки.");
+    expect(emptyNote).not.toHaveTextContent("Все активные точки этого дня уже посещены.");
+    expect(screen.getByTestId("morning-briefing-modal")).toHaveTextContent("Свободный график");
+    expect(screen.getByTestId("morning-briefing-modal")).toHaveTextContent("16:35");
+
+    fetchSpy.mockRestore();
   });
 
   it("отображает профильные SVG-иконки по типу брони (flight, train, ferry, accommodation, event_ticket) и кнопку склейки дублей", () => {

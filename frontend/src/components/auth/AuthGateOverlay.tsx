@@ -41,7 +41,10 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
       aria-modal="true"
       aria-labelledby="auth-gate-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-border bg-card text-foreground shadow-2xl p-6 sm:p-8 flex flex-col items-center text-center gap-5">
+      <div
+        data-testid="auth-gate-card"
+        className="w-full max-w-md rounded-2xl bg-card bg-white dark:bg-slate-900 border border-border border-slate-200 dark:border-slate-800 text-foreground shadow-2xl p-6 sm:p-8 flex flex-col items-center text-center gap-5"
+      >
         <div className="w-14 h-14 rounded-2xl bg-primary/15 text-primary flex items-center justify-center border border-primary/25">
           <Compass className="w-7 h-7" />
         </div>
@@ -49,11 +52,14 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
         <div className="space-y-2">
           <h1
             id="auth-gate-title"
-            className="text-xl sm:text-2xl font-bold tracking-tight text-foreground"
+            className="text-xl sm:text-2xl font-bold tracking-tight text-foreground text-slate-900 dark:text-slate-50"
           >
             TripPilot
           </h1>
-          <p className="text-sm text-muted leading-relaxed">
+          <p
+            data-testid="auth-gate-subtitle"
+            className="text-sm text-muted-foreground text-slate-600 dark:text-slate-300 font-normal leading-relaxed"
+          >
             Персональный навигатор городских и автомобильных путешествий.
             Войдите через Google, чтобы открыть ваши поездки и синхронизацию.
           </p>
@@ -62,7 +68,7 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
         {authError && (
           <div
             data-testid="auth-gate-error"
-            className="w-full rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-danger text-start"
+            className="w-full rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-400 text-start"
           >
             {authError}
           </div>
@@ -71,7 +77,7 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
         {isCheckingSession ? (
           <div
             data-testid="auth-gate-checking"
-            className="w-full py-3 rounded-xl border border-border bg-surface text-sm font-medium text-muted flex items-center justify-center gap-2"
+            className="w-full py-3 rounded-xl border border-border bg-surface text-sm font-medium text-muted-foreground text-slate-600 dark:text-slate-300 flex items-center justify-center gap-2"
           >
             <Loader2 className="w-4 h-4 animate-spin text-primary" />
             <span>Проверяем сохраненную сессию...</span>
@@ -98,8 +104,11 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
           </button>
         )}
 
-        <div className="flex items-center gap-1.5 text-[11px] text-muted">
-          <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
+        <div
+          data-testid="auth-gate-session-note"
+          className="flex items-center gap-1.5 text-[11px] text-muted-foreground text-slate-500 dark:text-slate-400"
+        >
+          <ShieldCheck className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
           <span>Защищенная сессия сохраняется на 30 дней</span>
         </div>
       </div>

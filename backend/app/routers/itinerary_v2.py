@@ -465,6 +465,8 @@ async def remove_city_day_stop(
         trip_day.suppress_start_anchor = True
     elif stop.stop_role == "anchor_end":
         trip_day.suppress_end_anchor = True
+    elif stop.stop_role == "checkin_hotel":
+        trip_day.suppress_arrival_checkin_anchor = True
     else:
         linked_bk = (
             db.query(Booking).filter(Booking.id == stop.booking_id).first()

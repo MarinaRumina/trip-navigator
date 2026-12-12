@@ -1422,10 +1422,18 @@ async def apply_schedule_import_plan(
 
 
 def _reorder_preserving_chronological_fixed_slots(stops: list[DayStop]) -> list[DayStop]:
-    """Упорядочивает остановки дня так, чтобы якорные `anchor_start`/`anchor_end` оставались по краям, а точки с `fixed_time_slot` шли строго по возрастанию времени."""
-    anchors_start = [s for s in stops if s.stop_role == "anchor_start"]
-    anchors_end = [s for s in stops if s.stop_role == "anchor_end"]
-    middle = [s for s in stops if s.stop_role not in ("anchor_start", "anchor_end")]
+    """Упорядочивает остановки дня так, чтобы якорные `anchor_start`, `checkin_hotel` и `anchor_end` оставались на своих местах, а точки с `fixed_time_slot` шли строго по возрастанию времени."""
+    anchors_start: list[DayStop] = []
+    idx_cursor = 0
+    while idx_cursor < len(stops) and (
+        stops[idx_cursor].stop_role in ("anchor_start", "checkin_hotel")
+        or (idx_cursor == 1 and stops[idx_cursor].booking_id is not None and stops[0].stop_role == "anchor_start")
+    ):
+        anchors_start.append(stops[idx_cursor])
+        idx_cursor += 1
+    tail = stops[idx_cursor:]
+    anchors_end = [s for s in tail if s.stop_role == "anchor_end"]
+    middle = [s for s in tail if s.stop_role != "anchor_end"]
 
     slotted = [s for s in middle if s.fixed_time_slot]
     slotted_sorted = sorted(

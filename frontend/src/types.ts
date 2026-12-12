@@ -413,6 +413,8 @@ export interface MorningBriefingResponse {
   date_str: string;
   trip_date_str?: string;
   date_mode?: "trip_date" | "today";
+  day_start_time?: string | null;
+  total_planned_stops?: number;
   sunset_time: string;
   total_drive_min: number;
   total_distance_km: number;
@@ -447,7 +449,7 @@ export interface DayPlan {
   date: string;
   title: string;
   region: string;
-  start_time?: string;
+  start_time?: string | null;
 }
 
 /** Псевдоним типа прогноза погоды для точки маршрута. */

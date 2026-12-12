@@ -193,7 +193,7 @@ export interface CityDayStop {
   lat: number;
   lng: number;
   order_index: number;
-  stop_role: "anchor_start" | "visit" | "meal" | "anchor_end";
+  stop_role: "anchor_start" | "checkin_hotel" | "visit" | "meal" | "anchor_end";
   planned_duration_min: number | null;
   fixed_time_slot: string | null;
   calculated_eta: string | null;

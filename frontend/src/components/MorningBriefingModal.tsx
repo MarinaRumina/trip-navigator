@@ -85,6 +85,7 @@ export function isPlaceVisited(place: Place | undefined | null): boolean {
   };
   return Boolean(
     place.status === "visited" ||
+      place.visit_status === "visited" ||
       place.arrived_at ||
       extended.actual_arrival ||
       extended.visited_at
@@ -176,27 +177,41 @@ export function buildClientFallbackBriefingText(
   dayPlan: DayPlan,
   places: Place[]
 ): string {
-  const upcoming = places
+  const dayPlaces = places
     .filter(
       (p) =>
         p.day_number === dayPlan.day_number &&
         p.status !== "skipped" &&
-        p.is_active_in_route !== false &&
-        !isPlaceVisited(p)
+        p.is_active_in_route !== false
     )
     .sort((a, b) => a.sort_order - b.sort_order);
+
+  const upcoming = dayPlaces.filter((p) => !isPlaceVisited(p));
+  const startCaption = dayPlan.start_time
+    ? `Старт: ${dayPlan.start_time}`
+    : "Свободный график";
 
   const lines: string[] = [
     `[Сводка погоды] День ${dayPlan.day_number} (${dayPlan.date}): ${dayPlan.title}`,
     `Регион: ${dayPlan.region}`,
-    `Старт: ${dayPlan.start_time || "09:00"} | Закат: 16:45`,
+    startCaption,
     "",
     "Маршрут дня:",
   ];
 
-  upcoming.forEach((p, idx) => {
+  if (upcoming.length === 0) {
     lines.push(
-      `${idx + 1}. ${dayPlan.start_time || "09:00"} — ${p.name} (${p.planned_duration_min || 60} мин)`
+      dayPlaces.length === 0
+        ? "В план этого дня еще не добавлены точки."
+        : "Все активные точки этого дня уже посещены."
+    );
+    return lines.join("\n");
+  }
+
+  upcoming.forEach((p, idx) => {
+    const timePrefix = dayPlan.start_time ? `${dayPlan.start_time} — ` : "";
+    lines.push(
+      `${idx + 1}. ${timePrefix}${p.name} (${p.planned_duration_min || 60} мин)`
     );
   });
 
@@ -223,7 +238,7 @@ export function openTelegramBriefingShare(shareText: string): void {
   const appUrl =
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
-      : "https://slovakia2026.local";
+      : "https://trip.hevratit.co.il";
   const compactText = compactTextForTelegramShare(
     shareText,
     MAX_TELEGRAM_SHARE_URL_TEXT_LEN
@@ -265,7 +280,8 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
   const dialogCardRef = useRef<HTMLDivElement | null>(null);
 
   const todayIso = getTodayIso();
-  const routeDateIso = dayPlan.date || briefing?.trip_date_str || todayIso;
+  const routeDateIso =
+    briefing?.trip_date_str || dayPlan.date || todayIso;
   const isSameAsToday = routeDateIso === todayIso;
   const effectiveDateMode = isSameAsToday ? "trip_date" : dateMode;
 
@@ -332,7 +348,11 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
 
     for (const stop of rawStops) {
       const matched = places.find((p) => p.id === stop.place_id);
-      if (isPlaceVisited(matched) || stop.is_visited) {
+      const isVisitedStop =
+        briefing !== null
+          ? Boolean(stop.is_visited)
+          : isPlaceVisited(matched) || Boolean(stop.is_visited);
+      if (isVisitedStop) {
         visited.push(stop);
         seenVisitedIds.add(stop.place_id);
       } else {
@@ -384,10 +404,18 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
     briefing?.date_str ||
       (effectiveDateMode === "today" ? todayIso : routeDateIso)
   );
-  const skeletonStopRowsCount = Math.max(
-    1,
-    upcomingPlacesForDay.length || upcomingStops.length || 3
-  );
+  const resolvedStartTime =
+    briefing && "day_start_time" in briefing
+      ? briefing.day_start_time
+      : dayPlan.start_time;
+  const startHeaderLabel = resolvedStartTime
+    ? `Старт в ${resolvedStartTime}`
+    : "Свободный график";
+  const totalPlannedStopsCount =
+    briefing?.total_planned_stops ??
+    (briefing?.weather?.stops?.length ?? dayActivePlaces.length);
+  const hasAnyPlannedStops =
+    totalPlannedStopsCount > 0 || visitedStops.length > 0;
 
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!dialogCardRef.current) return;
@@ -666,14 +694,19 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
             <div className="min-h-[20px] flex items-center justify-between text-xs font-bold text-foreground">
               <span>Активные точки дня по часам прибытия (ETA)</span>
               <span className="text-muted-foreground font-normal">
-                Старт в {dayPlan.start_time || "09:00"} • В пути{" "}
+                {startHeaderLabel} • В пути{" "}
                 {briefing?.total_drive_min ?? 0} мин
               </span>
             </div>
 
             <div className="space-y-1.5" data-testid="upcoming-stops-list">
               {loading ? (
-                Array.from({ length: skeletonStopRowsCount }).map((_, idx) => (
+                Array.from({
+                  length: Math.max(
+                    1,
+                    upcomingPlacesForDay.length || upcomingStops.length || 3
+                  ),
+                }).map((_, idx) => (
                   <div
                     key={idx}
                     data-testid="weather-stop-skeleton"
@@ -681,17 +714,30 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                   />
                 ))
               ) : upcomingStops.length === 0 ? (
-                <div className="min-h-[52px] flex items-center justify-center bg-surface border border-border rounded-xl px-3 py-2 text-xs text-muted-foreground">
-                  Все активные точки этого дня уже посещены.
+                <div
+                  data-testid="empty-upcoming-stops-note"
+                  className="min-h-[52px] flex items-center justify-center bg-surface border border-border rounded-xl px-3 py-2 text-xs text-muted-foreground"
+                >
+                  {hasAnyPlannedStops
+                    ? "Все активные точки этого дня уже посещены."
+                    : "В план этого дня еще не добавлены точки."}
                 </div>
               ) : (
                 upcomingStops.map((stop, idx) => {
-                  const matchedPlace = places.find(
-                    (p) => p.id === stop.place_id
-                  );
+                  const matchedPlace =
+                    places.find((p) => p.id === stop.place_id) ||
+                    places.find(
+                      (p) =>
+                        Math.abs(p.lat - stop.lat) < 0.0005 &&
+                        Math.abs(p.lng - stop.lng) < 0.0005
+                    );
+                  const timeCaption =
+                    stop.etd && stop.etd !== stop.eta
+                      ? `${stop.eta} — ${stop.etd}`
+                      : stop.eta;
                   return (
                     <div
-                      key={stop.place_id}
+                      key={`${stop.place_id}-${idx}`}
                       data-testid={`upcoming-stop-row-${stop.place_id}`}
                       className="min-h-[52px] flex flex-wrap items-center justify-between gap-2 bg-surface border border-border rounded-xl px-3 py-2 text-xs"
                     >
@@ -712,9 +758,7 @@ export const MorningBriefingModal: React.FC<MorningBriefingModalProps> = ({
                             {stop.name}
                           </button>
                           <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                            <span>
-                              {stop.eta} — {stop.etd}
-                            </span>
+                            <span>{timeCaption}</span>
                           </div>
                         </div>
                       </div>

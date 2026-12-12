@@ -464,6 +464,11 @@ export const CityDayTimelineTab: React.FC<CityDayTimelineTabProps> = ({
                       data-icon-type="car_rental"
                       className="w-4 h-4 mt-0.5 text-primary shrink-0"
                     />
+                  ) : stop.stop_role === "checkin_hotel" ? (
+                    <BedDouble
+                      data-icon-type="accommodation"
+                      className="w-4 h-4 mt-0.5 text-primary shrink-0"
+                    />
                   ) : !isAnchor ? (
                     <span
                       title="Перетащите для изменения порядка"

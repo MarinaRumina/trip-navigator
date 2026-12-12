@@ -31,7 +31,7 @@ MapProviderType = Literal["google", "leaflet"]
 MemberRoleType = Literal["owner", "editor", "viewer"]
 BookingCategoryType = Literal["accommodation", "flight", "train", "ferry", "car_rental", "event_ticket", "other"]
 BookingStatusType = Literal["confirmed", "draft", "cancelled"]
-StopRoleType = Literal["anchor_start", "visit", "meal", "anchor_end"]
+StopRoleType = Literal["anchor_start", "checkin_hotel", "visit", "meal", "anchor_end"]
 CityTransportModeType = Literal["walk", "transit", "taxi"]
 TicketStatusType = Literal["not_required", "need_to_buy", "purchased"]
 

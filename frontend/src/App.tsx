@@ -695,12 +695,28 @@ export const App: React.FC = () => {
     }
   };
 
+  const computeTripDayDateIso = (
+    startDateStr: string | undefined,
+    dayNum: number
+  ): string => {
+    if (!startDateStr) return getLocalTodayIso();
+    const parts = startDateStr.slice(0, 10).split("-").map(Number);
+    if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
+      const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+      dt.setUTCDate(dt.getUTCDate() + Math.max(0, dayNum - 1));
+      return dt.toISOString().slice(0, 10);
+    }
+    return startDateStr;
+  };
+
   const activeDayPlan: DayPlan = {
     day_number: activeDay ?? 1,
-    date: routeResult?.date_str || activeTripObj?.start_date || getLocalTodayIso(),
+    date:
+      routeResult?.date_str ||
+      computeTripDayDateIso(activeTripObj?.start_date, activeDay ?? 1),
     title: `День ${activeDay ?? 1}`,
     region: activeTripObj?.base_city_name || activeTripObj?.name || "",
-    start_time: "09:00",
+    start_time: isCityTripMode ? null : "09:00",
   };
 
   const handleShareDayWhatsApp = async () => {
@@ -1685,6 +1701,7 @@ export const App: React.FC = () => {
               setEditingTripSettings(activeTripObj)
             }
             onHeaderHotelContextChange={setHeaderHotelContext}
+            onActiveDayChange={(dayNum) => setActiveDay(dayNum)}
             onNotify={(msg) => pushActionToast(msg)}
           />
         ) : (

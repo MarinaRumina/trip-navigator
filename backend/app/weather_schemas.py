@@ -57,6 +57,8 @@ class MorningBriefingResponse(BaseModel):
     date_str: str
     trip_date_str: str = ""
     date_mode: str = "trip_date"
+    day_start_time: Optional[str] = None
+    total_planned_stops: int = 0
     sunset_time: str
     total_drive_min: int
     total_distance_km: float

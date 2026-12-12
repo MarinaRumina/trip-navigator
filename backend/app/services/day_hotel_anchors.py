@@ -699,6 +699,7 @@ def ensure_day_accommodation_anchor_stops(
             middle.remove(existing_checkin)
             if other_walk_stops or end_anchor is None:
                 existing_checkin.booking_id = valid_end_bk.id
+                existing_checkin.stop_role = "checkin_hotel"
                 if end_place is not None:
                     existing_checkin.place_id = end_place.id
                 arrival_checkin_stop = existing_checkin
@@ -719,7 +720,7 @@ def ensure_day_accommodation_anchor_stops(
                 place_id=end_place.id if end_place is not None else None,
                 booking_id=valid_end_bk.id,
                 order_index=0,
-                stop_role="visit",
+                stop_role="checkin_hotel",
                 planned_duration_min=None,
                 fixed_time_slot=None,
             )

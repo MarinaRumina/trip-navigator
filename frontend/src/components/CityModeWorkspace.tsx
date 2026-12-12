@@ -91,6 +91,7 @@ export interface CityModeWorkspaceProps {
   onPlaceUpdatedInList: (updated: Place) => void;
   onOpenTripSettingsModal?: () => void;
   onHeaderHotelContextChange?: (ctx: HeaderHotelQuickContext | null) => void;
+  onActiveDayChange?: (dayNumber: number) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -115,6 +116,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   onPlaceUpdatedInList,
   onOpenTripSettingsModal,
   onHeaderHotelContextChange,
+  onActiveDayChange,
   onNotify,
 }) => {
   const [publicConfig, setPublicConfig] = useState<PublicClientConfig | null>(
@@ -168,6 +170,10 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
       setIsImportsModalOpen(true);
     }
   }, [openImportsSignal]);
+
+  useEffect(() => {
+    onActiveDayChange?.(activeDayNumber);
+  }, [activeDayNumber, onActiveDayChange]);
 
   useEffect(() => {
     fetchPublicClientConfig()

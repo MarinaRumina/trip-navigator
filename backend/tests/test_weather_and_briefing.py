@@ -546,3 +546,148 @@ async def test_parking_timer_pitstops_and_gastro_prompt() -> None:
         assert is_food_or_cafe_place(cafe_orm.name, cafe_orm.layer_category) is True
         prompt, _ = await build_place_guide_prompt(db, cafe_orm, "", mode="generate")
         assert "Что заказать здесь (Шпаргалка по меню)" in prompt
+
+
+@pytest.mark.asyncio
+async def test_city_mode_v2_briefing_uses_day_stops_and_real_city_coordinates_never_slovakia_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Проверяет, что в `city`-поездке с `Place.day_number = None` и точками в `day_stops` сводка погоды и брифинг:
+    1) запрашивают Open-Meteo строго по координатам самого города поездки (никаких зашитых 48.9, 19.5 Словакии) и чистят чужой кэш;
+    2) возвращают все запланированные `day_stops` дня с их погодой, временем слота и корректным закатом в часовом поясе города;
+    3) для пустого дня без остановок пишут честный текст «В план этого дня еще не добавлены точки» и всё равно берут координаты города.
+    """
+    requested_coords: list[tuple[float, float]] = []
+
+    class FakeCityMeteoResp:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return {
+                "hourly": {
+                    "temperature_2m": [11.0 + (4.0 if 11 <= h <= 16 else 1.0) for h in range(24)],
+                    "precipitation_probability": [10 for _ in range(24)],
+                    "precipitation": [0.0 for _ in range(24)],
+                    "weather_code": [1 for _ in range(24)],
+                    "wind_speed_10m": [9.0 for _ in range(24)],
+                }
+            }
+
+    orig_get = httpx.AsyncClient.get
+
+    async def spy_meteo_get(self, url: str, **kwargs):
+        url_str = str(url)
+        if url_str.startswith("/api/") or url_str.startswith("http://test"):
+            return await orig_get(self, url, **kwargs)
+        if "open-meteo.com/v1/forecast" in url_str:
+            import urllib.parse
+
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(url_str).query)
+            lat_q = float(qs["latitude"][0])
+            lng_q = float(qs["longitude"][0])
+            requested_coords.append((lat_q, lng_q))
+            return FakeCityMeteoResp()
+        raise httpx.ConnectError("offline external")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", spy_meteo_get)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        # Создаем городскую поездку БЕЗ явно переданных base_lat / base_lng, но с точками в южном городе (40.85, 14.26)
+        trip_resp = await ac.post(
+            "/api/trips",
+            json={
+                "name": "Southern Harbor 2026",
+                "trip_mode": "city",
+                "timezone": "Europe/Rome",
+                "start_date": "2026-12-14",
+                "end_date": "2026-12-15",
+            },
+        )
+        assert trip_resp.status_code == 200
+        slug = trip_resp.json()["slug"]
+
+        # Подкладываем в WeatherCache устаревшую запись от старого фоллбэка Словакии (48.90:19.50), чтобы проверить её автоочистку
+        with create_session_for_trip(slug) as db:
+            db.add(
+                WeatherCache(
+                    cache_key="48.90:19.50:2026-12-14",
+                    payload_json='{"temperature_2m": [-9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0, -9.0]}',
+                )
+            )
+            db.commit()
+
+        # Создаём две локации в пуле опций с day_number=None (как в реальном City Mode v2)
+        p_museum = (
+            await ac.post(
+                f"/api/trips/{slug}/places",
+                json={
+                    "name": "Museo Archeologico",
+                    "lat": 40.8534,
+                    "lng": 14.2505,
+                    "day_number": None,
+                    "categories": ["sight"],
+                    "primary_category": "sight",
+                    "auto_enrich": False,
+                },
+            )
+        ).json()
+        p_castel = (
+            await ac.post(
+                f"/api/trips/{slug}/places",
+                json={
+                    "name": "Castel dell'Ovo",
+                    "lat": 40.8282,
+                    "lng": 14.2476,
+                    "day_number": None,
+                    "categories": ["viewpoint"],
+                    "primary_category": "viewpoint",
+                    "environment": "outdoor",
+                    "auto_enrich": False,
+                },
+            )
+        ).json()
+        # Симулируем записи City Mode v2 с Place.day_number = None в БД (все остановки хранятся только в TripDay -> DayStop)
+        with create_session_for_trip(slug) as db:
+            for pl_row in db.query(Place).all():
+                pl_row.day_number = None
+            db.commit()
+
+        # 1. Пустой День 2 (0 остановок в day_stops): никаких координат Словакии и честный текст про отсутствие точек!
+        empty_day_brief = (await ac.get(f"/api/trips/{slug}/days/2/briefing")).json()
+        assert empty_day_brief["total_planned_stops"] == 0
+        assert empty_day_brief["weather"]["stops"] == []
+        assert "В план этого дня еще не добавлены точки" in empty_day_brief["share_text"]
+        assert "Все активные точки этого дня уже посещены" not in empty_day_brief["share_text"]
+        assert empty_day_brief["weather"]["afternoon_temp_c"] == 15
+        assert all(39.0 <= lat <= 42.0 and 13.0 <= lng <= 15.5 for lat, lng in requested_coords)
+
+        # Чужая запись 48.90:19.50 вычищена из WeatherCache
+        with create_session_for_trip(slug) as db:
+            assert db.query(WeatherCache).filter(WeatherCache.cache_key.like("48.90:19.50:%")).count() == 0
+
+        # 2. Добавляем обе точки в day_stops Дня 1 (одна со слотом 17:30)
+        await ac.post(
+            f"/api/trips/{slug}/days/1/stops",
+            json={"place_id": p_castel["id"]},
+        )
+        await ac.post(
+            f"/api/trips/{slug}/days/1/stops",
+            json={"place_id": p_museum["id"], "fixed_time_slot": "17:30", "planned_duration_min": 60},
+        )
+
+        brief_d1 = (await ac.get(f"/api/trips/{slug}/days/1/briefing")).json()
+        assert brief_d1["total_planned_stops"] == 2
+        assert brief_d1["day_start_time"] is None
+        assert "Свободный график" in brief_d1["share_text"]
+
+        stops_w = brief_d1["weather"]["stops"]
+        assert len(stops_w) == 2
+        assert [s["name"] for s in stops_w] == ["Castel dell'Ovo", "Museo Archeologico"]
+        assert stops_w[1]["eta"] == "17:30"
+        assert stops_w[1]["etd"] == "18:30"
+        assert stops_w[0]["temp_c"] >= 12
+        # В декабре на широте 40.85° (Europe/Rome) закат около 16:33–16:38, а НЕ 15:44 из Высоких Татр Словакии!
+        assert brief_d1["sunset_time"].startswith("16:")
+        assert all(39.0 <= lat <= 42.0 and 13.0 <= lng <= 15.5 for lat, lng in requested_coords)
