@@ -36,6 +36,7 @@ ALLOWED_TICKET_EXTENSIONS: dict[str, str] = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
     "webp": "image/webp",
+    "gif": "image/gif",
 }
 
 
@@ -82,6 +83,8 @@ def validate_and_store_ticket_file(
         detected_ext = "jpg"
     elif len(file_bytes) >= 12 and file_bytes[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP":
         detected_ext = "webp"
+    elif file_bytes.startswith((b"GIF87a", b"GIF89a")):
+        detected_ext = "gif"
 
     final_ext = detected_ext or (ext if ext in ALLOWED_TICKET_EXTENSIONS else "")
     if not final_ext and content_type:
@@ -94,7 +97,7 @@ def validate_and_store_ticket_file(
     if final_ext not in ALLOWED_TICKET_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail="Поддерживаются только файлы билетов форматов PDF, PNG, JPG и WEBP",
+            detail="Поддерживаются только файлы билетов форматов PDF, PNG, JPG, WEBP и GIF",
         )
     # Если передано недопустимое расширение И magic-bytes тоже не подтвердили валидный формат — отклоняем,
     # а также отклоняем несовпадение явно запрещенного текстового/исполняемого файла без валидной сигнатуры

@@ -11,20 +11,14 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
-  BedDouble,
   CalendarCheck,
-  Car,
   CheckCircle2,
   FileUp,
   Link2,
   Loader2,
   Map,
-  Plane,
   RefreshCw,
   Settings,
-  Ship,
-  Ticket,
-  TrainFront,
   Trash2,
   Upload,
   UserPlus,
@@ -35,6 +29,7 @@ import { importKmlFile } from "../../api";
 import {
   addTripMemberByEmail,
   deduplicateTripBookings,
+  deleteTripBooking,
   fetchGoogleOfflineConsentUrl,
   fetchTripMembersList,
   importTripBookingDocument,
@@ -52,7 +47,15 @@ import {
   TripMemberItem,
 } from "../../types/cityMode";
 import { extractApiErrorMessage } from "../../utils/apiError";
+import {
+  compressImageForUpload,
+  extractFileFromDragData,
+  extractImageFromClipboardEvent,
+} from "../../utils/imagePasteAndCompress";
+import { BookingCardRow } from "./BookingCardRow";
+import { BookingEditModal } from "./BookingEditModal";
 import { ScheduleImportPanel } from "./ScheduleImportPanel";
+import { ScreenshotAttachmentBar } from "./ScreenshotAttachmentBar";
 
 export interface TripImportsAndMembersModalProps {
   isOpen: boolean;
@@ -72,56 +75,6 @@ export interface TripImportsAndMembersModalProps {
   onDataSynced: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
-
-/** Возвращает профильную SVG-иконку по типу брони (`flight`, `train`, `ferry`, `accommodation`, `event_ticket` / `other`). */
-const renderBookingTypeIcon = (bookingType: BookingItem["booking_type"]) => {
-  switch (bookingType) {
-    case "flight":
-      return (
-        <Plane
-          data-icon-type="flight"
-          className="w-3.5 h-3.5 text-primary shrink-0"
-        />
-      );
-    case "train":
-      return (
-        <TrainFront
-          data-icon-type="train"
-          className="w-3.5 h-3.5 text-primary shrink-0"
-        />
-      );
-    case "ferry":
-      return (
-        <Ship
-          data-icon-type="ferry"
-          className="w-3.5 h-3.5 text-primary shrink-0"
-        />
-      );
-    case "accommodation":
-      return (
-        <BedDouble
-          data-icon-type="accommodation"
-          className="w-3.5 h-3.5 text-primary shrink-0"
-        />
-      );
-    case "car_rental":
-      return (
-        <Car
-          data-icon-type="car_rental"
-          className="w-3.5 h-3.5 text-primary shrink-0"
-        />
-      );
-    case "event_ticket":
-    case "other":
-    default:
-      return (
-        <Ticket
-          data-icon-type="ticket"
-          className="w-3.5 h-3.5 text-primary shrink-0"
-        />
-      );
-  }
-};
 
 /**
  * Рендерит модальное окно импорта списков, броней и управления участниками поездки.
@@ -150,6 +103,8 @@ export const TripImportsAndMembersModal: React.FC<
   const [kmlFile, setKmlFile] = useState<File | null>(null);
   const [voucherText, setVoucherText] = useState("");
   const [voucherFile, setVoucherFile] = useState<File | null>(null);
+  const [editingBooking, setEditingBooking] = useState<BookingItem | null>(null);
+  const [editFocusField, setEditFocusField] = useState<"checkin_time" | null>(null);
   const [members, setMembers] = useState<TripMemberItem[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
@@ -290,10 +245,13 @@ export const TripImportsAndMembersModal: React.FC<
   const handleImportVoucher = async () => {
     if (!voucherFile && !voucherText.trim()) return;
     setBusyKey("voucher");
-    setStatusMessage("Распознаем бронь из документа...");
+    setStatusMessage("Распознаем бронь из документа или скриншота...");
     try {
+      const preparedFile = voucherFile
+        ? await compressImageForUpload(voucherFile)
+        : null;
       const res = await importTripBookingDocument(tripSlug, {
-        file: voucherFile,
+        file: preparedFile,
         rawText: voucherText,
       });
       setVoucherFile(null);
@@ -311,6 +269,45 @@ export const TripImportsAndMembersModal: React.FC<
     } finally {
       setBusyKey(null);
       setStatusMessage(null);
+    }
+  };
+
+  const handleSaveEditedBooking = async (
+    bookingId: number,
+    payload: Record<string, unknown>
+  ) => {
+    setBusyKey(`edit-booking-${bookingId}`);
+    try {
+      await patchTripBooking(tripSlug, bookingId, payload);
+      setEditingBooking(null);
+      setEditFocusField(null);
+      const okMsg = "Бронь обновлена, якоря и слоты пересчитаны";
+      setLastFeedback({ tone: "success", text: okMsg });
+      onNotify(okMsg);
+      await onDataSynced();
+    } catch (e) {
+      const errText = `Не удалось обновить бронь: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDeleteBooking = async (bookingId: number) => {
+    setBusyKey(`delete-booking-${bookingId}`);
+    try {
+      await deleteTripBooking(tripSlug, bookingId);
+      const okMsg = "Бронь удалена, календарь дней обновлен";
+      setLastFeedback({ tone: "success", text: okMsg });
+      onNotify(okMsg);
+      await onDataSynced();
+    } catch (e) {
+      const errText = `Не удалось удалить бронь: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -631,24 +628,60 @@ export const TripImportsAndMembersModal: React.FC<
             </div>
           </div>
 
-          {/* Ручная загрузка PDF/текста ваучера */}
-          <div className="space-y-1.5 pt-2 border-t border-border">
+          {/* Ручная загрузка PDF, скриншота (Cmd+V) или текста ваучера */}
+          <div
+            data-testid="voucher-import-dropzone"
+            onPaste={(e) => {
+              const pastedImg = extractImageFromClipboardEvent(
+                e.nativeEvent as ClipboardEvent
+              );
+              if (pastedImg) {
+                e.preventDefault();
+                setVoucherFile(pastedImg);
+              }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+            }}
+            onDrop={(e) => {
+              const dropped = extractFileFromDragData(e.dataTransfer, [
+                "pdf",
+                "txt",
+                "eml",
+                "html",
+              ]);
+              if (dropped) {
+                e.preventDefault();
+                setVoucherFile(dropped);
+              }
+            }}
+            className="space-y-2 pt-2 border-t border-border"
+          >
             <textarea
               rows={2}
+              data-testid="voucher-raw-text-input"
               value={voucherText}
               onChange={(e) => setVoucherText(e.target.value)}
-              placeholder="Или вставьте текст подтверждения брони / загрузите PDF ваучер..."
+              placeholder="Вставьте текст подтверждения брони, перетащите файл или нажмите Cmd+V / Ctrl+V со скриншотом..."
               className="w-full bg-card text-foreground border border-border rounded-xl p-2"
+            />
+            <ScreenshotAttachmentBar
+              file={voucherFile}
+              disabled={isAnyBusy}
+              testIdPrefix="voucher"
+              onSelectFile={setVoucherFile}
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <input
                 type="file"
-                accept=".pdf,.txt"
+                data-testid="voucher-file-input"
+                accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,.gif"
                 onChange={(e) => setVoucherFile(e.target.files?.[0] || null)}
                 className="text-[11px] text-muted-foreground"
               />
               <button
                 type="button"
+                data-testid="voucher-import-submit-btn"
                 disabled={isAnyBusy || (!voucherFile && !voucherText.trim())}
                 onClick={handleImportVoucher}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-primary border border-border font-semibold disabled:opacity-50"
@@ -710,24 +743,20 @@ export const TripImportsAndMembersModal: React.FC<
                   </button>
                 )}
               </div>
-              <div className="space-y-1 max-h-36 overflow-y-auto">
+              <div className="space-y-1.5 max-h-60 overflow-y-auto">
                 {bookings
                   .filter((b) => b.status !== "cancelled")
                   .map((b) => (
-                    <div
+                    <BookingCardRow
                       key={b.id}
-                      data-testid={`booking-row-${b.id}`}
-                      className="px-2.5 py-1.5 rounded-lg bg-card border border-border flex items-center justify-between gap-2"
-                    >
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-foreground truncate">
-                        {renderBookingTypeIcon(b.booking_type)}
-                        <span className="truncate">{b.title}</span>
-                      </span>
-                      <span className="text-[11px] text-muted-foreground shrink-0">
-                        {b.start_datetime.slice(0, 10)}
-                        {b.confirmation_code ? ` • ${b.confirmation_code}` : ""}
-                      </span>
-                    </div>
+                      booking={b}
+                      disabled={isAnyBusy}
+                      onEdit={(bk, focusField) => {
+                        setEditingBooking(bk);
+                        setEditFocusField(focusField ?? null);
+                      }}
+                      onDelete={handleDeleteBooking}
+                    />
                   ))}
               </div>
             </div>
@@ -833,6 +862,17 @@ export const TripImportsAndMembersModal: React.FC<
           )}
         </section>
       </div>
+
+      <BookingEditModal
+        booking={editingBooking}
+        initialFocusField={editFocusField}
+        isSaving={editingBooking ? busyKey === `edit-booking-${editingBooking.id}` : false}
+        onClose={() => {
+          setEditingBooking(null);
+          setEditFocusField(null);
+        }}
+        onSave={handleSaveEditedBooking}
+      />
     </div>
   );
 };

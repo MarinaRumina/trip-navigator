@@ -402,14 +402,28 @@ async def fetch_gmail_candidate_items(
     return candidates
 
 
+def _normalize_hhmm_or_none(raw: Any) -> str | None:
+    """Нормализует время к `HH:MM` или возвращает `None`."""
+    if not raw:
+        return None
+    m = re.search(r"\b(\d{1,2})[:.](\d{2})\b", str(raw).strip())
+    if not m:
+        return None
+    hh, mm = int(m.group(1)), int(m.group(2))
+    if 0 <= hh <= 23 and 0 <= mm <= 59:
+        return f"{hh:02d}:{mm:02d}"
+    return None
+
+
 async def parse_booking_via_ai(
     raw_text: str,
     trip_dir: Path,
     start_date_str: str | None = None,
     end_date_str: str | None = None,
     pdf_bytes: bytes | None = None,
+    inline_document: tuple[str, bytes] | None = None,
 ) -> dict[str, Any] | None:
-    """Извлекает структурированный JSON подтвержденной брони или многостраничного PDF-билета через Gemini."""
+    """Извлекает структурированный JSON подтвержденной брони или билета (из текста, PDF или скриншота) через Gemini."""
     date_window_hint = (
         f"Даты текущей поездки: {start_date_str} .. {end_date_str}. "
         "Если бронь/билет явно относится к совершенно другим датам ВИЗИТА вне окна поездки (±2 дня), верни `{\"is_booking\": false}` "
@@ -418,14 +432,16 @@ async def parse_booking_via_ai(
         else ""
     )
     prompt = (
-        "Проанализируй документ (письмо, событие календаря или многостраничный PDF-билет/ваучер) и извлеки подтвержденную туристическую бронь или купленный входной билет.\n"
+        "Проанализируй документ (письмо, событие календаря, скриншот/фото или PDF-билет/ваучер) и извлеки подтвержденную туристическую бронь или купленный входной билет.\n"
         f"{date_window_hint}"
-        "ВАЖНЫЕ ПРАВИЛА ДЛЯ PDF-БИЛЕТОВ И ВАУЧЕРОВ:\n"
-        "1. Названия музеев/галерей/достопримечательностей в шапке или логотипе PDF часто разбиты по слогам или строкам — собери их в единое грамотное название объекта (`place_name` и `title`).\n"
+        "ВАЖНЫЕ ПРАВИЛА ДЛЯ БИЛЕТОВ, РЕЙСОВ, ОТЕЛЕЙ И ВАУЧЕРОВ:\n"
+        "1. Названия музеев/галерей/достопримечательностей в шапке или логотипе PDF/скриншота часто разбиты по слогам или строкам — собери их в единое грамотное название объекта (`place_name` и `title`).\n"
         "2. Распознавай европейские форматы дат `DD/MM/YYYY`, `DD.MM.YYYY`, `DD/MM/YYYY - HH:MM` и переводи их строго в ISO `YYYY-MM-DD` и `YYYY-MM-DDTHH:MM` (где первое число — день, второе — месяц!).\n"
-        "3. Если в одном PDF-файле несколько страниц с отдельными билетами ОДНОГО заказа на один и тот же визит/слот (например, 2 страницы по 12.00 EUR с разными кодами билетов) — верни ОДИН объединенный объект с суммарной стоимостью всех билетов заказа (`price_amount = сумма по всем страницам`, `quantity = число билетов`, `ticket_codes = список кодов всех билетов`).\n"
-        "4. Если на билете указана дата покупки/транзакции — верни её в `payment_date` (`YYYY-MM-DD`).\n"
-        "5. Если на билете указаны важные правила входа (например, жесткий лимит опоздания к слоту, обязательный документ, вход через конкретные ворота, запрет багажа) — обязательно вынеси их кратко на русском языке в поле `entry_rules`.\n"
+        "3. Для авиарейсов, поездов и паромов (`flight`, `train`, `ferry`) ОБЯЗАТЕЛЬНО извлекай города и IATA/станционные коды вылета и прилета (`origin_city`, `origin_code`, `destination_city`, `destination_code`), а также точное время вылета (`start_datetime`) и прилета (`end_datetime`) в формате `YYYY-MM-DDTHH:MM`.\n"
+        "4. Для жилья (`accommodation`) ОБЯЗАТЕЛЬНО извлекай время заезда (`checkin_time`, `HH:MM`) и время выезда (`checkout_time`, `HH:MM`), если они указаны в подтверждении, и дублируй их в `start_datetime` / `end_datetime`.\n"
+        "5. Если в одном PDF-файле/документе несколько страниц с отдельными билетами ОДНОГО заказа на один и тот же визит/слот — верни ОДИН объединенный объект с суммарной стоимостью (`price_amount`, `quantity`, `ticket_codes`).\n"
+        "6. Если на билете указана дата покупки/транзакции — верни её в `payment_date` (`YYYY-MM-DD`).\n"
+        "7. Если на билете указаны важные правила входа (например, жесткий лимит опоздания к слоту, обязательный документ, вход через конкретные ворота, запрет багажа) — обязательно вынеси их кратко на русском языке в поле `entry_rules`.\n"
         "Если документ НЕ содержит брони жилья, перелета, поезда, парома, аренды автомобиля (car_rental) или купленного входного билета (музей/галерея/достопримечательность/тур/шоу), верни `{\"is_booking\": false}`.\n"
         "Иначе верни СТРОГО JSON:\n"
         "{\n"
@@ -439,6 +455,10 @@ async def parse_booking_via_ai(
         '  "ticket_codes": ["Код билета 1", "Код билета 2"],\n'
         '  "quantity": 1,\n'
         '  "provider_name": "Провайдер / авиакомпания / прокатная компания / официальная касса",\n'
+        '  "origin_city": "Город вылета/отправления (например: Tel Aviv)",\n'
+        '  "origin_code": "IATA или код станции отправления (например: TLV)",\n'
+        '  "destination_city": "Город прилета/прибытия (например: Napoli)",\n'
+        '  "destination_code": "IATA или код станции прибытия (например: NAP)",\n'
         '  "address": "Точный адрес объекта, стойки проката или аэропорт/вокзал",\n'
         '  "terminal": "Номер или буква терминала прилета/вылета, если указан в билете (например: Terminal 1, T3)",\n'
         '  "pickup_location": "Для car_rental: точная локация/терминал получения авто",\n'
@@ -447,6 +467,8 @@ async def parse_booking_via_ai(
         '  "lng": null,\n'
         '  "start_datetime": "YYYY-MM-DDTHH:MM (заезд, вылет, получение авто или начало визита)",\n'
         '  "end_datetime": "YYYY-MM-DDTHH:MM (выезд, прилет или возврат авто)",\n'
+        '  "checkin_time": "HH:MM (время заезда в жилье, если указано)",\n'
+        '  "checkout_time": "HH:MM (время выезда из жилья, если указано)",\n'
         '  "slot_date": "YYYY-MM-DD (дата визита для event_ticket)",\n'
         '  "slot_time": "HH:MM (точное время слота входа для event_ticket)",\n'
         '  "payment_date": "YYYY-MM-DD (дата покупки/оплаты билета, если есть)",\n'
@@ -458,11 +480,12 @@ async def parse_booking_via_ai(
         f"ИЗВЛЕЧЕННЫЙ ТЕКСТ ДОКУМЕНТА:\n{(raw_text or '')[:8500]}"
     )
     sys_ctx = load_trip_context(trip_dir)
-    inline_doc = (
-        ("application/pdf", pdf_bytes)
-        if pdf_bytes and len(pdf_bytes) <= MAX_PDF_INLINE_PARSE_BYTES
-        else None
-    )
+    inline_doc: tuple[str, bytes] | None = None
+    if inline_document is not None and inline_document[1]:
+        if len(inline_document[1]) <= MAX_PDF_INLINE_PARSE_BYTES:
+            inline_doc = inline_document
+    elif pdf_bytes and len(pdf_bytes) <= MAX_PDF_INLINE_PARSE_BYTES:
+        inline_doc = ("application/pdf", pdf_bytes)
     ai_res = await ask_ai_navigator_with_meta(
         prompt=prompt,
         system_context=sys_ctx,
@@ -485,12 +508,23 @@ async def parse_booking_via_ai(
     if norm_payment_date:
         parsed["payment_date"] = norm_payment_date
 
+    checkin_t = _normalize_hhmm_or_none(parsed.get("checkin_time"))
+    checkout_t = _normalize_hhmm_or_none(parsed.get("checkout_time"))
+    if checkin_t:
+        parsed["checkin_time"] = checkin_t
+    if checkout_t:
+        parsed["checkout_time"] = checkout_t
+
     norm_start = normalize_flexible_datetime_str(
         parsed.get("start_datetime"),
         fallback_date=parsed.get("slot_date"),
-        fallback_time=parsed.get("slot_time"),
+        fallback_time=parsed.get("slot_time") or checkin_t,
     )
     if norm_start:
+        if checkin_t and norm_start.endswith("T00:00"):
+            norm_start = f"{norm_start[:10]}T{checkin_t}"
+        elif not checkin_t and str(parsed.get("booking_type") or "") == "accommodation" and "T" in norm_start and norm_start[11:16] != "00:00":
+            parsed["checkin_time"] = norm_start[11:16]
         parsed["start_datetime"] = norm_start
         if not parsed.get("slot_date") and str(parsed.get("booking_type") or "") == "event_ticket":
             parsed["slot_date"] = norm_start[:10]
@@ -498,9 +532,20 @@ async def parse_booking_via_ai(
             if str(parsed.get("booking_type") or "") == "event_ticket":
                 parsed["slot_time"] = norm_start[11:16]
 
-    norm_end = normalize_flexible_datetime_str(parsed.get("end_datetime"))
+    norm_end = normalize_flexible_datetime_str(
+        parsed.get("end_datetime"),
+        fallback_time=checkout_t,
+    )
     if norm_end:
+        if checkout_t and norm_end.endswith("T00:00"):
+            norm_end = f"{norm_end[:10]}T{checkout_t}"
+        elif not checkout_t and str(parsed.get("booking_type") or "") == "accommodation" and "T" in norm_end and norm_end[11:16] != "00:00":
+            parsed["checkout_time"] = norm_end[11:16]
         parsed["end_datetime"] = norm_end
+
+    for code_key in ("origin_code", "destination_code"):
+        if parsed.get(code_key):
+            parsed[code_key] = str(parsed[code_key]).strip().upper()[:12]
 
     if not parsed.get("title") and parsed.get("place_name"):
         parsed["title"] = str(parsed["place_name"]).strip()
@@ -595,6 +640,8 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
     # Два жилья пересекаются ТОЛЬКО если у них есть хотя бы одна общая ночь:
     # start_date_A < end_date_B AND start_date_B < end_date_A (строгое неравенство по датам ночей!).
     # Утренний выезд из Жилья 1 (end_date == D) и заселение в Жилье 2 (start_date == D) — штатная смена жилья, НЕ конфликт!
+    # Обычные пины на карте (записи таблицы `places` без собственной строки в `bookings`) НЕ имеют дат проживания
+    # и никогда не генерируют ложные конфликты (так же как и мягко удаленные точки `Place.is_deleted == True`).
     conflicts: list[dict[str, Any]] = []
     for conf_bk, c_in, c_out in confirmed_stays:
         for dr_bk, d_in, d_out in draft_stays:
@@ -615,62 +662,24 @@ def reconcile_accommodation_anchors_and_conflicts(db: Session) -> list[dict[str,
                     }
                 )
 
-    def _does_place_represent_confirmed_stay(hp: Place, conf_bk: Booking) -> bool:
-        """Проверяет, является ли точка `Place` на карте представлением самой подтвержденной брони жилья."""
-        if hp.google_place_id and conf_bk.google_place_id and hp.google_place_id == conf_bk.google_place_id:
-            return True
-        hp_low = hp.name.strip().lower()
-        bk_low = conf_bk.title.strip().lower()
-        if (len(hp_low) >= 4 and hp_low in bk_low) or (len(bk_low) >= 4 and bk_low in hp_low):
-            return True
-        from app.services.booking_dedup_and_places import _fuzzy_similarity
-
-        if _fuzzy_similarity(hp.name, conf_bk.title) >= 0.72:
-            return True
-        if (
-            conf_bk.lat is not None
-            and conf_bk.lng is not None
-            and haversine_meters(hp.lat, hp.lng, float(conf_bk.lat), float(conf_bk.lng)) <= 250.0
-        ):
-            return True
-        return False
-
-    hotel_places = (
-        db.query(Place)
-        .filter(
-            Place.layer_category == "hotel",
-            Place.status != "skipped",
-            Place.source != "booking_sync",
-        )
-        .all()
-    )
-    day_num_to_date = {
-        day.day_number: _extract_iso_date(day.trip_date)
-        for day in days
-    }
-    for hp in hotel_places:
-        # Если эта точка на карте соответствует ЛЮБОЙ подтвержденной брони жилья поездки —
-        # она НЕ является «конфликтующим черновиком жилья» ни для своей брони, ни для отеля других дат!
-        if any(_does_place_represent_confirmed_stay(hp, cbk) for cbk, _ci, _co in confirmed_stays):
-            continue
-
-        hp_date = day_num_to_date.get(hp.day_number or 0)
-        for conf_bk, c_in, c_out in confirmed_stays:
-            date_matches = (hp_date is not None and c_in <= hp_date < c_out) or (hp.day_number in (None, 0))
-            if not date_matches:
-                continue
-            conflicts.append(
-                {
-                    "conflict_type": "draft_place_hotel",
-                    "draft_booking_id": None,
-                    "draft_place_id": hp.id,
-                    "draft_title": hp.name,
-                    "confirmed_booking_id": conf_bk.id,
-                    "confirmed_title": conf_bk.title,
-                    "overlap_dates": f"{c_in.isoformat()}..{c_out.isoformat()}",
-                    "suggested_action": "replace_draft_with_confirmed",
-                }
-            )
+    for idx_a, (bk_a, a_in, a_out) in enumerate(confirmed_stays):
+        for bk_b, b_in, b_out in confirmed_stays[idx_a + 1 :]:
+            has_shared_night = b_in < a_out and a_in < b_out
+            if has_shared_night and bk_b.title.strip().lower() != bk_a.title.strip().lower():
+                ov_start = max(a_in, b_in).isoformat()
+                ov_end = min(a_out, b_out).isoformat()
+                conflicts.append(
+                    {
+                        "conflict_type": "draft_booking",
+                        "draft_booking_id": bk_b.id,
+                        "draft_place_id": None,
+                        "draft_title": bk_b.title,
+                        "confirmed_booking_id": bk_a.id,
+                        "confirmed_title": bk_a.title,
+                        "overlap_dates": f"{ov_start}..{ov_end}",
+                        "suggested_action": "replace_draft_with_confirmed",
+                    }
+                )
 
     db.commit()
     return conflicts

@@ -33,6 +33,7 @@ GEMINI_FALLBACK_CHAIN: list[str] = [
     "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
 ]
 
@@ -480,7 +481,14 @@ async def ask_ai_navigator_with_meta(
         except Exception as se:
             errors_log.append(f"[Gemini Standard Init] {type(se).__name__}: {se}")
 
-    if backup_key:
+    if inline_document is not None and inline_document[0].startswith("image/") and not prompt.strip():
+        return AIResponse(
+            text=f"{ERROR_PREFIX} Для распознавания изображений требуется активный ключ GEMINI_API_KEY.",
+            model_used=None,
+            is_error=True,
+        )
+
+    if backup_key and not (inline_document is not None and inline_document[0].startswith("image/")):
         headers = {
             "Authorization": f"Bearer {backup_key}",
             "Content-Type": "application/json",

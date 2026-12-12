@@ -219,7 +219,7 @@ export async function importTripBookingDocument(
   return res.json();
 }
 
-/** Обновляет статус брони (например, скрывает конфликтующий черновик `status='cancelled'`). */
+/** Обновляет бронь поездки (`PATCH /bookings/{id}`). */
 export async function patchTripBooking(
   tripSlug: string,
   bookingId: number,
@@ -228,6 +228,16 @@ export async function patchTripBooking(
   return requestVaultJson(`/api/trips/${tripSlug}/bookings/${bookingId}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
+  });
+}
+
+/** Удаляет бронь поездки (`DELETE /bookings/{id}`) и возвращает обновленные конфликты. */
+export async function deleteTripBooking(
+  tripSlug: string,
+  bookingId: number
+): Promise<{ status: string; id: number; conflicts: BookingConflictItem[] }> {
+  return requestVaultJson(`/api/trips/${tripSlug}/bookings/${bookingId}`, {
+    method: "DELETE",
   });
 }
 

@@ -150,6 +150,34 @@ async def fetch_google_doc_plain_text(doc_url: str, max_chars: int = 24000) -> s
     return cleaned[:max_chars]
 
 
+IMAGE_EXT_MIME: dict[str, str] = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+}
+
+
+def _detect_image_mime(file_bytes: bytes, ext: str, content_type: str | None) -> str | None:
+    """Определяет MIME-тип изображения по сигнатуре байтов, расширению или Content-Type."""
+    if file_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if file_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(file_bytes) >= 12 and file_bytes[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    if file_bytes.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if ext in IMAGE_EXT_MIME:
+        return IMAGE_EXT_MIME[ext]
+    if content_type and content_type.lower().startswith("image/"):
+        raw_mime = content_type.split(";", 1)[0].strip().lower()
+        if raw_mime in ("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"):
+            return "image/jpeg" if raw_mime == "image/jpg" else raw_mime
+    return None
+
+
 async def extract_schedule_source_payload(
     raw_text: str | None = None,
     google_doc_url: str | None = None,
@@ -186,6 +214,11 @@ async def extract_schedule_source_payload(
                     "Не удалось извлечь текст из PDF-файла расписания (размер превышает 5 МБ и текстовый слой пуст)."
                 )
             source_label = f"pdf:{fname}"
+        elif (img_mime := _detect_image_mime(file_bytes, ext, mime)) is not None:
+            if len(file_bytes) > 15 * 1024 * 1024:
+                raise ScheduleSourceError("Размер изображения превышает 15 МБ.")
+            inline_doc = (img_mime, file_bytes)
+            source_label = f"image:{fname}"
         elif ext in ("txt", "md", "csv") or mime.startswith("text/") or not ext:
             decoded = file_bytes.decode("utf-8", errors="ignore").strip()
             if not decoded:
@@ -194,7 +227,7 @@ async def extract_schedule_source_payload(
             source_label = f"file:{fname}"
         else:
             raise ScheduleSourceError(
-                f"Формат файла «.{ext}» не поддерживается. Загрузите .txt, .md, .docx, .pdf или вставьте ссылку Google Docs."
+                f"Формат файла «.{ext}» не поддерживается. Загрузите .txt, .md, .docx, .pdf, изображение (.png/.jpg/.webp/.gif) или вставьте ссылку Google Docs."
             )
 
     if raw_text and raw_text.strip():
@@ -205,6 +238,6 @@ async def extract_schedule_source_payload(
     combined = "\n\n".join(c for c in chunks if c).strip()
     if not combined and inline_doc is None:
         raise ScheduleSourceError(
-            "Передайте текст расписания, ссылку на Google Docs или файл (.txt, .md, .docx, .pdf)."
+            "Передайте текст расписания, ссылку на Google Docs, скриншот/фото или файл (.txt, .md, .docx, .pdf)."
         )
     return combined, inline_doc, source_label

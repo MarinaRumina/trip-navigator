@@ -229,6 +229,8 @@ def _collect_reservation_locks(
         if not t_day:
             continue
         pl = places_by_id.get(int(tk.place_id))
+        if pl is not None and getattr(pl, "is_deleted", False):
+            continue
         lock = ActiveReservationLock(
             lock_kind="ticket",
             place_id=int(tk.place_id),
@@ -261,6 +263,8 @@ def _collect_reservation_locks(
 
         matched_pid: int | None = None
         for pl in places_by_id.values():
+            if getattr(pl, "is_deleted", False):
+                continue
             if bk.google_place_id and pl.google_place_id == bk.google_place_id:
                 matched_pid = pl.id
                 break
@@ -543,12 +547,13 @@ async def _parse_schedule_document_by_day_sections(
 
     sections = structured.day_sections
     if not sections and inline_doc is not None and trip_days:
+        days_list_hint = ", ".join(f"День {d.day_number} ({d.trip_date})" for d in trip_days)
         sections = [
             ScheduleDaySection(
                 day_number=int(trip_days[0].day_number),
                 trip_date=trip_days[0].trip_date,
-                header_line=f"День {trip_days[0].day_number}",
-                raw_text=extracted_text,
+                header_line=f"Дни поездки: {days_list_hint}",
+                raw_text=extracted_text or f"Извлеки расписание с прикрепленного изображения/скриншота и распредели по дням: {days_list_hint}.",
             )
         ]
 

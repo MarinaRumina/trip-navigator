@@ -483,15 +483,22 @@ def migrate_trip_db(
         if ping_cols and "user_id" not in ping_cols:
             conn.execute(text("ALTER TABLE gps_pings ADD COLUMN user_id INTEGER;"))
 
-        # 5. Расширение bookings (терминал и локации аренды авто), снятие NOT NULL с day_start_time / planned_duration_min и бэкфилл
+        # 5. Расширение bookings (терминал, маршруты, чекин/чекаут, количество и локации аренды авто), снятие NOT NULL с day_start_time / planned_duration_min и бэкфилл
         bk_cols = _table_columns(conn, "bookings")
         if bk_cols:
             bookings_ddl = [
                 ("terminal", "ALTER TABLE bookings ADD COLUMN terminal VARCHAR;"),
+                ("origin_city", "ALTER TABLE bookings ADD COLUMN origin_city VARCHAR;"),
+                ("origin_code", "ALTER TABLE bookings ADD COLUMN origin_code VARCHAR;"),
+                ("destination_city", "ALTER TABLE bookings ADD COLUMN destination_city VARCHAR;"),
+                ("destination_code", "ALTER TABLE bookings ADD COLUMN destination_code VARCHAR;"),
                 ("pickup_location", "ALTER TABLE bookings ADD COLUMN pickup_location VARCHAR;"),
                 ("dropoff_location", "ALTER TABLE bookings ADD COLUMN dropoff_location VARCHAR;"),
                 ("dropoff_lat", "ALTER TABLE bookings ADD COLUMN dropoff_lat FLOAT;"),
                 ("dropoff_lng", "ALTER TABLE bookings ADD COLUMN dropoff_lng FLOAT;"),
+                ("checkin_time", "ALTER TABLE bookings ADD COLUMN checkin_time VARCHAR;"),
+                ("checkout_time", "ALTER TABLE bookings ADD COLUMN checkout_time VARCHAR;"),
+                ("quantity", "ALTER TABLE bookings ADD COLUMN quantity INTEGER;"),
             ]
             for col_name, ddl in bookings_ddl:
                 if col_name not in bk_cols:

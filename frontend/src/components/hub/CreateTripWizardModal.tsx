@@ -42,7 +42,13 @@ import {
   resolveBrowserTimezone,
 } from "../../utils/apiError";
 import { getLocalTodayIso } from "../../utils/tripSelection";
+import {
+  compressImageForUpload,
+  extractFileFromDragData,
+  extractImageFromClipboardEvent,
+} from "../../utils/imagePasteAndCompress";
 import { ScheduleImportPanel } from "../itinerary/ScheduleImportPanel";
+import { ScreenshotAttachmentBar } from "../itinerary/ScreenshotAttachmentBar";
 
 export interface CreateTripWizardModalProps {
   isOpen: boolean;
@@ -300,8 +306,11 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
     if (!createdTrip || (!voucherFile && !voucherText.trim())) return;
     setImportBusyStatus("Распознаем данные ваучера...");
     try {
+      const preparedFile = voucherFile
+        ? await compressImageForUpload(voucherFile)
+        : null;
       const res = await importTripBookingDocument(createdTrip.slug, {
-        file: voucherFile,
+        file: preparedFile,
         rawText: voucherText,
       });
       const summary = res.ticket_ingested
@@ -745,18 +754,50 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                     </button>
                   </div>
                 </div>
-                <div className="border-t border-border pt-2 space-y-2">
+                <div
+                  onPaste={(e) => {
+                    const pastedImg = extractImageFromClipboardEvent(
+                      e.nativeEvent as ClipboardEvent
+                    );
+                    if (pastedImg) {
+                      e.preventDefault();
+                      setVoucherFile(pastedImg);
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    const dropped = extractFileFromDragData(e.dataTransfer, [
+                      "pdf",
+                      "txt",
+                      "eml",
+                      "html",
+                    ]);
+                    if (dropped) {
+                      e.preventDefault();
+                      setVoucherFile(dropped);
+                    }
+                  }}
+                  className="border-t border-border pt-2 space-y-2"
+                >
                   <textarea
                     rows={2}
                     value={voucherText}
                     onChange={(e) => setVoucherText(e.target.value)}
-                    placeholder="Или вставьте текст подтверждения отеля/авиабилета либо выберите PDF ваучер..."
+                    placeholder="Вставьте текст подтверждения отеля/авиабилета, перетащите PDF/картинку или вставьте скриншот (Cmd+V / Ctrl+V)..."
                     className="w-full bg-card text-foreground border border-border rounded-xl p-2"
+                  />
+                  <ScreenshotAttachmentBar
+                    file={voucherFile}
+                    disabled={isBusy}
+                    testIdPrefix="wizard-voucher"
+                    onSelectFile={setVoucherFile}
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <input
                       type="file"
-                      accept=".pdf,.txt"
+                      accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,.gif"
                       onChange={(e) =>
                         setVoucherFile(e.target.files?.[0] || null)
                       }

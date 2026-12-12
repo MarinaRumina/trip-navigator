@@ -250,6 +250,18 @@ def merge_booking_fields_into_existing(target: Booking, incoming: dict[str, Any]
         target.google_place_id = str(incoming["google_place_id"]).strip()
     if not getattr(target, "terminal", None) and incoming.get("terminal"):
         target.terminal = str(incoming["terminal"]).strip()
+    for route_field in ("origin_city", "origin_code", "destination_city", "destination_code"):
+        if not getattr(target, route_field, None) and incoming.get(route_field):
+            val = str(incoming[route_field]).strip()
+            setattr(target, route_field, val.upper() if route_field.endswith("_code") else val)
+    for time_field in ("checkin_time", "checkout_time"):
+        if not getattr(target, time_field, None) and incoming.get(time_field):
+            setattr(target, time_field, str(incoming[time_field]).strip())
+    if getattr(target, "quantity", None) is None and incoming.get("quantity") is not None:
+        try:
+            target.quantity = int(incoming["quantity"])
+        except (TypeError, ValueError):
+            pass
     if not getattr(target, "pickup_location", None) and incoming.get("pickup_location"):
         target.pickup_location = str(incoming["pickup_location"]).strip()
     if not getattr(target, "dropoff_location", None) and incoming.get("dropoff_location"):
@@ -353,6 +365,13 @@ def deduplicate_existing_bookings_in_db(db: Session) -> int:
             "lng": bk.lng,
             "google_place_id": bk.google_place_id,
             "terminal": getattr(bk, "terminal", None),
+            "origin_city": getattr(bk, "origin_city", None),
+            "origin_code": getattr(bk, "origin_code", None),
+            "destination_city": getattr(bk, "destination_city", None),
+            "destination_code": getattr(bk, "destination_code", None),
+            "checkin_time": getattr(bk, "checkin_time", None),
+            "checkout_time": getattr(bk, "checkout_time", None),
+            "quantity": getattr(bk, "quantity", None),
             "pickup_location": getattr(bk, "pickup_location", None),
             "dropoff_location": getattr(bk, "dropoff_location", None),
             "dropoff_lat": getattr(bk, "dropoff_lat", None),
@@ -427,8 +446,9 @@ async def sync_confirmed_bookings_to_places(
         .order_by(Booking.start_datetime.asc(), Booking.id.asc())
         .all()
     )
-    all_places = db.query(Place).all()
-    existing_slugs = {p.slug for p in all_places}
+    all_existing_places = db.query(Place).all()
+    existing_slugs = {p.slug for p in all_existing_places}
+    all_places = [p for p in all_existing_places if not getattr(p, "is_deleted", False)]
     synced_places: list[Place] = []
 
     for bk in confirmed_bookings:

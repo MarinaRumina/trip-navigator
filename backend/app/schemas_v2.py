@@ -121,12 +121,19 @@ class BookingCreateRequest(BaseModel):
     lng: Optional[float] = None
     google_place_id: Optional[str] = None
     terminal: Optional[str] = None
+    origin_city: Optional[str] = None
+    origin_code: Optional[str] = None
+    destination_city: Optional[str] = None
+    destination_code: Optional[str] = None
     pickup_location: Optional[str] = None
     dropoff_location: Optional[str] = None
     dropoff_lat: Optional[float] = None
     dropoff_lng: Optional[float] = None
     start_datetime: str
     end_datetime: Optional[str] = None
+    checkin_time: Optional[str] = None
+    checkout_time: Optional[str] = None
+    quantity: Optional[int] = Field(None, ge=1)
     price_amount: Optional[float] = Field(None, ge=0)
     price_currency: Optional[str] = "EUR"
     attachment_path: Optional[str] = None

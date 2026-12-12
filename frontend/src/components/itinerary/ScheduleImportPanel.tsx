@@ -27,6 +27,12 @@ import {
 } from "../../services/ticketsAndImportsApi";
 import { ScheduleImportPreviewResponse } from "../../types/cityMode";
 import { extractApiErrorMessage } from "../../utils/apiError";
+import {
+  compressImageForUpload,
+  extractFileFromDragData,
+  extractImageFromClipboardEvent,
+} from "../../utils/imagePasteAndCompress";
+import { ScreenshotAttachmentBar } from "./ScreenshotAttachmentBar";
 
 export interface ScheduleImportPanelProps {
   tripSlug: string;
@@ -73,10 +79,13 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
       "Разбираем расписание, сопоставляем точки на карте и проверяем купленные билеты..."
     );
     try {
+      const preparedFile = scheduleFile
+        ? await compressImageForUpload(scheduleFile)
+        : null;
       const res = await previewTripScheduleImport(tripSlug, {
         rawText,
         googleDocUrl,
-        file: scheduleFile,
+        file: preparedFile,
       });
       setPreview(res);
     } catch (e) {
@@ -130,12 +139,38 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
   return (
     <div
       data-testid="schedule-import-panel"
+      onPaste={(e) => {
+        const pastedImg = extractImageFromClipboardEvent(
+          e.nativeEvent as ClipboardEvent
+        );
+        if (pastedImg) {
+          e.preventDefault();
+          setScheduleFile(pastedImg);
+          setPreview(null);
+        }
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+      }}
+      onDrop={(e) => {
+        const dropped = extractFileFromDragData(e.dataTransfer, [
+          "txt",
+          "md",
+          "docx",
+          "pdf",
+        ]);
+        if (dropped) {
+          e.preventDefault();
+          setScheduleFile(dropped);
+          setPreview(null);
+        }
+      }}
       className="p-3 rounded-xl bg-surface border border-border space-y-2.5 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5 font-bold text-foreground">
           <CalendarDays className="w-3.5 h-3.5 text-primary shrink-0" />
-          <span>Расписание по дням (Текст, .docx, .pdf, Google Docs)</span>
+          <span>Расписание по дням (Текст, .docx, .pdf, Скриншот, Google Docs)</span>
         </div>
         <button
           type="button"
@@ -243,8 +278,18 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
           setRawText(e.target.value);
           setPreview(null);
         }}
-        placeholder="Или вставьте текст плана (День 1: ... День 2: ...)"
+        placeholder="Вставьте текст плана (День 1: ... День 2: ...), перетащите файл или вставьте скриншот (Cmd+V / Ctrl+V)"
         className="w-full bg-card text-foreground border border-border rounded-xl p-2"
+      />
+
+      <ScreenshotAttachmentBar
+        file={scheduleFile}
+        disabled={isLocked}
+        testIdPrefix="schedule"
+        onSelectFile={(f) => {
+          setScheduleFile(f);
+          setPreview(null);
+        }}
       />
 
       {/* Выбор файла + кнопка «Разобрать расписание» */}
@@ -252,7 +297,7 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
         <input
           type="file"
           data-testid="schedule-file-input"
-          accept=".txt,.md,.docx,.pdf"
+          accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif"
           onChange={(e) => {
             setScheduleFile(e.target.files?.[0] || null);
             setPreview(null);

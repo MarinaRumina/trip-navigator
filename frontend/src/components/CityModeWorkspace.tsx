@@ -140,7 +140,7 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   const [activePlannerTab, setActivePlannerTab] = useState<"timeline" | "pool">(
     "timeline"
   );
-  const [mobileSnap, setMobileSnap] = useState<MobileSheetSnapLevel>(50);
+  const [mobileSnap, setMobileSnap] = useState<MobileSheetSnapLevel>(20);
   const [isWalkMode, setIsWalkMode] = useState(false);
 
   const [selectedPlaceId, setSelectedPlaceId] = useState<number | null>(null);

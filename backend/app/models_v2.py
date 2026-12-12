@@ -117,12 +117,19 @@ class Booking(TripBase):
     lng = Column(Float, nullable=True)
     google_place_id = Column(String, nullable=True)
     terminal = Column(String, nullable=True)
+    origin_city = Column(String, nullable=True)
+    origin_code = Column(String, nullable=True)
+    destination_city = Column(String, nullable=True)
+    destination_code = Column(String, nullable=True)
     pickup_location = Column(String, nullable=True)
     dropoff_location = Column(String, nullable=True)
     dropoff_lat = Column(Float, nullable=True)
     dropoff_lng = Column(Float, nullable=True)
     start_datetime = Column(String, nullable=False)  # ISO datetime / YYYY-MM-DDTHH:MM
     end_datetime = Column(String, nullable=True)
+    checkin_time = Column(String, nullable=True)  # HH:MM
+    checkout_time = Column(String, nullable=True)  # HH:MM
+    quantity = Column(Integer, nullable=True)
     price_amount = Column(Float, nullable=True)
     price_currency = Column(String, nullable=True, default="EUR")
     attachment_path = Column(String, nullable=True)

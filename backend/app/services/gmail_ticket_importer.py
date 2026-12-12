@@ -146,7 +146,8 @@ async def match_or_create_place_for_ticket(
         except (TypeError, ValueError):
             cand_lat, cand_lng = None, None
 
-    all_places = db.query(Place).all()
+    all_db_places = db.query(Place).all()
+    all_places = [p for p in all_db_places if not getattr(p, "is_deleted", False)]
 
     # 1. Прямой поиск среди уже добавленных мест поездки (по google_place_id, близости или name/local_name)
     best_place: Optional[Place] = None
@@ -216,7 +217,7 @@ async def match_or_create_place_for_ticket(
     final_lat = cand_lat if cand_lat is not None else base_lat
     final_lng = cand_lng if cand_lng is not None else base_lng
 
-    existing_slugs = {p.slug for p in all_places}
+    existing_slugs = {p.slug for p in all_db_places}
     base_slug = slugify(venue_name)
     slug = base_slug
     idx = 2

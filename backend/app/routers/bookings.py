@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_trip_dir
 from app.database import get_db, get_global_db, log_audit
-from app.models import Booking, TripDay, TripSettings, utc_now
+from app.models import Booking, DayStop, Expense, Place, Ticket, TripDay, TripSettings, utc_now
 from app.routers.auth import resolve_current_user
 from app.services.auth_session import SESSION_COOKIE_NAME
 from app.schemas_v2 import BookingCreateRequest, BookingResponse
@@ -50,6 +50,12 @@ from app.services.booking_sync_service import (
 )
 from app.services.gmail_ticket_importer import ingest_event_ticket_into_vault_and_day
 from app.services.oauth_crypto import decrypt_refresh_token
+from app.services.qr_ticket_service import (
+    sync_ticket_fixed_time_slot,
+    sync_ticket_with_expense,
+)
+from app.services.schedule_source_readers import _detect_image_mime
+from app.services.timeline_engine import recalculate_city_day_timeline
 
 router = APIRouter(prefix="/api/trips/{trip_slug}/bookings", tags=["Bookings"])
 
@@ -110,12 +116,19 @@ def _save_parsed_booking(
         lng=lng_val,
         google_place_id=str(parsed.get("google_place_id") or "").strip() or None,
         terminal=str(parsed.get("terminal") or "").strip() or None,
+        origin_city=str(parsed.get("origin_city") or "").strip() or None,
+        origin_code=str(parsed.get("origin_code") or "").strip().upper()[:12] or None,
+        destination_city=str(parsed.get("destination_city") or "").strip() or None,
+        destination_code=str(parsed.get("destination_code") or "").strip().upper()[:12] or None,
         pickup_location=str(parsed.get("pickup_location") or "").strip() or None,
         dropoff_location=str(parsed.get("dropoff_location") or "").strip() or None,
         dropoff_lat=dropoff_lat_val,
         dropoff_lng=dropoff_lng_val,
         start_datetime=str(parsed["start_datetime"]).strip(),
         end_datetime=str(parsed.get("end_datetime") or "").strip() or None,
+        checkin_time=str(parsed.get("checkin_time") or "").strip() or None,
+        checkout_time=str(parsed.get("checkout_time") or "").strip() or None,
+        quantity=int(parsed["quantity"]) if parsed.get("quantity") is not None else None,
         price_amount=price_val,
         price_currency=str(parsed.get("price_currency") or "EUR").strip().upper(),
         attachment_path=attachment_path,
@@ -264,30 +277,149 @@ async def create_booking_manual(
 
 
 @router.patch("/{booking_id}")
-def update_booking(
+async def update_booking(
     trip_slug: str,
     booking_id: int,
     payload: dict[str, Any],
     db: Session = Depends(get_db),
+    global_db: Session = Depends(get_global_db),
 ) -> dict[str, Any]:
-    """Частично обновляет поля брони (например, меняет статус черновика `draft -> cancelled` при разрешении конфликта)."""
-    _ = trip_slug
+    """Полностью или частично обновляет поля брони, синхронизирует якоря, слоты билетов и расходы."""
     booking = db.query(Booking).filter(Booking.id == booking_id).first()
     if not booking:
         raise HTTPException(status_code=404, detail="Бронь не найдена")
 
+    normalized_payload = dict(payload or {})
+    if "provider" in normalized_payload and "provider_name" not in normalized_payload:
+        normalized_payload["provider_name"] = normalized_payload.pop("provider")
+    if "currency" in normalized_payload and "price_currency" not in normalized_payload:
+        normalized_payload["price_currency"] = normalized_payload.pop("currency")
+
     editable_fields = {
-        "booking_type", "status", "title", "confirmation_code", "provider_name",
-        "address", "lat", "lng", "google_place_id", "start_datetime", "end_datetime",
-        "price_amount", "price_currency", "external_url", "notes",
+        "booking_type",
+        "status",
+        "title",
+        "confirmation_code",
+        "provider_name",
+        "origin_city",
+        "origin_code",
+        "destination_city",
+        "destination_code",
+        "terminal",
+        "pickup_location",
+        "dropoff_location",
+        "address",
+        "lat",
+        "lng",
+        "google_place_id",
+        "start_datetime",
+        "end_datetime",
+        "checkin_time",
+        "checkout_time",
+        "quantity",
+        "price_amount",
+        "price_currency",
+        "external_url",
+        "notes",
     }
-    for key, val in payload.items():
-        if key in editable_fields:
-            setattr(booking, key, val)
+    prev_start = booking.start_datetime
+    prev_end = booking.end_datetime
+
+    for key, val in normalized_payload.items():
+        if key not in editable_fields:
+            continue
+        if key in ("origin_code", "destination_code", "price_currency") and isinstance(val, str):
+            val = val.strip().upper() or None
+        elif key == "quantity" and val is not None:
+            try:
+                val = max(1, int(val))
+            except (TypeError, ValueError):
+                continue
+        elif key == "price_amount" and val is not None:
+            try:
+                val = round(float(val), 2)
+            except (TypeError, ValueError):
+                continue
+        setattr(booking, key, val)
+
+    # Синхронизация времени check-in / check-out с ISO-метками start_datetime / end_datetime
+    if booking.checkin_time and booking.start_datetime:
+        start_d = booking.start_datetime[:10]
+        if "T" not in booking.start_datetime or "checkin_time" in normalized_payload:
+            booking.start_datetime = f"{start_d}T{booking.checkin_time[:5]}"
+    elif booking.start_datetime and "T" in booking.start_datetime and booking.start_datetime[11:16] != "00:00":
+        if booking.booking_type == "accommodation" and not booking.checkin_time:
+            booking.checkin_time = booking.start_datetime[11:16]
+
+    if booking.checkout_time and booking.end_datetime:
+        end_d = booking.end_datetime[:10]
+        if "T" not in booking.end_datetime or "checkout_time" in normalized_payload:
+            booking.end_datetime = f"{end_d}T{booking.checkout_time[:5]}"
+    elif booking.end_datetime and "T" in booking.end_datetime and booking.end_datetime[11:16] != "00:00":
+        if booking.booking_type == "accommodation" and not booking.checkout_time:
+            booking.checkout_time = booking.end_datetime[11:16]
 
     db.commit()
     db.refresh(booking)
+
+    await sync_confirmed_bookings_to_places(db, allow_external_geocoding=False)
     conflicts = reconcile_accommodation_anchors_and_conflicts(db)
+
+    # Синхронизация связанного входного билета в Ticket Vault, слота DayStop и расхода Expense
+    if booking.booking_type == "event_ticket":
+        matched_place = (
+            db.query(Place)
+            .filter(Place.is_deleted.is_(False), Place.name == booking.title)
+            .first()
+        )
+        if matched_place is not None:
+            ticket = (
+                db.query(Ticket)
+                .filter(Ticket.place_id == matched_place.id)
+                .order_by(Ticket.id.desc())
+                .first()
+            )
+            if ticket is not None:
+                slot_d = booking.start_datetime[:10] if booking.start_datetime else None
+                slot_t = (
+                    booking.start_datetime[11:16]
+                    if booking.start_datetime and "T" in booking.start_datetime and booking.start_datetime[11:16] != "00:00"
+                    else ticket.slot_time
+                )
+                if slot_d:
+                    ticket.slot_date = slot_d
+                if slot_t:
+                    ticket.slot_time = slot_t
+                if "price_amount" in normalized_payload:
+                    ticket.cost_amount = booking.price_amount
+                if "price_currency" in normalized_payload and booking.price_currency:
+                    ticket.cost_currency = booking.price_currency
+                if "notes" in normalized_payload:
+                    ticket.notes = booking.notes
+                sync_ticket_fixed_time_slot(db, ticket)
+                if ticket.cost_amount and float(ticket.cost_amount) > 0:
+                    exp = sync_ticket_with_expense(
+                        db=db,
+                        global_db=global_db,
+                        trip_slug=trip_slug,
+                        ticket=ticket,
+                        place=matched_place,
+                    )
+                    if exp is not None:
+                        ticket.expense_id = exp.id
+                db.commit()
+
+    # Если изменились даты или время — пересчитываем затронутые дни
+    affected_dates = {
+        d[:10]
+        for d in (prev_start, prev_end, booking.start_datetime, booking.end_datetime)
+        if d and len(d) >= 10
+    }
+    if affected_dates:
+        for td in db.query(TripDay).filter(TripDay.trip_date.in_(sorted(affected_dates))).all():
+            await recalculate_city_day_timeline(db, td, allow_external_routes_api=False)
+        db.commit()
+
     return {
         "booking": BookingResponse.model_validate(booking),
         "day_anchors": _day_anchors_snapshot(db),
@@ -296,19 +428,36 @@ def update_booking(
 
 
 @router.delete("/{booking_id}")
-def delete_booking(
+async def delete_booking(
     trip_slug: str,
     booking_id: int,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Удаляет бронь и пересчитывает якорные отели/рейсы дней поездки."""
+    """Удаляет бронь, очищает связанные якорные остановки и пересчитывает дни поездки."""
     _ = trip_slug
     booking = db.query(Booking).filter(Booking.id == booking_id).first()
     if not booking:
         raise HTTPException(status_code=404, detail="Бронь не найдена")
+
+    affected_day_ids = {
+        int(st.day_id)
+        for st in db.query(DayStop).filter(DayStop.booking_id == booking_id).all()
+    }
+    db.query(DayStop).filter(DayStop.booking_id == booking_id).delete(synchronize_session=False)
+    for td in db.query(TripDay).all():
+        if td.start_booking_id == booking_id:
+            td.start_booking_id = None
+            affected_day_ids.add(int(td.id))
+        if td.end_booking_id == booking_id:
+            td.end_booking_id = None
+            affected_day_ids.add(int(td.id))
+
     db.delete(booking)
     db.commit()
     conflicts = reconcile_accommodation_anchors_and_conflicts(db)
+    for td in db.query(TripDay).filter(TripDay.id.in_(sorted(affected_day_ids))).all():
+        await recalculate_city_day_timeline(db, td, allow_external_routes_api=False)
+    db.commit()
     return {"status": "deleted", "id": booking_id, "day_anchors": _day_anchors_snapshot(db), "conflicts": conflicts}
 
 
@@ -459,6 +608,7 @@ async def import_booking_from_text_or_pdf(
     extracted_parts: list[str] = []
     saved_rel_path: str | None = None
     uploaded_pdf_bytes: bytes | None = None
+    inline_media: tuple[str, bytes] | None = None
     attachment_tuple: tuple[str, str, bytes] | None = None
     hasher = hashlib.sha256()
 
@@ -477,8 +627,16 @@ async def import_booking_from_text_or_pdf(
         orig_fname = file.filename or "voucher.pdf"
         fname = orig_fname.lower()
         ext = fname.rsplit(".", 1)[-1] if "." in fname else "pdf"
-        if ext not in ("pdf", "txt", "eml", "html", "png", "jpg", "jpeg", "webp"):
+        detected_img_mime = _detect_image_mime(file_bytes, ext, file.content_type)
+        is_pdf = ext == "pdf" or file_bytes.startswith(b"%PDF")
+
+        if is_pdf:
             ext = "pdf"
+        elif detected_img_mime is not None:
+            ext = detected_img_mime.split("/", 1)[1].replace("jpeg", "jpg")
+        elif ext not in ("txt", "eml", "html"):
+            ext = "pdf"
+
         safe_filename = f"booking_{int(time.time() * 1000)}.{ext}"
         tickets_dir = trip_dir / "tickets"
         tickets_dir.mkdir(parents=True, exist_ok=True)
@@ -486,23 +644,29 @@ async def import_booking_from_text_or_pdf(
         target_path.write_bytes(file_bytes)
         saved_rel_path = f"tickets/{safe_filename}"
 
-        is_pdf = ext == "pdf" or file_bytes.startswith(b"%PDF")
-        mime_val = file.content_type or ("application/pdf" if is_pdf else f"image/{ext}")
+        mime_val = (
+            "application/pdf"
+            if is_pdf
+            else (detected_img_mime or file.content_type or "text/plain")
+        )
         attachment_tuple = (orig_fname, mime_val, file_bytes)
 
         if is_pdf:
             uploaded_pdf_bytes = file_bytes
+            inline_media = ("application/pdf", file_bytes)
             pdf_text = extract_text_from_pdf_bytes(file_bytes)
             if pdf_text:
                 extracted_parts.append(pdf_text)
+        elif detected_img_mime is not None:
+            inline_media = (detected_img_mime, file_bytes)
         elif ext in ("txt", "eml", "html"):
             extracted_parts.append(file_bytes.decode("utf-8", errors="ignore")[:10000])
 
     combined_text = "\n\n".join(p for p in extracted_parts if p).strip()
-    if not combined_text and uploaded_pdf_bytes is None:
+    if not combined_text and inline_media is None:
         raise HTTPException(
             status_code=400,
-            detail="Не передан текст или PDF-документ бронирования",
+            detail="Не передан текст, PDF-документ или изображение/скриншот бронирования",
         )
 
     doc_hash_id = f"doc:{hasher.hexdigest()[:24]}"
@@ -527,6 +691,7 @@ async def import_booking_from_text_or_pdf(
             combined_text,
             trip_dir,
             pdf_bytes=uploaded_pdf_bytes,
+            inline_document=inline_media,
         )
     except TypeError:
         parsed = await parse_booking_via_ai(combined_text, trip_dir)
