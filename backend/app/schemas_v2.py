@@ -155,6 +155,7 @@ class BookingImportResolveRequest(BaseModel):
 
     keep_existing_ids: list[int] = Field(default_factory=list)
     remove_existing_ids: list[int] = Field(default_factory=list)
+    cancel_existing_ids: list[int] = Field(default_factory=list)
     include_new: bool = True
     proposed_booking: dict[str, Any]
 

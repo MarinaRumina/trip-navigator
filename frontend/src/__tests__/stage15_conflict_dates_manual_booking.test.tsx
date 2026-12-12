@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { TripImportsAndMembersModal } from "../components/itinerary/TripImportsAndMembersModal";
 import { ScheduleImportPanel } from "../components/itinerary/ScheduleImportPanel";
+import { TripDatesShiftModal } from "../components/itinerary/TripDatesShiftModal";
 import * as ticketsAndImportsApi from "../services/ticketsAndImportsApi";
 import { BookingItem } from "../types/cityMode";
 import { TripSettings } from "../types";
@@ -147,21 +148,16 @@ describe("Этап 15: разрешение совпадений броней, �
       .mockResolvedValue({ status: "deleted", id: 99, conflicts: [] });
 
     render(
-      <TripImportsAndMembersModal
+      <TripDatesShiftModal
         isOpen={true}
         tripSlug="napoli-test"
-        trip={BASE_TRIP}
-        mapProvider="google"
-        bookings={[]}
-        bookingConflicts={[]}
+        currentStartDate={BASE_TRIP.start_date}
+        currentEndDate={BASE_TRIP.end_date}
         onClose={vi.fn()}
-        onChangeMapProvider={vi.fn().mockResolvedValue(undefined)}
-        onDataSynced={vi.fn().mockResolvedValue(undefined)}
+        onDatesShifted={vi.fn().mockResolvedValue(undefined)}
         onNotify={vi.fn()}
       />
     );
-
-    fireEvent.click(screen.getByTestId("open-trip-dates-shift-btn"));
     expect(screen.getByTestId("trip-dates-shift-modal")).toBeTruthy();
 
     fireEvent.change(screen.getByTestId("shift-start-date-input"), {

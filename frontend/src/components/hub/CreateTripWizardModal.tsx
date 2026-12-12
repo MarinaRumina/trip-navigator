@@ -789,20 +789,13 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
                     placeholder="Вставьте текст подтверждения отеля/авиабилета, перетащите PDF/картинку или вставьте скриншот (Cmd+V / Ctrl+V)..."
                     className="w-full bg-card text-foreground border border-border rounded-xl p-2"
                   />
-                  <ScreenshotAttachmentBar
-                    file={voucherFile}
-                    disabled={isBusy}
-                    testIdPrefix="wizard-voucher"
-                    onSelectFile={setVoucherFile}
-                  />
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <input
-                      type="file"
+                    <ScreenshotAttachmentBar
+                      file={voucherFile}
                       accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,.gif"
-                      onChange={(e) =>
-                        setVoucherFile(e.target.files?.[0] || null)
-                      }
-                      className="text-muted-foreground"
+                      disabled={isBusy}
+                      testIdPrefix="wizard-voucher"
+                      onSelectFile={setVoucherFile}
                     />
                     <button
                       type="button"

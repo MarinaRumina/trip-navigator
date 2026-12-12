@@ -43,7 +43,10 @@ from app.models import (
     TripSettings,
 )
 from app.place_logistics_schemas import VALID_V2_CATEGORIES
-from app.services.booking_dedup_and_places import _fuzzy_similarity
+from app.services.booking_dedup_and_places import (
+    _fuzzy_similarity,
+    canonicalize_place_title,
+)
 from app.services.gemini_agent import ERROR_PREFIX, ask_ai_navigator_with_meta
 from app.services.google_maps_service import search_google_places_text
 from app.services.kml_importer import haversine_meters, slugify
@@ -283,6 +286,15 @@ def _collect_reservation_locks(
                 break
 
         if matched_pid is not None and matched_pid in locks_by_place_id:
+            continue
+
+        canon_title = canonicalize_place_title(bk.title)
+        if any(
+            lk.trip_date == s_date
+            and lk.slot_time == s_time
+            and canonicalize_place_title(lk.title) == canon_title
+            for lk in all_locks
+        ):
             continue
 
         lock = ActiveReservationLock(

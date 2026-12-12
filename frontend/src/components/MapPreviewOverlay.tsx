@@ -327,7 +327,7 @@ export const MapPreviewOverlay: React.FC<MapPreviewOverlayProps> = ({
               className="flex items-center gap-1 bg-surface hover:bg-muted text-primary border border-primary/50 rounded-lg px-2 py-1 font-semibold disabled:opacity-50"
             >
               <Route className="w-3.5 h-3.5 shrink-0" />
-              <span>+ Через эту дорогу</span>
+              <span>Через эту дорогу</span>
             </button>
           )}
 

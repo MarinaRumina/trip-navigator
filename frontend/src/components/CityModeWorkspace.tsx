@@ -36,8 +36,13 @@ import {
 } from "../services/cityModeApi";
 import {
   clearCityDayStopsApi,
+  createIntercityTransfer,
   dismissDayScheduleWarning,
   fetchTripBookings,
+  fetchTripLogisticsReconciliation,
+  skipDayCheckinBeforeSlot,
+  syncPreArrivalLogistics,
+  TripLogisticsReconciliation,
 } from "../services/ticketsAndImportsApi";
 import { Place, SupportedLocale, TripSettings, UserAccount } from "../types";
 import {
@@ -69,6 +74,7 @@ import {
   ResolvedDayStayOption,
 } from "./itinerary/DayHotelQuickPopover";
 import { OptionsPoolTab } from "./itinerary/OptionsPoolTab";
+import { LogisticsReconciliationCard } from "./itinerary/LogisticsReconciliationCard";
 import { TripImportsAndMembersModal } from "./itinerary/TripImportsAndMembersModal";
 import { CityCameraFocusRequest } from "./map/LeafletCityMapAdapter";
 import { MapQuickSelectionState } from "./map/MapQuickAddPlaceCard";
@@ -130,6 +136,8 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
   const [bookingConflicts, setBookingConflicts] = useState<
     BookingConflictItem[]
   >([]);
+  const [logisticsReconciliation, setLogisticsReconciliation] =
+    useState<TripLogisticsReconciliation | null>(null);
 
   const [enabledLayers, setEnabledLayers] = useState<
     Record<CityMapLayerId, boolean>
@@ -183,13 +191,15 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
 
   const loadDaysAndBookings = useCallback(async () => {
     try {
-      const [daysList, bookingsRes] = await Promise.all([
+      const [daysList, bookingsRes, reconRes] = await Promise.all([
         fetchCityTripDays(trip.slug),
         fetchTripBookings(trip.slug).catch(() => ({ items: [], conflicts: [] })),
+        fetchTripLogisticsReconciliation(trip.slug).catch(() => null),
       ]);
       setDays(daysList);
       setBookings(bookingsRes.items || []);
       setBookingConflicts(bookingsRes.conflicts || []);
+      setLogisticsReconciliation(reconRes);
       if (
         daysList.length > 0 &&
         !daysList.some((d) => d.day_number === activeDayNumber)
@@ -1045,6 +1055,40 @@ export const CityModeWorkspace: React.FC<CityModeWorkspaceProps> = ({
                 data-testid="planner-pane-timeline"
                 className={activePlannerTab === "timeline" ? "block" : "hidden"}
               >
+                <div className="px-3 pt-2">
+                  <LogisticsReconciliationCard
+                    reconciliation={logisticsReconciliation}
+                    activeDayNumber={activeDayNumber}
+                    onSyncPreArrival={async () => {
+                      const res = await syncPreArrivalLogistics(trip.slug, true);
+                      setLogisticsReconciliation(res.reconciliation);
+                      onNotify(
+                        `План синхронизирован с прилетом: обновлено дней ${res.updated_days}, возвращено в пул ${res.returned_stops}`
+                      );
+                      await loadDaysAndBookings();
+                      await loadDayContext();
+                    }}
+                    onCreateIntercityTransfer={async (params) => {
+                      const res = await createIntercityTransfer(trip.slug, {
+                        day_number: params.dayNumber,
+                        transfer_kind: params.transferKind,
+                        departure_time: params.departureTime,
+                        status: "draft",
+                      });
+                      setLogisticsReconciliation(res.reconciliation);
+                      onNotify(`Переезд «${res.booking.title}» добавлен в цепочку дня`);
+                      await loadDaysAndBookings();
+                      await loadDayContext();
+                    }}
+                    onSkipCheckinBeforeSlot={async (dNum) => {
+                      const res = await skipDayCheckinBeforeSlot(trip.slug, dNum);
+                      setLogisticsReconciliation(res.reconciliation);
+                      onNotify("Заезд в отель перед слотом пропущен");
+                      await loadDayContext();
+                    }}
+                    onOpenBookingsModal={() => setIsImportsModalOpen(true)}
+                  />
+                </div>
                 <CityDayTimelineTab
                   dayNumber={activeDayNumber}
                   allDayNumbers={allDayNumbers}

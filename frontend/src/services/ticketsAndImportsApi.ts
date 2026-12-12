@@ -244,6 +244,7 @@ export async function resolveTripBookingImport(
   payload: {
     keep_existing_ids: number[];
     remove_existing_ids: number[];
+    cancel_existing_ids?: number[];
     include_new: boolean;
     proposed_booking: Record<string, unknown>;
   }
@@ -445,6 +446,119 @@ export async function resetTripScheduleImportApi(
     method: "POST",
     body: JSON.stringify(payload || {}),
   });
+}
+
+export interface TripLogisticsReconciliation {
+  pre_arrival: {
+    has_issues: boolean;
+    actual_arrival_date: string | null;
+    actual_arrival_time: string | null;
+    arrival_booking_title: string | null;
+    skipped_days: Array<{
+      day_number: number;
+      trip_date: string;
+      walk_stops_count: number;
+    }>;
+    impossible_stops: Array<{
+      stop_id: number;
+      day_number: number;
+      title: string;
+      fixed_time_slot: string;
+    }>;
+    impossible_bookings: Array<{
+      id: number;
+      booking_type: string;
+      title: string;
+      start_datetime: string;
+    }>;
+  };
+  intercity_gaps: Array<{
+    day_number: number;
+    trip_date: string;
+    arrival_booking_id: number;
+    from_label: string;
+    to_label: string;
+    distance_km: number;
+    arrival_time: string;
+    suggested_departure_time: string;
+    estimated_ride_min: number;
+    estimated_total_min: number;
+  }>;
+  slot_feasibility: Array<{
+    day_number: number;
+    trip_date: string;
+    stop_id: number;
+    place_name: string;
+    slot_time: string;
+    eta_with_hotel: string;
+    eta_direct: string;
+    delay_with_hotel_min: number;
+    can_make_direct: boolean;
+    has_hotel_checkin: boolean;
+  }>;
+}
+
+/** Загружает аудит логистики поездки (`GET /logistics/reconciliation`). */
+export async function fetchTripLogisticsReconciliation(
+  tripSlug: string
+): Promise<TripLogisticsReconciliation> {
+  return requestVaultJson(`/api/trips/${tripSlug}/logistics/reconciliation`);
+}
+
+/** Синхронизирует план с фактическим временем прилёта (`POST /logistics/sync-pre-arrival`). */
+export async function syncPreArrivalLogistics(
+  tripSlug: string,
+  cancelImpossibleBookings = true
+): Promise<{
+  updated_days: number;
+  returned_stops: number;
+  cancelled_bookings: number;
+  reconciliation: TripLogisticsReconciliation;
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/logistics/sync-pre-arrival`, {
+    method: "POST",
+    body: JSON.stringify({ cancel_impossible_bookings: cancelImpossibleBookings }),
+  });
+}
+
+/** Создает межгородской переезд из `Intercity Gap Detector` (`POST /logistics/intercity-transfer`). */
+export async function createIntercityTransfer(
+  tripSlug: string,
+  payload: {
+    day_number: number;
+    transfer_kind: "high_speed_train" | "train" | "bus" | "car";
+    departure_time?: string | null;
+    arrival_time?: string | null;
+    status?: "draft" | "confirmed";
+  }
+): Promise<{ booking: BookingItem; reconciliation: TripLogisticsReconciliation }> {
+  return requestVaultJson(`/api/trips/${tripSlug}/logistics/intercity-transfer`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Запускает идемпотентную сверку целостности БД поездки (`POST /logistics/reconcile-integrity`). */
+export async function reconcileTripIntegrityApi(tripSlug: string): Promise<{
+  merged_duplicate_places: number;
+  removed_duplicate_stops: number;
+  cancelled_old_flights: number;
+  reconciliation: TripLogisticsReconciliation;
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/logistics/reconcile-integrity`, {
+    method: "POST",
+  });
+}
+
+/** Пропускает заезд в отель перед вечерним слотом (`POST /logistics/days/{day}/skip-checkin`). */
+export async function skipDayCheckinBeforeSlot(
+  tripSlug: string,
+  dayNumber: number
+): Promise<{ status: string; reconciliation: TripLogisticsReconciliation }> {
+  return requestVaultJson(
+    `/api/trips/${tripSlug}/logistics/days/${dayNumber}/skip-checkin`,
+    { method: "POST" }
+  );
 }
 
 /** Скрывает информационную пометку о переносе точки по брони в выбранном дне (`DELETE /days/{day}/schedule-warnings/{id}`). */

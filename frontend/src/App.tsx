@@ -1979,6 +1979,10 @@ export const App: React.FC = () => {
         isOpen={Boolean(editingTripSettings)}
         trip={editingTripSettings}
         onClose={() => setEditingTripSettings(null)}
+        onOpenImportsModal={() => {
+          setEditingTripSettings(null);
+          setCityImportsSignal((c) => c + 1);
+        }}
         onTripUpdated={async (updated) => {
           setTrips((prev) =>
             prev.map((item) => (item.slug === updated.slug ? updated : item))

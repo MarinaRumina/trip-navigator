@@ -75,6 +75,109 @@ def _normalize_text_for_fuzzy(value: Optional[str]) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+CANONICAL_NOISE_PHRASES_RE = re.compile(
+    r"\b(?:"
+    r"standard\s+tour|guided\s+tour|audio\s+guide|skip\s+the\s+line|priority\s+entry|"
+    r"full\s+experience|timed\s+entry|entrance\s+ticket|entry\s+ticket|"
+    r"visita\s+guidata|biglietto\s+d?\s*ingresso|ingresso|prenotazione|ordine|"
+    r"museo|museum|galerie|gallery|музей|галерея|входной\s+билет|билет|экскурсия|стандартный\s+тур|"
+    r"tickets?|admission|entry|tour|combo|pass"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def canonicalize_place_title(raw_title: Optional[str]) -> str:
+    """Приводит название места/билета к каноническому виду без служебных суффиксов и билетных тегов."""
+    s = (raw_title or "").strip()
+    if not s:
+        return ""
+    # Отсекаем хвост после " - " / " — " / " | ", если слева остаётся осмысленное имя (>= 4 символов)
+    for sep in (" - ", " — ", " – ", " | "):
+        if sep in s:
+            left = s.split(sep, 1)[0].strip()
+            if len(left) >= 4:
+                s = left
+                break
+    # Убираем скобочные пояснения
+    s = re.sub(r"\([^)]*\)", " ", s)
+    # Убираем билетные и языковые служебные слова
+    s = CANONICAL_NOISE_PHRASES_RE.sub(" ", s)
+    return _normalize_text_for_fuzzy(s)
+
+
+def find_canonical_place_match(
+    db: Session,
+    name: str,
+    local_name: Optional[str] = None,
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
+    google_place_id: Optional[str] = None,
+) -> Optional[Place]:
+    """Находит существующую каноническую точку `Place` (`is_deleted == False`) по `google_place_id`,
+    координатам (`< 350 м` с пересечением ключевых токенов) или каноническому названию без суффиксов.
+    """
+    active_places = (
+        db.query(Place)
+        .filter(Place.is_deleted.is_(False))
+        .order_by(Place.id.asc())
+        .all()
+    )
+    if google_place_id:
+        for pl in active_places:
+            if pl.google_place_id and pl.google_place_id == google_place_id:
+                return pl
+
+    canon_targets = [
+        t
+        for t in (canonicalize_place_title(name), canonicalize_place_title(local_name))
+        if t and len(t) >= 3
+    ]
+    target_tokens: set[str] = set()
+    for ct in canon_targets:
+        target_tokens.update(tok for tok in ct.split() if len(tok) >= 3)
+
+    if lat is not None and lng is not None:
+        # 1. Точное совпадение координат (< 90 м)
+        for pl in active_places:
+            if haversine_meters(pl.lat, pl.lng, float(lat), float(lng)) <= 90.0:
+                return pl
+        # 2. Близость (< 350 м) + пересечение хотя бы одного значимого токена канонического имени
+        if target_tokens:
+            best_near: Optional[Place] = None
+            best_near_dist = 999999.0
+            for pl in active_places:
+                d_m = haversine_meters(pl.lat, pl.lng, float(lat), float(lng))
+                if d_m <= 350.0:
+                    pl_canon = canonicalize_place_title(pl.name) + " " + canonicalize_place_title(pl.local_name)
+                    pl_tokens = {tok for tok in pl_canon.split() if len(tok) >= 3}
+                    if target_tokens & pl_tokens and d_m < best_near_dist:
+                        best_near_dist = d_m
+                        best_near = pl
+            if best_near is not None:
+                return best_near
+
+    best_pl: Optional[Place] = None
+    best_sim = 0.0
+    for pl in active_places:
+        pl_variants = [
+            v
+            for v in (
+                canonicalize_place_title(pl.name),
+                canonicalize_place_title(pl.local_name),
+                _normalize_text_for_fuzzy(pl.name),
+            )
+            if v and len(v) >= 3
+        ]
+        for ct in canon_targets:
+            for pv in pl_variants:
+                sim = _fuzzy_similarity(ct, pv)
+                if sim > best_sim:
+                    best_sim = sim
+                    best_pl = pl
+    return best_pl if (best_pl is not None and best_sim >= 0.72) else None
+
+
 def _fuzzy_similarity(a: Optional[str], b: Optional[str]) -> float:
     na = _normalize_text_for_fuzzy(a)
     nb = _normalize_text_for_fuzzy(b)

@@ -12,6 +12,7 @@ import {
   Car,
   Pencil,
   Plane,
+  Plus,
   Ship,
   Ticket,
   TrainFront,
@@ -140,17 +141,33 @@ export const BookingCardRow: React.FC<BookingCardRowProps> = ({
   const checkinTime = booking.checkin_time || (booking.booking_type === "accommodation" ? startTime : null);
   const checkoutTime = booking.checkout_time || (booking.booking_type === "accommodation" ? endTime : null);
 
+  const isCancelled = booking.status === "cancelled";
+
   return (
     <div
       data-testid={`booking-row-${booking.id}`}
-      className="px-2.5 py-2 rounded-lg bg-card border border-border space-y-1"
+      className={`px-2.5 py-2 rounded-lg border space-y-1 ${
+        isCancelled
+          ? "bg-surface/60 border-border/60 opacity-65"
+          : "bg-card border-border"
+      }`}
     >
       {/* Строка 1: иконка + полное название без обрезки (+ маршрут для транспорта) + кнопки */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-1.5 min-w-0 flex-1">
           {renderBookingTypeIcon(booking.booking_type)}
           <div className="font-semibold text-foreground break-words leading-snug">
-            <span>{booking.title}</span>
+            <span className={isCancelled ? "line-through text-muted-foreground" : ""}>
+              {booking.title}
+            </span>
+            {isCancelled && (
+              <span
+                data-testid={`booking-cancelled-badge-${booking.id}`}
+                className="ms-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-semibold no-underline"
+              >
+                Отменено
+              </span>
+            )}
             {routeEndpoints && (
               <span className="inline-flex items-center gap-1 ms-1.5 text-primary font-medium">
                 <span>· {routeEndpoints.from}</span>
@@ -250,9 +267,10 @@ export const BookingCardRow: React.FC<BookingCardRowProps> = ({
                 data-testid={`booking-add-checkin-btn-${booking.id}`}
                 disabled={disabled}
                 onClick={() => onEdit(booking, "checkin_time")}
-                className="text-primary hover:underline font-medium"
+                className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
               >
-                + Добавить время чекина/чекаута
+                <Plus className="w-3 h-3 shrink-0" />
+                <span>Добавить время чекина/чекаута</span>
               </button>
             )}
             {booking.confirmation_code && (

@@ -4,7 +4,7 @@
  * и выбрать: «Заменить старую запись новой», «Оставить выбранные» или «Оставить все».
  */
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckSquare, Loader2, Replace, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Ban, CheckSquare, Loader2, Replace, X } from "lucide-react";
 import { BookingItem } from "../../types/cityMode";
 
 export interface BookingConflictResolutionModalProps {
@@ -17,6 +17,7 @@ export interface BookingConflictResolutionModalProps {
   onResolve: (params: {
     keepExistingIds: number[];
     removeExistingIds: number[];
+    cancelExistingIds?: number[];
     includeNew: boolean;
   }) => Promise<void>;
 }
@@ -180,6 +181,24 @@ export const BookingConflictResolutionModal: React.FC<
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+          <button
+            type="button"
+            data-testid="conflict-cancel-old-keep-new-btn"
+            disabled={isResolving}
+            onClick={() =>
+              void onResolve({
+                keepExistingIds: [],
+                removeExistingIds: [],
+                cancelExistingIds: allExistingIds,
+                includeNew: true,
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-400 border border-amber-500/40 font-semibold disabled:opacity-50"
+          >
+            <Ban className="w-3.5 h-3.5" />
+            <span>Оставить новый, старый отметить как отмененный</span>
+          </button>
+
           <button
             type="button"
             data-testid="conflict-replace-btn"

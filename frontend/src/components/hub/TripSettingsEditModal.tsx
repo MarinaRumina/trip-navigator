@@ -11,6 +11,7 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  CalendarCheck,
   Car,
   Landmark,
   Loader2,
@@ -28,6 +29,7 @@ import {
   addTripMemberByEmail,
   fetchTripMembersList,
   removeTripMemberById,
+  shiftTripDates,
   updateTripMemberRole,
 } from "../../services/ticketsAndImportsApi";
 import { CurrencyCode, TripSettings } from "../../types";
@@ -41,6 +43,7 @@ export interface TripSettingsEditModalProps {
   isOpen: boolean;
   trip: TripSettings | null;
   onClose: () => void;
+  onOpenImportsModal?: () => void;
   onTripUpdated: (updated: TripSettings) => Promise<void>;
   onTripDeleted: (deletedSlug: string) => Promise<void>;
   onNotify: (msg: string) => void;
@@ -53,6 +56,7 @@ export const TripSettingsEditModal: React.FC<TripSettingsEditModalProps> = ({
   isOpen,
   trip,
   onClose,
+  onOpenImportsModal,
   onTripUpdated,
   onTripDeleted,
   onNotify,
@@ -117,6 +121,12 @@ export const TripSettingsEditModal: React.FC<TripSettingsEditModalProps> = ({
     if (!name.trim()) return;
     setBusyAction("save");
     try {
+      const normalizedEnd = endDate < startDate ? startDate : endDate;
+      const datesChanged =
+        startDate !== trip.start_date || normalizedEnd !== trip.end_date;
+      if (datesChanged) {
+        await shiftTripDates(trip.slug, startDate, normalizedEnd);
+      }
       const updated = await updateExistingTrip(trip.slug, {
         name: name.trim(),
         trip_mode: tripMode,
@@ -127,7 +137,7 @@ export const TripSettingsEditModal: React.FC<TripSettingsEditModalProps> = ({
         timezone: timezone.trim() || resolveBrowserTimezone(),
         base_currency: currency,
         start_date: startDate,
-        end_date: endDate < startDate ? startDate : endDate,
+        end_date: normalizedEnd,
       });
       await onTripUpdated(updated);
       onNotify(`Параметры поездки «${updated.name}» сохранены`);
@@ -219,14 +229,27 @@ export const TripSettingsEditModal: React.FC<TripSettingsEditModalProps> = ({
             <Settings className="w-4 h-4 text-primary" />
             <span>Параметры поездки и участники</span>
           </div>
-          <button
-            type="button"
-            aria-label="Закрыть настройки поездки"
-            onClick={onClose}
-            className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onOpenImportsModal && (
+              <button
+                type="button"
+                data-testid="open-imports-from-settings-btn"
+                onClick={onOpenImportsModal}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-semibold text-[11px]"
+              >
+                <CalendarCheck className="w-3.5 h-3.5 text-primary" />
+                <span>Импорт и брони</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Закрыть настройки поездки"
+              onClick={onClose}
+              className="p-1 rounded-lg bg-surface hover:bg-muted text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSaveSettings} className="space-y-3.5">

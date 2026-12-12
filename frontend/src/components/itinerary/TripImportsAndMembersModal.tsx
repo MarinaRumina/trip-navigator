@@ -12,7 +12,6 @@ import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarCheck,
-  CalendarRange,
   CheckCircle2,
   FileUp,
   Link2,
@@ -21,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Sparkles,
   Trash2,
   Upload,
   UserPlus,
@@ -37,6 +37,7 @@ import {
   fetchTripMembersList,
   importTripBookingDocument,
   patchTripBooking,
+  reconcileTripIntegrityApi,
   removeTripMemberById,
   resolveTripBookingImport,
   syncGoogleMapsSavedList,
@@ -61,7 +62,6 @@ import { BookingConflictResolutionModal } from "./BookingConflictResolutionModal
 import { BookingEditModal } from "./BookingEditModal";
 import { ScheduleImportPanel } from "./ScheduleImportPanel";
 import { ScreenshotAttachmentBar } from "./ScreenshotAttachmentBar";
-import { TripDatesShiftModal } from "./TripDatesShiftModal";
 
 export interface TripImportsAndMembersModalProps {
   isOpen: boolean;
@@ -112,7 +112,6 @@ export const TripImportsAndMembersModal: React.FC<
   const [localBookings, setLocalBookings] = useState<BookingItem[]>(bookings);
   const [editingBooking, setEditingBooking] = useState<BookingItem | null>(null);
   const [isCreateBookingOpen, setIsCreateBookingOpen] = useState(false);
-  const [isDatesShiftOpen, setIsDatesShiftOpen] = useState(false);
   const [conflictResolution, setConflictResolution] = useState<{
     existingCandidates: BookingItem[];
     proposedBooking: Record<string, unknown>;
@@ -315,6 +314,7 @@ export const TripImportsAndMembersModal: React.FC<
   const handleResolveImportConflict = async (params: {
     keepExistingIds: number[];
     removeExistingIds: number[];
+    cancelExistingIds?: number[];
     includeNew: boolean;
   }) => {
     if (!conflictResolution) return;
@@ -323,6 +323,7 @@ export const TripImportsAndMembersModal: React.FC<
       const res = await resolveTripBookingImport(tripSlug, {
         keep_existing_ids: params.keepExistingIds,
         remove_existing_ids: params.removeExistingIds,
+        cancel_existing_ids: params.cancelExistingIds || [],
         include_new: params.includeNew,
         proposed_booking: conflictResolution.proposedBooking,
       });
@@ -342,6 +343,25 @@ export const TripImportsAndMembersModal: React.FC<
       onNotify(errText);
     } finally {
       setBusyKey(null);
+    }
+  };
+
+  const handleReconcileIntegrity = async () => {
+    setBusyKey("reconcile");
+    setStatusMessage("Сверяем логистику, склеиваем дубли мест и обновляем слоты...");
+    try {
+      const res = await reconcileTripIntegrityApi(tripSlug);
+      const msg = `Сверка завершена: склеено дублей мест ${res.merged_duplicate_places}, убрано лишних слотов ${res.removed_duplicate_stops}, отменено старых рейсов ${res.cancelled_old_flights}`;
+      setLastFeedback({ tone: "success", text: msg });
+      onNotify(msg);
+      await onDataSynced();
+    } catch (e) {
+      const errText = `Ошибка сверки логистики: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
+    } finally {
+      setBusyKey(null);
+      setStatusMessage(null);
     }
   };
 
@@ -482,17 +502,6 @@ export const TripImportsAndMembersModal: React.FC<
             Импорт данных, Брони и Участники поездки
           </h2>
           <div className="flex items-center gap-1.5 flex-wrap">
-            {trip && (
-              <button
-                type="button"
-                data-testid="open-trip-dates-shift-btn"
-                onClick={() => setIsDatesShiftOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-semibold"
-              >
-                <CalendarRange className="w-3.5 h-3.5 text-primary" />
-                <span>Даты поездки</span>
-              </button>
-            )}
             {onOpenTripSettingsModal && (
               <button
                 type="button"
@@ -762,19 +771,13 @@ export const TripImportsAndMembersModal: React.FC<
               placeholder="Вставьте текст подтверждения брони, перетащите файл или нажмите Cmd+V / Ctrl+V со скриншотом..."
               className="w-full bg-card text-foreground border border-border rounded-xl p-2"
             />
-            <ScreenshotAttachmentBar
-              file={voucherFile}
-              disabled={isAnyBusy}
-              testIdPrefix="voucher"
-              onSelectFile={setVoucherFile}
-            />
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <input
-                type="file"
-                data-testid="voucher-file-input"
+              <ScreenshotAttachmentBar
+                file={voucherFile}
                 accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,.gif"
-                onChange={(e) => setVoucherFile(e.target.files?.[0] || null)}
-                className="text-[11px] text-muted-foreground"
+                disabled={isAnyBusy}
+                testIdPrefix="voucher"
+                onSelectFile={setVoucherFile}
               />
               <button
                 type="button"
@@ -821,7 +824,7 @@ export const TripImportsAndMembersModal: React.FC<
             </div>
           ))}
 
-          {/* Список активных броней с профильными иконками по booking_type и кнопкой склейки дублей */}
+          {/* Список активных и исторических броней с профильными иконками и сверкой целостности */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button
               type="button"
@@ -831,14 +834,24 @@ export const TripImportsAndMembersModal: React.FC<
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-primary border border-border text-[11px] font-semibold disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>+ Добавить бронь / переезд вручную</span>
+              <span>Добавить бронь / переезд вручную</span>
+            </button>
+            <button
+              type="button"
+              data-testid="reconcile-trip-integrity-btn"
+              disabled={isAnyBusy}
+              onClick={() => void handleReconcileIntegrity()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-foreground border border-border text-[11px] font-semibold disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-primary" />
+              <span>Сверить логистику и убрать дубли</span>
             </button>
           </div>
           {localBookings.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-muted-foreground">
-                  Активные брони и билеты ({localBookings.filter((b) => b.status !== "cancelled").length})
+                  Активные брони и история ({localBookings.filter((b) => b.status !== "cancelled").length} активн.)
                 </span>
                 {localBookings.filter((b) => b.status !== "cancelled").length > 1 && (
                   <button
@@ -853,8 +866,8 @@ export const TripImportsAndMembersModal: React.FC<
                 )}
               </div>
               <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                {localBookings
-                  .filter((b) => b.status !== "cancelled")
+                {[...localBookings]
+                  .sort((a, b) => (a.status === "cancelled" ? 1 : 0) - (b.status === "cancelled" ? 1 : 0))
                   .map((b) => (
                     <BookingCardRow
                       key={b.id}
@@ -998,18 +1011,6 @@ export const TripImportsAndMembersModal: React.FC<
         onClose={() => setConflictResolution(null)}
         onResolve={handleResolveImportConflict}
       />
-
-      {trip && (
-        <TripDatesShiftModal
-          isOpen={isDatesShiftOpen}
-          tripSlug={tripSlug}
-          currentStartDate={trip.start_date}
-          currentEndDate={trip.end_date}
-          onClose={() => setIsDatesShiftOpen(false)}
-          onDatesShifted={onDataSynced}
-          onNotify={onNotify}
-        />
-      )}
     </div>
   );
 };

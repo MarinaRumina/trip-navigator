@@ -311,27 +311,17 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
         className="w-full bg-card text-foreground border border-border rounded-xl p-2"
       />
 
-      <ScreenshotAttachmentBar
-        file={scheduleFile}
-        disabled={isLocked}
-        testIdPrefix="schedule"
-        onSelectFile={(f) => {
-          setScheduleFile(f);
-          setPreview(null);
-        }}
-      />
-
-      {/* Выбор файла + кнопка «Разобрать расписание» */}
+      {/* Выбор файла + кнопка «Вставить скриншот» + «Разобрать расписание» в единой строке */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <input
-          type="file"
-          data-testid="schedule-file-input"
+        <ScreenshotAttachmentBar
+          file={scheduleFile}
           accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif"
-          onChange={(e) => {
-            setScheduleFile(e.target.files?.[0] || null);
+          disabled={isLocked}
+          testIdPrefix="schedule"
+          onSelectFile={(f) => {
+            setScheduleFile(f);
             setPreview(null);
           }}
-          className="text-[11px] text-muted-foreground"
         />
 
         <button

@@ -569,7 +569,7 @@ export const DayHotelQuickPopover: React.FC<DayHotelQuickPopoverProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline ms-auto"
                 >
                   <Plus className="w-3 h-3 shrink-0" />
-                  <span>+ В маршрут дня</span>
+                  <span>В маршрут дня</span>
                 </button>
               </div>
             </div>

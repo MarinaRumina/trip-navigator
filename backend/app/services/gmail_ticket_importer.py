@@ -11,7 +11,10 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.models import DayStop, Place, Ticket, TripDay, TripSettings
-from app.services.booking_dedup_and_places import _fuzzy_similarity
+from app.services.booking_dedup_and_places import (
+    _fuzzy_similarity,
+    find_canonical_place_match,
+)
 from app.services.google_maps_service import search_google_places_text
 from app.services.kml_importer import haversine_meters, slugify
 from app.services.place_layers import (
@@ -146,38 +149,20 @@ async def match_or_create_place_for_ticket(
         except (TypeError, ValueError):
             cand_lat, cand_lng = None, None
 
+    # 1. Прямой канонический поиск среди уже добавленных мест поездки (по google_place_id, близости <350м с токенами или имени без суффиксов)
+    canonical_match = find_canonical_place_match(
+        db=db,
+        name=venue_name,
+        local_name=local_alt_name or None,
+        lat=cand_lat,
+        lng=cand_lng,
+        google_place_id=gpid,
+    )
+    if canonical_match is not None:
+        return canonical_match
+
     all_db_places = db.query(Place).all()
     all_places = [p for p in all_db_places if not getattr(p, "is_deleted", False)]
-
-    # 1. Прямой поиск среди уже добавленных мест поездки (по google_place_id, близости или name/local_name)
-    best_place: Optional[Place] = None
-    best_score = 0.0
-    for pl in all_places:
-        if gpid and pl.google_place_id and pl.google_place_id == gpid:
-            return pl
-        if cand_lat is not None and cand_lng is not None:
-            if haversine_meters(pl.lat, pl.lng, cand_lat, cand_lng) <= 90.0:
-                return pl
-
-        candidates_names = [
-            pl.name,
-            getattr(pl, "local_name", None),
-            getattr(pl, "address", None),
-        ]
-        target_names = [venue_name, local_alt_name, str(parsed.get("address") or "").strip()]
-        for target_n in target_names:
-            if not target_n or len(target_n) < 4:
-                continue
-            for existing_n in candidates_names:
-                if not existing_n:
-                    continue
-                sim = _fuzzy_similarity(existing_n, target_n)
-                if sim > best_score:
-                    best_score = sim
-                    best_place = pl
-
-    if best_place is not None and best_score >= 0.72:
-        return best_place
 
     # 2. Если в БД не нашли по тексту — пробуем один раз подтянуть координаты и google_place_id из кэша / Places API,
     #    и проверяем повторно по google_place_id и координатам (это склеивает русское и локальное название одного музея!)

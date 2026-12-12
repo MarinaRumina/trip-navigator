@@ -477,8 +477,8 @@ def ensure_day_accommodation_anchor_stops(
         else None
     )
 
-    # Проверяем также прямые подтвержденные рейсы на дату дня (если start_booking_id еще не был пересчитан)
-    if start_bk is not None and start_bk.booking_type == "accommodation" and trip_day.day_number == 1:
+    # Проверяем прямые подтвержденные рейсы на календарную дату дня (независимо от того, Д1 это, Д2 или любой другой день!)
+    if start_bk is not None and start_bk.booking_type == "accommodation":
         cin_d = (start_bk.start_datetime or "")[:10]
         if cin_d == trip_day.trip_date:
             arrival_transport = (

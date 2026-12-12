@@ -41,6 +41,7 @@ from app.services.booking_dedup_and_places import (
     are_bookings_semantically_same,
     deduplicate_existing_bookings_in_db,
     describe_booking_differences,
+    find_canonical_place_match,
     find_import_match_candidates,
     merge_booking_fields_into_existing,
     sync_confirmed_bookings_to_places,
@@ -858,8 +859,28 @@ async def resolve_booking_import_conflicts(
     proposed = dict(payload.proposed_booking or {})
     affected_dates: set[str] = set()
 
+    # 0. Переводим в статус cancelled записи, которые пользователь оставил в истории («Отметить как отмененный»)
+    cancel_ids = [int(i) for i in payload.cancel_existing_ids if int(i) not in set(payload.keep_existing_ids)]
+    for cid in cancel_ids:
+        c_bk = db.query(Booking).filter(Booking.id == cid).first()
+        if not c_bk:
+            continue
+        if c_bk.start_datetime and len(c_bk.start_datetime) >= 10:
+            affected_dates.add(c_bk.start_datetime[:10])
+        c_bk.status = "cancelled"
+        db.query(DayStop).filter(DayStop.booking_id == cid).delete(synchronize_session=False)
+        for td in db.query(TripDay).all():
+            if td.start_booking_id == cid:
+                td.start_booking_id = None
+            if td.end_booking_id == cid:
+                td.end_booking_id = None
+
     # 1. Удаляем старые записи, с которых сняты галочки (или при выборе «Заменить старую запись новой»)
-    remove_ids = [int(i) for i in payload.remove_existing_ids if int(i) not in set(payload.keep_existing_ids)]
+    remove_ids = [
+        int(i)
+        for i in payload.remove_existing_ids
+        if int(i) not in set(payload.keep_existing_ids) and int(i) not in set(cancel_ids)
+    ]
     for old_id in remove_ids:
         old_bk = db.query(Booking).filter(Booking.id == old_id).first()
         if not old_bk:
@@ -876,12 +897,14 @@ async def resolve_booking_import_conflicts(
             if td.end_booking_id == old_id:
                 td.end_booking_id = None
 
-        # Если заменяем старый билет на новый, очищаем устаревший слот и билет у совпадающего места (чтобы новый слот встал чисто)
+        # Если заменяем старый билет на новый, очищаем устаревший слот и билет у канонического места (чтобы новый слот встал чисто)
         if old_bk.booking_type == "event_ticket" and payload.include_new:
-            old_place = (
-                db.query(Place)
-                .filter(Place.is_deleted.is_(False), Place.name == old_bk.title)
-                .first()
+            old_place = find_canonical_place_match(
+                db=db,
+                name=old_bk.title,
+                lat=old_bk.lat,
+                lng=old_bk.lng,
+                google_place_id=old_bk.google_place_id,
             )
             if old_place is not None:
                 old_date = (old_bk.start_datetime or "")[:10]
