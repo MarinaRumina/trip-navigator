@@ -313,9 +313,10 @@ export const CreateTripWizardModal: React.FC<CreateTripWizardModalProps> = ({
         file: preparedFile,
         rawText: voucherText,
       });
+      const bkTitle = res.booking?.title || "Бронь";
       const summary = res.ticket_ingested
-        ? `Входной билет «${res.booking.title}» сохранен в Ticket Vault, добавлен в расходы и поставлен в слот дня`
-        : `Ваучер «${res.booking.title}» сохранен и привязан к календарю дней`;
+        ? `Входной билет «${bkTitle}» сохранен в Ticket Vault, добавлен в расходы и поставлен в слот дня`
+        : `Ваучер «${bkTitle}» сохранен и привязан к календарю дней`;
       setWizardErrorText(null);
       setImportLog((prev) => [...prev, summary]);
       onNotify(summary);

@@ -32,10 +32,16 @@ from app.database import get_db, get_global_db, log_audit
 from app.models import Booking, DayStop, Expense, Place, Ticket, TripDay, TripSettings, utc_now
 from app.routers.auth import resolve_current_user
 from app.services.auth_session import SESSION_COOKIE_NAME
-from app.schemas_v2 import BookingCreateRequest, BookingResponse
+from app.schemas_v2 import (
+    BookingCreateRequest,
+    BookingImportResolveRequest,
+    BookingResponse,
+)
 from app.services.booking_dedup_and_places import (
     are_bookings_semantically_same,
     deduplicate_existing_bookings_in_db,
+    describe_booking_differences,
+    find_import_match_candidates,
     merge_booking_fields_into_existing,
     sync_confirmed_bookings_to_places,
 )
@@ -177,6 +183,58 @@ def _upsert_or_merge_parsed_booking(
         attachment_path=attachment_path,
     )
     return created, False
+
+
+def _extend_trip_dates_for_booking(db: Session, booking: Booking) -> bool:
+    """Автоматически расширяет `TripSettings.start_date..end_date` и `trip_days`, если бронь выходит за текущие даты."""
+    settings = db.query(TripSettings).first()
+    if not settings or not settings.start_date or not settings.end_date:
+        return False
+    try:
+        trip_start = date.fromisoformat(settings.start_date[:10])
+        trip_end = date.fromisoformat(settings.end_date[:10])
+    except ValueError:
+        return False
+
+    cand_dates: list[date] = []
+    for raw_dt in (booking.start_datetime, booking.end_datetime):
+        if raw_dt and len(raw_dt) >= 10:
+            try:
+                cand_dates.append(date.fromisoformat(raw_dt[:10]))
+            except ValueError:
+                pass
+    if not cand_dates:
+        return False
+
+    new_start = min([trip_start, *cand_dates])
+    new_end = max([trip_end, *cand_dates])
+    if not ((new_start < trip_start or new_end > trip_end) and (new_end - new_start).days <= 60):
+        return False
+
+    settings.start_date = new_start.isoformat()
+    settings.end_date = new_end.isoformat()
+    existing_days = db.query(TripDay).all()
+    days_by_date = {d.trip_date: d for d in existing_days}
+    total_span = (new_end - new_start).days + 1
+    default_stime = "09:00" if settings.trip_mode == "roadtrip" else None
+    for offset in range(total_span):
+        cur_d = (new_start + timedelta(days=offset)).isoformat()
+        if cur_d not in days_by_date:
+            new_td = TripDay(
+                day_number=offset + 1,
+                trip_date=cur_d,
+                title=f"День {offset + 1}",
+                day_start_time=default_stime,
+                schedule_warnings_json="[]",
+            )
+            db.add(new_td)
+            days_by_date[cur_d] = new_td
+    db.flush()
+    for idx_d, cur_d in enumerate(sorted(days_by_date.keys()), start=1):
+        days_by_date[cur_d].day_number = idx_d
+        if days_by_date[cur_d].title and days_by_date[cur_d].title.startswith("День "):
+            days_by_date[cur_d].title = f"День {idx_d}"
+    return True
 
 
 def _day_anchors_snapshot(db: Session) -> list[dict[str, Any]]:
@@ -706,6 +764,36 @@ async def import_booking_from_text_or_pdf(
             ),
         )
 
+    # Интерактивное разрешение совпадений: если найдены существующие кандидаты с отличиями
+    # (например, перенос времени билета 10:00 -> 17:00 или новый рейс взамен старого),
+    # возвращаем resolution_required=True для явного выбора пользователем.
+    match_candidates = find_import_match_candidates(db, parsed)
+    if match_candidates:
+        all_diffs: list[str] = []
+        for cand in match_candidates:
+            for d_line in describe_booking_differences(cand, parsed):
+                if d_line not in all_diffs:
+                    all_diffs.append(d_line)
+        if all_diffs:
+            return {
+                "resolution_required": True,
+                "deduplicated": False,
+                "dates_extended": False,
+                "ticket_ingested": False,
+                "proposed_booking": {
+                    **parsed,
+                    "source": norm_source,
+                    "source_message_id": doc_hash_id,
+                    "attachment_path": saved_rel_path,
+                },
+                "existing_candidates": [
+                    BookingResponse.model_validate(c) for c in match_candidates
+                ],
+                "changed_fields_summary": all_diffs,
+                "day_anchors": _day_anchors_snapshot(db),
+                "conflicts": [],
+            }
+
     booking, was_merged = _upsert_or_merge_parsed_booking(
         db=db,
         parsed=parsed,
@@ -714,51 +802,7 @@ async def import_booking_from_text_or_pdf(
         attachment_path=saved_rel_path,
     )
 
-    # При ручном импорте рейса/брони с датами за пределами текущего окна поездки
-    # автоматически расширяем даты поездки и создаем недостающие календарные дни TripDay.
-    dates_extended = False
-    settings = db.query(TripSettings).first()
-    if settings and settings.start_date and settings.end_date:
-        try:
-            trip_start = date.fromisoformat(settings.start_date[:10])
-            trip_end = date.fromisoformat(settings.end_date[:10])
-            cand_dates: list[date] = []
-            for raw_dt in (booking.start_datetime, booking.end_datetime):
-                if raw_dt and len(raw_dt) >= 10:
-                    try:
-                        cand_dates.append(date.fromisoformat(raw_dt[:10]))
-                    except ValueError:
-                        pass
-            if cand_dates:
-                new_start = min([trip_start, *cand_dates])
-                new_end = max([trip_end, *cand_dates])
-                if (new_start < trip_start or new_end > trip_end) and (new_end - new_start).days <= 60:
-                    settings.start_date = new_start.isoformat()
-                    settings.end_date = new_end.isoformat()
-                    existing_days = db.query(TripDay).all()
-                    days_by_date = {d.trip_date: d for d in existing_days}
-                    total_span = (new_end - new_start).days + 1
-                    default_stime = "09:00" if settings.trip_mode == "roadtrip" else None
-                    for offset in range(total_span):
-                        cur_d = (new_start + timedelta(days=offset)).isoformat()
-                        if cur_d not in days_by_date:
-                            new_td = TripDay(
-                                day_number=offset + 1,
-                                trip_date=cur_d,
-                                title=f"День {offset + 1}",
-                                day_start_time=default_stime,
-                                schedule_warnings_json="[]",
-                            )
-                            db.add(new_td)
-                            days_by_date[cur_d] = new_td
-                    db.flush()
-                    for idx_d, cur_d in enumerate(sorted(days_by_date.keys()), start=1):
-                        days_by_date[cur_d].day_number = idx_d
-                        if days_by_date[cur_d].title and days_by_date[cur_d].title.startswith("День "):
-                            days_by_date[cur_d].title = f"День {idx_d}"
-                    dates_extended = True
-        except ValueError:
-            pass
+    dates_extended = _extend_trip_dates_for_booking(db, booking)
 
     b_type_val = str(parsed.get("booking_type") or "other").strip().lower()
     ticket_id_out: Optional[int] = None
@@ -787,8 +831,149 @@ async def import_booking_from_text_or_pdf(
     await sync_confirmed_bookings_to_places(db)
     conflicts = reconcile_accommodation_anchors_and_conflicts(db)
     return {
+        "resolution_required": False,
         "booking": BookingResponse.model_validate(booking),
         "deduplicated": was_merged,
+        "dates_extended": dates_extended,
+        "ticket_ingested": ticket_id_out is not None,
+        "ticket_id": ticket_id_out,
+        "day_anchors": _day_anchors_snapshot(db),
+        "conflicts": conflicts,
+    }
+
+
+@router.post("/resolve-import")
+async def resolve_booking_import_conflicts(
+    trip_slug: str,
+    payload: BookingImportResolveRequest,
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    x_user_email: Optional[str] = Header(None, alias="X-User-Email"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
+    global_db: Session = Depends(get_global_db),
+) -> dict[str, Any]:
+    """Применяет выбор пользователя при совпадении броней/билетов (заменить, оставить выбранные или оставить все)."""
+    trip_dir = get_trip_dir(trip_slug, create_if_missing=True)
+    proposed = dict(payload.proposed_booking or {})
+    affected_dates: set[str] = set()
+
+    # 1. Удаляем старые записи, с которых сняты галочки (или при выборе «Заменить старую запись новой»)
+    remove_ids = [int(i) for i in payload.remove_existing_ids if int(i) not in set(payload.keep_existing_ids)]
+    for old_id in remove_ids:
+        old_bk = db.query(Booking).filter(Booking.id == old_id).first()
+        if not old_bk:
+            continue
+        if old_bk.start_datetime and len(old_bk.start_datetime) >= 10:
+            affected_dates.add(old_bk.start_datetime[:10])
+        if old_bk.end_datetime and len(old_bk.end_datetime) >= 10:
+            affected_dates.add(old_bk.end_datetime[:10])
+
+        db.query(DayStop).filter(DayStop.booking_id == old_id).delete(synchronize_session=False)
+        for td in db.query(TripDay).all():
+            if td.start_booking_id == old_id:
+                td.start_booking_id = None
+            if td.end_booking_id == old_id:
+                td.end_booking_id = None
+
+        # Если заменяем старый билет на новый, очищаем устаревший слот и билет у совпадающего места (чтобы новый слот встал чисто)
+        if old_bk.booking_type == "event_ticket" and payload.include_new:
+            old_place = (
+                db.query(Place)
+                .filter(Place.is_deleted.is_(False), Place.name == old_bk.title)
+                .first()
+            )
+            if old_place is not None:
+                old_date = (old_bk.start_datetime or "")[:10]
+                old_day = db.query(TripDay).filter(TripDay.trip_date == old_date).first()
+                if old_day is not None:
+                    db.query(DayStop).filter(
+                        DayStop.day_id == old_day.id,
+                        DayStop.place_id == old_place.id,
+                    ).delete(synchronize_session=False)
+                old_tickets = (
+                    db.query(Ticket)
+                    .filter(Ticket.place_id == old_place.id, Ticket.slot_date == old_date)
+                    .all()
+                )
+                for old_tk in old_tickets:
+                    if old_tk.expense_id is not None:
+                        db.query(Expense).filter(Expense.id == old_tk.expense_id).delete(
+                            synchronize_session=False
+                        )
+                    db.delete(old_tk)
+
+        db.delete(old_bk)
+
+    db.flush()
+
+    created_booking: Booking | None = None
+    dates_extended = False
+    ticket_id_out: Optional[int] = None
+
+    # 2. Сохраняем новую запись (если include_new == True)
+    if payload.include_new:
+        norm_source = str(proposed.get("source") or "manual").strip().lower()
+        doc_hash_id = proposed.get("source_message_id")
+        att_rel_path = proposed.get("attachment_path")
+        created_booking = _save_parsed_booking(
+            db=db,
+            parsed=proposed,
+            source=norm_source,
+            source_message_id=str(doc_hash_id) if doc_hash_id else None,
+            attachment_path=str(att_rel_path) if att_rel_path else None,
+        )
+        dates_extended = _extend_trip_dates_for_booking(db, created_booking)
+        if created_booking.start_datetime and len(created_booking.start_datetime) >= 10:
+            affected_dates.add(created_booking.start_datetime[:10])
+
+        b_type_val = str(created_booking.booking_type or "other").strip().lower()
+        if b_type_val == "event_ticket" or proposed.get("slot_time"):
+            current_user = resolve_current_user(
+                global_db,
+                x_user_id=x_user_id,
+                x_user_email=x_user_email,
+                authorization=authorization,
+                session_cookie=session_cookie,
+            )
+            att_tuple: tuple[str, str, bytes] | None = None
+            if att_rel_path:
+                cand_path = (trip_dir / str(att_rel_path)).resolve()
+                if cand_path.is_file():
+                    ext = cand_path.suffix.lstrip(".").lower()
+                    mime = "application/pdf" if ext == "pdf" else f"image/{'jpeg' if ext == 'jpg' else ext}"
+                    att_tuple = (cand_path.name, mime, cand_path.read_bytes())
+
+            # Если сохраняем оба варианта в один день (keep_existing_ids не пуст),
+            # передаем обновленный ticket и явно синхронизируем слот/расход
+            ticket_obj = await ingest_event_ticket_into_vault_and_day(
+                db=db,
+                global_db=global_db,
+                trip_slug=trip_slug,
+                trip_dir=trip_dir,
+                parsed=proposed,
+                payment_date_val=date.today(),
+                attachment_file=att_tuple,
+                paid_by_user_id=current_user.id if current_user else None,
+            )
+            ticket_id_out = ticket_obj.id
+
+    db.commit()
+    if created_booking is not None:
+        db.refresh(created_booking)
+
+    await sync_confirmed_bookings_to_places(db, allow_external_geocoding=False)
+    conflicts = reconcile_accommodation_anchors_and_conflicts(db)
+    if affected_dates:
+        for td in db.query(TripDay).filter(TripDay.trip_date.in_(sorted(affected_dates))).all():
+            await recalculate_city_day_timeline(db, td, allow_external_routes_api=False)
+        db.commit()
+
+    all_items = db.query(Booking).order_by(Booking.start_datetime.asc(), Booking.id.asc()).all()
+    return {
+        "status": "resolved",
+        "booking": BookingResponse.model_validate(created_booking) if created_booking else None,
+        "items": [BookingResponse.model_validate(b) for b in all_items],
         "dates_extended": dates_extended,
         "ticket_ingested": ticket_id_out is not None,
         "ticket_id": ticket_id_out,

@@ -288,8 +288,13 @@ def _estimate_haversine_fallback_leg(
     elif mode == "walk":
         travel_min = max(1, walk_minutes_sum)
     elif mode == "transit":
-        # Городской транспорт: ~18 км/ч (300 м/мин) + 6 минут на подход/ожидание на платформе
-        travel_min = max(4, int(round(dist_m / 300.0)) + 6)
+        if dist_m > 50_000:
+            # Междугородний транзит (> 50 км, например прилет в другой город):
+            # 45 мин (выход из аэропорта / дорога до вокзала / пересадка) + ~85 км/ч (~1416 м/мин)
+            travel_min = max(60, int(round(dist_m / 1416.0)) + 45)
+        else:
+            # Городской транспорт: ~18 км/ч (300 м/мин) + 6 минут на подход/ожидание на платформе
+            travel_min = max(4, int(round(dist_m / 300.0)) + 6)
     else:
         # Городское такси: ~24 км/ч (400 м/мин) + 3 минуты посадка
         travel_min = max(3, int(round(dist_m / 400.0)) + 3)

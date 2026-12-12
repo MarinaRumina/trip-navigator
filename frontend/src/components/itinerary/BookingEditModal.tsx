@@ -9,23 +9,27 @@ import { BookingItem } from "../../types/cityMode";
 
 export interface BookingEditModalProps {
   booking: BookingItem | null;
+  isCreateOpen?: boolean;
+  defaultDate?: string;
   initialFocusField?: "checkin_time" | null;
   isSaving?: boolean;
   onClose: () => void;
-  onSave: (bookingId: number, payload: Record<string, unknown>) => Promise<void>;
+  onSave: (bookingId: number | null, payload: Record<string, unknown>) => Promise<void>;
 }
 
 /**
- * Рендерит форму редактирования всех полей выбранной брони `BookingItem`.
+ * Рендерит форму создания или редактирования всех полей брони `BookingItem` (включая планируемые переезды без билета).
  */
 export const BookingEditModal: React.FC<BookingEditModalProps> = ({
   booking,
+  isCreateOpen = false,
+  defaultDate = "",
   initialFocusField = null,
   isSaving = false,
   onClose,
   onSave,
 }) => {
-  const [bookingType, setBookingType] = useState<BookingItem["booking_type"]>("other");
+  const [bookingType, setBookingType] = useState<BookingItem["booking_type"]>("train");
   const [status, setStatus] = useState<BookingItem["status"]>("confirmed");
   const [title, setTitle] = useState("");
   const [providerName, setProviderName] = useState("");
@@ -49,6 +53,30 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
   const checkinInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (!booking && !isCreateOpen) return;
+    if (!booking && isCreateOpen) {
+      setBookingType("train");
+      setStatus("draft");
+      setTitle("");
+      setProviderName("");
+      setConfirmationCode("");
+      setOriginCity("");
+      setOriginCode("");
+      setDestinationCity("");
+      setDestinationCode("");
+      setTerminal("");
+      setStartDatetime(defaultDate ? `${defaultDate}T12:00` : "");
+      setEndDatetime(defaultDate ? `${defaultDate}T14:00` : "");
+      setCheckinTime("");
+      setCheckoutTime("");
+      setPickupLocation("");
+      setDropoffLocation("");
+      setAddress("");
+      setPriceAmount("");
+      setPriceCurrency("EUR");
+      setNotes("");
+      return;
+    }
     if (!booking) return;
     setBookingType(booking.booking_type);
     setStatus(booking.status);
@@ -74,9 +102,9 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
     if (initialFocusField === "checkin_time") {
       setTimeout(() => checkinInputRef.current?.focus(), 40);
     }
-  }, [booking, initialFocusField]);
+  }, [booking, isCreateOpen, defaultDate, initialFocusField]);
 
-  if (!booking) return null;
+  if (!booking && !isCreateOpen) return null;
 
   const isTransit =
     bookingType === "flight" || bookingType === "train" || bookingType === "ferry";
@@ -108,7 +136,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
       notes: notes.trim() || null,
     };
 
-    await onSave(booking.id, payload);
+    await onSave(booking ? booking.id : null, payload);
   };
 
   return (
@@ -122,7 +150,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
       >
         <div className="flex items-center justify-between border-b border-border pb-2">
           <h3 className="text-sm font-bold text-foreground">
-            Редактировать бронь
+            {booking ? "Редактировать бронь" : "Добавить бронь / переезд вручную"}
           </h3>
           <button
             type="button"
@@ -146,7 +174,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
             >
               <option value="accommodation">Жилье</option>
               <option value="flight">Перелет</option>
-              <option value="train">Поезд</option>
+              <option value="train">Поезд / Автобус</option>
               <option value="ferry">Паром</option>
               <option value="event_ticket">Входной билет</option>
               <option value="car_rental">Аренда авто</option>
@@ -156,6 +184,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
           <label className="space-y-1">
             <span className="text-muted-foreground font-semibold block">Статус</span>
             <select
+              data-testid="edit-booking-status-select"
               value={status}
               onChange={(e) =>
                 setStatus(e.target.value as BookingItem["status"])
@@ -163,7 +192,7 @@ export const BookingEditModal: React.FC<BookingEditModalProps> = ({
               className="w-full bg-surface text-foreground border border-border rounded-lg px-2 py-1.5"
             >
               <option value="confirmed">Подтверждена</option>
-              <option value="draft">Черновик</option>
+              <option value="draft">Планируемый переезд без билета (черновик)</option>
               <option value="cancelled">Отменена</option>
             </select>
           </label>

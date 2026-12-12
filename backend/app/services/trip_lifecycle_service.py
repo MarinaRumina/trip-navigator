@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_data_root, sanitize_trip_slug
 from app.database import create_global_session, evict_trip_engine
-from app.models import DayStop, RouteLeg, TripDay, TripMember, TripSettings, UserAccount
+from app.models import Booking, DayStop, Place, RouteLeg, TripDay, TripMember, TripSettings, UserAccount
 from app.services.booking_sync_service import reconcile_accommodation_anchors_and_conflicts
 
 
@@ -108,6 +108,119 @@ def sync_trip_days_preserving_stops(
 
     db.commit()
     reconcile_accommodation_anchors_and_conflicts(db)
+
+
+def shift_trip_dates_preserving_places(
+    db: Session,
+    settings: TripSettings,
+    new_start_date: str,
+    new_end_date: str,
+) -> dict[str, Any]:
+    """Сдвигает диапазон дат поездки с сохранением привязки `TripDay` к календарным датам `trip_date`.
+
+    - Дни, попадающие в `new_start_date..new_end_date`, сохраняют свои `day_stops`, слоты и переходы на своих датах
+      и получают новую нумерацию `day_number` (`1..K`).
+    - Для выпавших (отмененных) дат удаляются только `day_stops` / `route_legs` / `trip_days`, а сами `places`
+      остаются нетронутыми в «Пуле опций» (`returned_to_pool_count`).
+    - Возвращает список неактуальных броней (`outdated_bookings`), привязанных к отмененным датам.
+    """
+    s_dt = date.fromisoformat(new_start_date.strip()[:10])
+    e_dt = date.fromisoformat(new_end_date.strip()[:10])
+    if e_dt < s_dt:
+        e_dt = s_dt
+
+    total_days = min((e_dt - s_dt).days + 1, 60)
+    target_iso_dates = [(s_dt + timedelta(days=i)).isoformat() for i in range(total_days)]
+    target_set = set(target_iso_dates)
+
+    existing_days = db.query(TripDay).order_by(TripDay.day_number.asc(), TripDay.id.asc()).all()
+    by_trip_date = {d.trip_date: d for d in existing_days}
+
+    cancelled_dates: list[str] = []
+    returned_place_names: list[str] = []
+    seen_returned_pids: set[int] = set()
+
+    # 1. Временно сдвигаем day_number существующих дней, чтобы избежать конфликта UNIQUE(day_number)
+    for d in existing_days:
+        d.day_number = 10000 + int(d.id)
+    db.flush()
+
+    # 2. Отмененные даты: возвращаем прогулочные места в пул опций (не удаляя из places!), убираем DayStop/RouteLeg/TripDay
+    for old_d in existing_days:
+        if old_d.trip_date in target_set:
+            continue
+        cancelled_dates.append(old_d.trip_date)
+        db.query(RouteLeg).filter(RouteLeg.day_id == old_d.id).delete(synchronize_session=False)
+        old_stops = db.query(DayStop).filter(DayStop.day_id == old_d.id).all()
+        for st in old_stops:
+            if (
+                st.place_id is not None
+                and st.booking_id is None
+                and st.stop_role in ("visit", "meal")
+                and st.place_id not in seen_returned_pids
+            ):
+                pl = db.query(Place).filter(Place.id == st.place_id).first()
+                if pl is not None and not getattr(pl, "is_deleted", False):
+                    seen_returned_pids.add(int(pl.id))
+                    returned_place_names.append(pl.name)
+            db.delete(st)
+        db.flush()
+        db.delete(old_d)
+    db.flush()
+
+    # 3. Перенумеровываем сохранившиеся дни и создаем новые недостающие даты
+    default_st = None if getattr(settings, "trip_mode", "city") == "city" else "09:00"
+    for idx_num, iso_dt in enumerate(target_iso_dates, start=1):
+        day_obj = by_trip_date.get(iso_dt)
+        if day_obj is not None:
+            day_obj.day_number = idx_num
+            if not day_obj.title or day_obj.title.startswith("День "):
+                day_obj.title = f"День {idx_num}"
+        else:
+            db.add(
+                TripDay(
+                    day_number=idx_num,
+                    trip_date=iso_dt,
+                    title=f"День {idx_num}",
+                    day_start_time=default_st,
+                )
+            )
+    db.flush()
+
+    settings.start_date = target_iso_dates[0]
+    settings.end_date = target_iso_dates[-1]
+    db.commit()
+    db.refresh(settings)
+
+    reconcile_accommodation_anchors_and_conflicts(db)
+
+    # 4. Находим брони, которые полностью относятся к отмененным датам (например, старый рейс на 12.12)
+    cancelled_set = set(cancelled_dates)
+    outdated_bookings: list[dict[str, Any]] = []
+    if cancelled_set:
+        for bk in db.query(Booking).filter(Booking.status != "cancelled").all():
+            b_start = (bk.start_datetime or "")[:10]
+            b_end = (bk.end_datetime or "")[:10]
+            if b_start in cancelled_set and (not b_end or b_end in cancelled_set or b_end <= settings.start_date):
+                outdated_bookings.append(
+                    {
+                        "id": bk.id,
+                        "booking_type": bk.booking_type,
+                        "title": bk.title,
+                        "start_datetime": bk.start_datetime,
+                        "end_datetime": bk.end_datetime,
+                    }
+                )
+
+    return {
+        "start_date": settings.start_date,
+        "end_date": settings.end_date,
+        "days_count": len(target_iso_dates),
+        "cancelled_dates": cancelled_dates,
+        "returned_to_pool_count": len(returned_place_names),
+        "returned_place_names": returned_place_names,
+        "outdated_bookings": outdated_bookings,
+    }
 
 
 def apply_trip_settings_patch(

@@ -150,6 +150,22 @@ class BookingResponse(BookingCreateRequest):
     created_at: datetime
 
 
+class BookingImportResolveRequest(BaseModel):
+    """Запрос на разрешение совпадений/конфликтов при ручном импорте брони или билета."""
+
+    keep_existing_ids: list[int] = Field(default_factory=list)
+    remove_existing_ids: list[int] = Field(default_factory=list)
+    include_new: bool = True
+    proposed_booking: dict[str, Any]
+
+
+class TripDatesUpdateRequest(BaseModel):
+    """Запрос на изменение дат поездки (`PATCH /dates`) без потери точек в пуле опций."""
+
+    new_start_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    new_end_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
 class DayStopCreateRequest(BaseModel):
     """Запрос на добавление остановки (`Place` или якорного `Booking`) в активный план дня (длительность опциональна)."""
 

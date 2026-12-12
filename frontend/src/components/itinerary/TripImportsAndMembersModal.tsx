@@ -12,11 +12,13 @@ import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarCheck,
+  CalendarRange,
   CheckCircle2,
   FileUp,
   Link2,
   Loader2,
   Map,
+  Plus,
   RefreshCw,
   Settings,
   Trash2,
@@ -28,6 +30,7 @@ import {
 import { importKmlFile } from "../../api";
 import {
   addTripMemberByEmail,
+  createTripBookingManual,
   deduplicateTripBookings,
   deleteTripBooking,
   fetchGoogleOfflineConsentUrl,
@@ -35,6 +38,7 @@ import {
   importTripBookingDocument,
   patchTripBooking,
   removeTripMemberById,
+  resolveTripBookingImport,
   syncGoogleMapsSavedList,
   syncTripBookingsFromGoogle,
   updateTripMemberRole,
@@ -53,9 +57,11 @@ import {
   extractImageFromClipboardEvent,
 } from "../../utils/imagePasteAndCompress";
 import { BookingCardRow } from "./BookingCardRow";
+import { BookingConflictResolutionModal } from "./BookingConflictResolutionModal";
 import { BookingEditModal } from "./BookingEditModal";
 import { ScheduleImportPanel } from "./ScheduleImportPanel";
 import { ScreenshotAttachmentBar } from "./ScreenshotAttachmentBar";
+import { TripDatesShiftModal } from "./TripDatesShiftModal";
 
 export interface TripImportsAndMembersModalProps {
   isOpen: boolean;
@@ -105,6 +111,13 @@ export const TripImportsAndMembersModal: React.FC<
   const [voucherFile, setVoucherFile] = useState<File | null>(null);
   const [localBookings, setLocalBookings] = useState<BookingItem[]>(bookings);
   const [editingBooking, setEditingBooking] = useState<BookingItem | null>(null);
+  const [isCreateBookingOpen, setIsCreateBookingOpen] = useState(false);
+  const [isDatesShiftOpen, setIsDatesShiftOpen] = useState(false);
+  const [conflictResolution, setConflictResolution] = useState<{
+    existingCandidates: BookingItem[];
+    proposedBooking: Record<string, unknown>;
+    changedFieldsSummary: string[];
+  } | null>(null);
   const [editFocusField, setEditFocusField] = useState<"checkin_time" | null>(null);
   const [members, setMembers] = useState<TripMemberItem[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -259,20 +272,33 @@ export const TripImportsAndMembersModal: React.FC<
         file: preparedFile,
         rawText: voucherText,
       });
+      if (res.resolution_required && res.proposed_booking && res.existing_candidates) {
+        setConflictResolution({
+          existingCandidates: res.existing_candidates,
+          proposedBooking: res.proposed_booking,
+          changedFieldsSummary: res.changed_fields_summary || [],
+        });
+        setBusyKey(null);
+        setStatusMessage(null);
+        return;
+      }
       setVoucherFile(null);
       setVoucherText("");
-      setLocalBookings((prev) => {
-        const exists = prev.some((b) => b.id === res.booking.id);
-        return exists
-          ? prev.map((b) => (b.id === res.booking.id ? res.booking : b))
-          : [...prev, res.booking];
-      });
+      if (res.booking) {
+        setLocalBookings((prev) => {
+          const exists = prev.some((b) => b.id === res.booking!.id);
+          return exists
+            ? prev.map((b) => (b.id === res.booking!.id ? res.booking! : b))
+            : [...prev, res.booking!];
+        });
+      }
       const extendedNote = res.dates_extended
         ? " (даты поездки автоматически расширены под новую бронь)"
         : "";
+      const bookingTitle = res.booking?.title || "Бронь";
       const okMsg = res.ticket_ingested
-        ? `Входной билет «${res.booking.title}» сохранен в Ticket Vault, добавлен в расходы и поставлен в слот нужного дня`
-        : `Бронь «${res.booking.title}» сохранена и привязана к дням${extendedNote}`;
+        ? `Входной билет «${bookingTitle}» сохранен в Ticket Vault, добавлен в расходы и поставлен в слот нужного дня`
+        : `Бронь «${bookingTitle}» сохранена и привязана к дням${extendedNote}`;
       setLastFeedback({ tone: "success", text: okMsg });
       onNotify(okMsg);
       await onDataSynced();
@@ -286,24 +312,66 @@ export const TripImportsAndMembersModal: React.FC<
     }
   };
 
-  const handleSaveEditedBooking = async (
-    bookingId: number,
-    payload: Record<string, unknown>
-  ) => {
-    setBusyKey(`edit-booking-${bookingId}`);
+  const handleResolveImportConflict = async (params: {
+    keepExistingIds: number[];
+    removeExistingIds: number[];
+    includeNew: boolean;
+  }) => {
+    if (!conflictResolution) return;
+    setBusyKey("resolve-import");
     try {
-      const res = await patchTripBooking(tripSlug, bookingId, payload);
-      setLocalBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? res.booking : b))
-      );
-      setEditingBooking(null);
-      setEditFocusField(null);
-      const okMsg = "Бронь обновлена, якоря и слоты пересчитаны";
+      const res = await resolveTripBookingImport(tripSlug, {
+        keep_existing_ids: params.keepExistingIds,
+        remove_existing_ids: params.removeExistingIds,
+        include_new: params.includeNew,
+        proposed_booking: conflictResolution.proposedBooking,
+      });
+      setLocalBookings(res.items);
+      setConflictResolution(null);
+      setVoucherFile(null);
+      setVoucherText("");
+      const okMsg = res.booking
+        ? `Выбор применен: «${res.booking.title}» обновлен в маршруте и бронях`
+        : "Выбор броней применен";
       setLastFeedback({ tone: "success", text: okMsg });
       onNotify(okMsg);
       await onDataSynced();
     } catch (e) {
-      const errText = `Не удалось обновить бронь: ${extractApiErrorMessage(e)}`;
+      const errText = `Не удалось применить выбор броней: ${extractApiErrorMessage(e)}`;
+      setLastFeedback({ tone: "error", text: errText });
+      onNotify(errText);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSaveEditedBooking = async (
+    bookingId: number | null,
+    payload: Record<string, unknown>
+  ) => {
+    setBusyKey(bookingId ? `edit-booking-${bookingId}` : "create-booking");
+    try {
+      if (bookingId === null) {
+        const res = await createTripBookingManual(tripSlug, payload);
+        setLocalBookings((prev) => [...prev, res.booking]);
+        setIsCreateBookingOpen(false);
+        const okMsg = `Бронь «${res.booking.title}» добавлена и привязана к дням`;
+        setLastFeedback({ tone: "success", text: okMsg });
+        onNotify(okMsg);
+      } else {
+        const res = await patchTripBooking(tripSlug, bookingId, payload);
+        setLocalBookings((prev) =>
+          prev.map((b) => (b.id === bookingId ? res.booking : b))
+        );
+        setEditingBooking(null);
+        setEditFocusField(null);
+        const okMsg = "Бронь обновлена, якоря и слоты пересчитаны";
+        setLastFeedback({ tone: "success", text: okMsg });
+        onNotify(okMsg);
+      }
+      await onDataSynced();
+    } catch (e) {
+      const errText = `Не удалось сохранить бронь: ${extractApiErrorMessage(e)}`;
       setLastFeedback({ tone: "error", text: errText });
       onNotify(errText);
     } finally {
@@ -413,7 +481,18 @@ export const TripImportsAndMembersModal: React.FC<
           <h2 className="text-sm font-bold text-foreground">
             Импорт данных, Брони и Участники поездки
           </h2>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {trip && (
+              <button
+                type="button"
+                data-testid="open-trip-dates-shift-btn"
+                onClick={() => setIsDatesShiftOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface hover:bg-muted text-foreground border border-border font-semibold"
+              >
+                <CalendarRange className="w-3.5 h-3.5 text-primary" />
+                <span>Даты поездки</span>
+              </button>
+            )}
             {onOpenTripSettingsModal && (
               <button
                 type="button"
@@ -743,6 +822,18 @@ export const TripImportsAndMembersModal: React.FC<
           ))}
 
           {/* Список активных броней с профильными иконками по booking_type и кнопкой склейки дублей */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              data-testid="add-manual-booking-btn"
+              disabled={isAnyBusy}
+              onClick={() => setIsCreateBookingOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card hover:bg-muted text-primary border border-border text-[11px] font-semibold disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ Добавить бронь / переезд вручную</span>
+            </button>
+          </div>
           {localBookings.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -883,14 +974,42 @@ export const TripImportsAndMembersModal: React.FC<
 
       <BookingEditModal
         booking={editingBooking}
+        isCreateOpen={isCreateBookingOpen}
+        defaultDate={trip?.start_date || ""}
         initialFocusField={editFocusField}
-        isSaving={editingBooking ? busyKey === `edit-booking-${editingBooking.id}` : false}
+        isSaving={
+          busyKey === "create-booking" ||
+          (editingBooking ? busyKey === `edit-booking-${editingBooking.id}` : false)
+        }
         onClose={() => {
           setEditingBooking(null);
+          setIsCreateBookingOpen(false);
           setEditFocusField(null);
         }}
         onSave={handleSaveEditedBooking}
       />
+
+      <BookingConflictResolutionModal
+        isOpen={conflictResolution !== null}
+        existingCandidates={conflictResolution?.existingCandidates || []}
+        proposedBooking={conflictResolution?.proposedBooking || null}
+        changedFieldsSummary={conflictResolution?.changedFieldsSummary || []}
+        isResolving={busyKey === "resolve-import"}
+        onClose={() => setConflictResolution(null)}
+        onResolve={handleResolveImportConflict}
+      />
+
+      {trip && (
+        <TripDatesShiftModal
+          isOpen={isDatesShiftOpen}
+          tripSlug={tripSlug}
+          currentStartDate={trip.start_date}
+          currentEndDate={trip.end_date}
+          onClose={() => setIsDatesShiftOpen(false)}
+          onDatesShifted={onDataSynced}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };

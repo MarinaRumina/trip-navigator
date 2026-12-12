@@ -216,9 +216,21 @@ def resolve_or_create_place_for_accommodation_booking(
 
 
 def _format_clean_hub_place_name(booking: Booking, settings: Optional[TripSettings]) -> str:
-    """Формирует понятное название аэропорта/вокзала (не допуская голого названия города без типа узла)."""
+    """Формирует понятное название аэропорта/вокзала (с приоритетом города/кода самой брони перед `base_city_name`)."""
+    dest_city = (getattr(booking, "destination_city", None) or "").strip()
+    dest_code = (getattr(booking, "destination_code", None) or "").strip()
+    orig_city = (getattr(booking, "origin_city", None) or "").strip()
+    orig_code = (getattr(booking, "origin_code", None) or "").strip()
     base_city = (settings.base_city_name if settings else None) or ""
-    raw = (booking.address or base_city or booking.title or "Транспортный узел").strip()
+
+    # Если прилет/прибытие задано явно (например, Рим FCO при базовом городе Неаполь) — берем его, не подменяя базовым городом!
+    hub_city_hint = dest_city or orig_city
+    if dest_code and dest_city:
+        hub_city_hint = f"{dest_city} ({dest_code})"
+    elif dest_code:
+        hub_city_hint = dest_code
+
+    raw = (booking.address or hub_city_hint or base_city or booking.title or "Транспортный узел").strip()
     low = raw.lower()
     has_hub_word = any(
         w in low
@@ -277,6 +289,12 @@ def resolve_or_create_place_for_transport_hub(
         if getattr(pl, "is_deleted", False):
             continue
         if _fuzzy_similarity(pl.name, desired_hub_name) >= 0.78:
+            return pl
+        dest_c = (getattr(booking, "destination_city", None) or "").strip()
+        dest_cd = (getattr(booking, "destination_code", None) or "").strip().upper()
+        if dest_cd and dest_cd in pl.name.upper() and pl.layer_category in ("logistics", "transport", "attraction"):
+            return pl
+        if dest_c and _fuzzy_similarity(pl.name, f"Аэропорт {dest_c}") >= 0.78:
             return pl
 
     lat_val = (
@@ -666,19 +684,109 @@ def ensure_day_accommodation_anchor_stops(
             )
             db.add(pickup_stop)
 
-    # 3б. Автоматический заезд в отель заселения сразу после Аэропорта прилета (и Получения авто, если оно есть),
-    # ПЕРЕД всеми дневными прогулочными точками (а вечером возвращение в этот же отель остается в anchor_end!):
-    # - Без авто: Аэропорт -> Отель (Заселение) -> [прогулка] -> Отель (Ночевка);
-    # - С авто:   Аэропорт -> Получение авто -> Отель (Заселение) -> [прогулка] -> Отель (Ночевка).
-    # Если прогулочных точек в дне прилета пока вообще нет, промежуточный заезд не дублируется с конечным anchor_end,
-    # пока в день не добавлена хотя бы одна точка прогулки!
-    arrival_checkin_stop: Optional[DayStop] = None
+    # 3б. Промежуточные междугородние переезды (поезд / автобус / паром) в день прилета
+    # (например, прилет в аэропорт Рима FCO -> Поезд Roma Termini -> Napoli Centrale -> Отель в Неаполе).
     is_arrival_hub_to_hotel_day = (
         valid_start_bk is not None
         and valid_start_bk.booking_type in TRANSPORT_HUB_TYPES
         and valid_end_bk is not None
         and valid_end_bk.booking_type == "accommodation"
     )
+    transit_transfer_stops: list[DayStop] = []
+    if is_arrival_hub_to_hotel_day:
+        transfer_bookings = (
+            db.query(Booking)
+            .filter(
+                Booking.booking_type.in_(("train", "ferry")),
+                Booking.status.in_(("confirmed", "draft")),
+            )
+            .order_by(Booking.start_datetime.asc(), Booking.id.asc())
+            .all()
+        )
+        day_transfers = [
+            tb
+            for tb in transfer_bookings
+            if (tb.start_datetime or "")[:10] == trip_day.trip_date
+            and (valid_start_bk is None or tb.id != valid_start_bk.id)
+            and (valid_end_bk is None or tb.id != valid_end_bk.id)
+        ]
+        all_places_cache = db.query(Place).order_by(Place.id.asc()).all()
+        for tb in day_transfers:
+            existing_tb_stops = [s for s in middle if s.booking_id == tb.id]
+            for old_s in existing_tb_stops:
+                middle.remove(old_s)
+                transit_transfer_stops.append(old_s)
+            if existing_tb_stops:
+                continue
+
+            orig_label = (
+                getattr(tb, "pickup_location", None)
+                or getattr(tb, "origin_city", None)
+                or tb.address
+                or tb.title
+            )
+            dest_label = (
+                getattr(tb, "dropoff_location", None)
+                or getattr(tb, "destination_city", None)
+            )
+            orig_lat = float(tb.lat) if tb.lat is not None else (float(start_place.lat) if start_place else None)
+            orig_lng = float(tb.lng) if tb.lng is not None else (float(start_place.lng) if start_place else None)
+            dest_lat = float(tb.dropoff_lat) if tb.dropoff_lat is not None else (float(end_place.lat) if end_place else None)
+            dest_lng = float(tb.dropoff_lng) if tb.dropoff_lng is not None else (float(end_place.lng) if end_place else None)
+
+            if orig_lat is not None and orig_lng is not None:
+                orig_title = orig_label if any(w in orig_label.lower() for w in ("вокзал", "station", "stazione", "авто", "терминал")) else f"Вокзал/станция {orig_label}"
+                orig_pl = _create_local_place_for_anchor(
+                    db=db,
+                    all_places=all_places_cache,
+                    place_title=orig_title,
+                    v2_category="transport",
+                    lat_val=orig_lat,
+                    lng_val=orig_lng,
+                    duration_min=15,
+                )
+                st_orig = DayStop(
+                    day_id=trip_day.id,
+                    place_id=orig_pl.id,
+                    booking_id=tb.id,
+                    order_index=0,
+                    stop_role="visit",
+                    planned_duration_min=15,
+                    fixed_time_slot=None,
+                )
+                db.add(st_orig)
+                transit_transfer_stops.append(st_orig)
+
+            if dest_label and dest_lat is not None and dest_lng is not None:
+                dest_title = dest_label if any(w in dest_label.lower() for w in ("вокзал", "station", "stazione", "авто")) else f"Вокзал/станция {dest_label}"
+                dest_pl = _create_local_place_for_anchor(
+                    db=db,
+                    all_places=all_places_cache,
+                    place_title=dest_title,
+                    v2_category="transport",
+                    lat_val=dest_lat,
+                    lng_val=dest_lng,
+                    duration_min=10,
+                )
+                st_dest = DayStop(
+                    day_id=trip_day.id,
+                    place_id=dest_pl.id,
+                    booking_id=tb.id,
+                    order_index=0,
+                    stop_role="visit",
+                    planned_duration_min=10,
+                    fixed_time_slot=None,
+                )
+                db.add(st_dest)
+                transit_transfer_stops.append(st_dest)
+
+    # 3в. Автоматический заезд в отель заселения сразу после Аэропорта прилета (и Получения авто / Транзитного переезда),
+    # ПЕРЕД всеми дневными прогулочными точками (а вечером возвращение в этот же отель остается в anchor_end!):
+    # - Без авто: Аэропорт -> Отель (Заселение) -> [прогулка] -> Отель (Ночевка);
+    # - С авто:   Аэропорт -> Получение авто -> Отель (Заселение) -> [прогулка] -> Отель (Ночевка).
+    # Если прогулочных точек в дне прилета пока вообще нет, промежуточный заезд не дублируется с конечным anchor_end,
+    # пока в день не добавлена хотя бы одна точка прогулки!
+    arrival_checkin_stop: Optional[DayStop] = None
     checkin_suppressed = bool(getattr(trip_day, "suppress_arrival_checkin_anchor", False))
 
     if is_arrival_hub_to_hotel_day and not checkin_suppressed:
@@ -767,6 +875,8 @@ def ensure_day_accommodation_anchor_stops(
         final_ordered.append(start_anchor)
     if pickup_stop is not None:
         final_ordered.append(pickup_stop)
+    if transit_transfer_stops:
+        final_ordered.extend(transit_transfer_stops)
     if arrival_checkin_stop is not None:
         final_ordered.append(arrival_checkin_stop)
     final_ordered.extend(middle)

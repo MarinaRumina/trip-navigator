@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 import html
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -33,6 +34,7 @@ from app.services.logistics_agent import extract_json_object
 from app.services.oauth_crypto import GOOGLE_TOKEN_ENDPOINT
 
 GCAL_EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+logger = logging.getLogger(__name__)
 GMAIL_MESSAGES_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 
 BOOKING_GMAIL_PROVIDERS_QUERY = (
@@ -477,7 +479,7 @@ async def parse_booking_via_ai(
         '  "entry_rules": "Важные правила входа с билета (например: Вход действителен не позднее 10 минут после времени слота)",\n'
         '  "notes": "Краткие детали (сектор, номер места, терминал, код двери)"\n'
         "}\n\n"
-        f"ИЗВЛЕЧЕННЫЙ ТЕКСТ ДОКУМЕНТА:\n{(raw_text or '')[:8500]}"
+        f"ИЗВЛЕЧЕННЫЙ ТЕКСТ ДОКУМЕНТА:\n{(raw_text or '(текст отсутствует — проанализируй прикрепленное изображение/скриншот целиком)')[:8500]}"
     )
     sys_ctx = load_trip_context(trip_dir)
     inline_doc: tuple[str, bytes] | None = None
@@ -494,10 +496,20 @@ async def parse_booking_via_ai(
         inline_document=inline_doc,
     )
     if ai_res.is_error or ai_res.text.strip().startswith(ERROR_PREFIX):
+        logger.warning(
+            "parse_booking_via_ai error (mime=%s): %s",
+            inline_doc[0] if inline_doc else "text",
+            ai_res.text[:300],
+        )
         return None
 
     parsed = extract_json_object(ai_res.text)
     if not parsed or parsed.get("is_booking") is False:
+        logger.warning(
+            "parse_booking_via_ai empty/non-booking (mime=%s): %s",
+            inline_doc[0] if inline_doc else "text",
+            ai_res.text[:300],
+        )
         return None
 
     # Нормализуем возможные европейские даты DD/MM/YYYY в строгий ISO формат

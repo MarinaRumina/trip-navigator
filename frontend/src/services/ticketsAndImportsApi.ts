@@ -191,18 +191,25 @@ export async function deduplicateTripBookings(tripSlug: string): Promise<{
   });
 }
 
-/** Импортирует бронь или входной PDF-билет из загруженного файла или текста письма. */
-export async function importTripBookingDocument(
-  tripSlug: string,
-  params: { file?: File | null; rawText?: string }
-): Promise<{
-  booking: BookingItem;
+/** Результат импорта документа/скриншота брони (`POST /bookings/import-document`). */
+export interface ImportBookingDocumentResponse {
+  resolution_required?: boolean;
+  booking?: BookingItem;
   deduplicated: boolean;
   dates_extended?: boolean;
   ticket_ingested?: boolean;
   ticket_id?: number | null;
+  proposed_booking?: Record<string, unknown>;
+  existing_candidates?: BookingItem[];
+  changed_fields_summary?: string[];
   conflicts: BookingConflictItem[];
-}> {
+}
+
+/** Импортирует бронь или входной PDF-билет из загруженного файла или текста письма. */
+export async function importTripBookingDocument(
+  tripSlug: string,
+  params: { file?: File | null; rawText?: string }
+): Promise<ImportBookingDocumentResponse> {
   const form = new FormData();
   if (params.file) form.append("file", params.file);
   if (params.rawText && params.rawText.trim()) {
@@ -218,6 +225,69 @@ export async function importTripBookingDocument(
   );
   if (!res.ok) await throwApiHttpError(res);
   return res.json();
+}
+
+/** Создает бронь или планируемый переезд вручную (`POST /bookings`). */
+export async function createTripBookingManual(
+  tripSlug: string,
+  payload: Record<string, unknown>
+): Promise<{ booking: BookingItem; deduplicated: boolean; conflicts: BookingConflictItem[] }> {
+  return requestVaultJson(`/api/trips/${tripSlug}/bookings`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Применяет выбор пользователя при совпадении броней/билетов (`POST /bookings/resolve-import`). */
+export async function resolveTripBookingImport(
+  tripSlug: string,
+  payload: {
+    keep_existing_ids: number[];
+    remove_existing_ids: number[];
+    include_new: boolean;
+    proposed_booking: Record<string, unknown>;
+  }
+): Promise<{
+  status: string;
+  booking: BookingItem | null;
+  items: BookingItem[];
+  dates_extended?: boolean;
+  ticket_ingested?: boolean;
+  conflicts: BookingConflictItem[];
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/bookings/resolve-import`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Сдвигает даты поездки без потери мест (`PATCH /api/trips/{slug}/dates`). */
+export async function shiftTripDates(
+  tripSlug: string,
+  newStartDate: string,
+  newEndDate: string
+): Promise<{
+  start_date: string;
+  end_date: string;
+  days_count: number;
+  cancelled_dates: string[];
+  returned_to_pool_count: number;
+  returned_place_names: string[];
+  outdated_bookings: Array<{
+    id: number;
+    booking_type: string;
+    title: string;
+    start_datetime: string;
+    end_datetime: string | null;
+  }>;
+}> {
+  return requestVaultJson(`/api/trips/${tripSlug}/dates`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      new_start_date: newStartDate,
+      new_end_date: newEndDate,
+    }),
+  });
 }
 
 /** Обновляет бронь поездки (`PATCH /bookings/{id}`). */

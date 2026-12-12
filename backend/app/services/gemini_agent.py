@@ -13,6 +13,7 @@
 
 import base64
 from dataclasses import dataclass
+import logging
 import os
 from pathlib import Path
 import re
@@ -57,6 +58,7 @@ GROQ_PRIORITY_PREFIXES: tuple[str, ...] = (
 )
 
 ERROR_PREFIX = "Не удалось получить ответ от ИИ-штурмана."
+logger = logging.getLogger(__name__)
 
 # Опциональный переопределяемый клиент для модульных тестов
 client: genai.Client | None = None
@@ -541,6 +543,8 @@ async def ask_ai_navigator_with_meta(
 
     if errors_log:
         joined = " | ".join(errors_log)
+        if inline_document is not None:
+            logger.warning("Gemini multimodal (%s) error: %s", inline_document[0], joined[:500])
         return AIResponse(
             text=f"{ERROR_PREFIX} Полный журнал ошибок SDK ({len(errors_log)} попыток): {joined}",
             model_used=None,

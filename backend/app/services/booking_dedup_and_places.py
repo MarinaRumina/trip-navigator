@@ -218,6 +218,113 @@ def are_bookings_semantically_same(existing: Booking, candidate_data: dict[str, 
     return False
 
 
+def find_import_match_candidates(
+    db: Session,
+    candidate_data: dict[str, Any],
+) -> list[Booking]:
+    """Ищет существующие активные брони/билеты, пересекающиеся или совпадающие с импортируемым документом.
+
+    Проверяет:
+    1) совпадение кода брони (`confirmation_code`);
+    2) для `event_ticket` — совпадение названия/места (даже на другое время или день);
+    3) для транспорта (`flight` / `train` / `ferry`) — тот же номер рейса либо альтернативный рейс в окно ±2 дней того же направления;
+    4) для жилья (`accommodation`) — пересечение ночей (`start_A < end_B and start_B < end_A`).
+    """
+    b_type = str(candidate_data.get("booking_type") or "other").strip().lower()
+    cand_code = str(candidate_data.get("confirmation_code") or "").strip().upper()
+    cand_title = str(candidate_data.get("title") or candidate_data.get("place_name") or "").strip()
+    cand_start_d = _extract_date(str(candidate_data.get("start_datetime") or ""))
+    cand_end_d = _extract_date(str(candidate_data.get("end_datetime") or "")) or (
+        (cand_start_d + timedelta(days=1)) if cand_start_d else None
+    )
+    cand_orig = str(candidate_data.get("origin_code") or "").strip().upper()
+    cand_dest = str(candidate_data.get("destination_code") or "").strip().upper()
+    cand_fn = normalize_flight_or_train_number(cand_title)
+
+    rows = (
+        db.query(Booking)
+        .filter(Booking.status != "cancelled")
+        .order_by(Booking.start_datetime.asc(), Booking.id.asc())
+        .all()
+    )
+    matches: list[Booking] = []
+
+    for ex in rows:
+        ex_code = (ex.confirmation_code or "").strip().upper()
+        if cand_code and ex_code and cand_code == ex_code:
+            matches.append(ex)
+            continue
+
+        if ex.booking_type != b_type:
+            continue
+
+        if b_type == "event_ticket":
+            if cand_title and _fuzzy_similarity(ex.title, cand_title) >= 0.72:
+                matches.append(ex)
+                continue
+
+        elif b_type in TRANSPORT_BOOKING_TYPES:
+            ex_fn = normalize_flight_or_train_number(ex.title)
+            if cand_fn and ex_fn and cand_fn == ex_fn:
+                matches.append(ex)
+                continue
+            ex_d = _extract_date(ex.start_datetime)
+            if cand_start_d and ex_d and abs((cand_start_d - ex_d).days) <= 2:
+                ex_orig = (getattr(ex, "origin_code", None) or "").strip().upper()
+                ex_dest = (getattr(ex, "destination_code", None) or "").strip().upper()
+                if (
+                    (cand_dest and ex_dest and cand_dest == ex_dest)
+                    or (cand_orig and ex_orig and cand_orig == ex_orig)
+                    or cand_start_d == ex_d
+                ):
+                    matches.append(ex)
+                    continue
+
+        elif b_type == "accommodation":
+            ex_s = _extract_date(ex.start_datetime)
+            ex_e = _extract_date(ex.end_datetime) or ((ex_s + timedelta(days=1)) if ex_s else None)
+            if ex_s and ex_e and cand_start_d and cand_end_d:
+                if cand_start_d < ex_e and ex_s < cand_end_d:
+                    matches.append(ex)
+                    continue
+
+    return matches
+
+
+def describe_booking_differences(
+    existing: Booking,
+    candidate_data: dict[str, Any],
+) -> list[str]:
+    """Возвращает человекочитаемый список отличий между существующей бронью и новым вариантом."""
+    diffs: list[str] = []
+    ex_dt = (existing.start_datetime or "").strip()
+    cand_dt = str(candidate_data.get("start_datetime") or "").strip()
+    if cand_dt and ex_dt != cand_dt:
+        diffs.append(f"Начало: {ex_dt or '—'} -> {cand_dt}")
+
+    ex_end = (existing.end_datetime or "").strip()
+    cand_end = str(candidate_data.get("end_datetime") or "").strip()
+    if cand_end and ex_end != cand_end:
+        diffs.append(f"Окончание: {ex_end or '—'} -> {cand_end}")
+
+    ex_title = (existing.title or "").strip()
+    cand_title = str(candidate_data.get("title") or "").strip()
+    if cand_title and ex_title.lower() != cand_title.lower():
+        diffs.append(f"Название: {ex_title} -> {cand_title}")
+
+    ex_route = f"{getattr(existing, 'origin_code', None) or ''}->{getattr(existing, 'destination_code', None) or ''}"
+    cand_route = f"{str(candidate_data.get('origin_code') or '').upper()}->{str(candidate_data.get('destination_code') or '').upper()}"
+    if cand_route != "->" and ex_route != cand_route:
+        diffs.append(f"Маршрут: {ex_route if ex_route != '->' else '—'} -> {cand_route}")
+
+    ex_code = (existing.confirmation_code or "").strip().upper()
+    cand_code = str(candidate_data.get("confirmation_code") or "").strip().upper()
+    if cand_code and ex_code != cand_code:
+        diffs.append(f"Код брони: {ex_code or '—'} -> {cand_code}")
+
+    return diffs
+
+
 def merge_booking_fields_into_existing(target: Booking, incoming: dict[str, Any]) -> Booking:
     """Обогащает существующую запись `Booking` более точными полями из дублирующего источника (Gmail + Calendar)."""
     inc_title = str(incoming.get("title") or "").strip()

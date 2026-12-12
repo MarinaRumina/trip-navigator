@@ -45,6 +45,7 @@ from app.routers.auth import resolve_current_user
 from app.routers.trip_members import ensure_or_invite_trip_member_by_email
 from app.services.auth_session import SESSION_COOKIE_NAME
 from app.schemas import TripCreateRequest, TripSettingsResponse, TripUpdateRequest
+from app.schemas_v2 import TripDatesUpdateRequest
 from app.services.city_presets import infer_timezone_from_coords, search_city_presets
 from app.services.elevation_walking import backfill_places_elevations
 from app.services.gemini_agent import load_trip_context
@@ -52,6 +53,7 @@ from app.services.kml_importer import import_kml_to_trip, slugify
 from app.services.trip_lifecycle_service import (
     apply_trip_settings_patch,
     delete_trip_completely,
+    shift_trip_dates_preserving_places,
 )
 
 router = APIRouter(prefix="/api/trips", tags=["Trips"])
@@ -390,6 +392,30 @@ def update_trip_settings_v2(
 
     updated = apply_trip_settings_patch(db=db, settings=settings, patch_data=payload)
     return _serialize_settings(updated)
+
+
+@router.patch("/{trip_slug}/dates")
+def shift_trip_dates_endpoint(
+    trip_slug: str,
+    payload: TripDatesUpdateRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Сдвигает даты поездки без потери мест: перенумеровывает дни по `trip_date` и возвращает точки отмененных дней в пул опций."""
+    _ = trip_slug
+    settings = db.query(TripSettings).first()
+    if not settings:
+        raise HTTPException(status_code=404, detail="Поездка не найдена")
+
+    result = shift_trip_dates_preserving_places(
+        db=db,
+        settings=settings,
+        new_start_date=payload.new_start_date,
+        new_end_date=payload.new_end_date,
+    )
+    return {
+        "settings": _serialize_settings(settings),
+        **result,
+    }
 
 
 @router.delete("/{trip_slug}")
