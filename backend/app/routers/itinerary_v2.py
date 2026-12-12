@@ -773,9 +773,10 @@ async def apply_schedule_import_endpoint(
             status_code=422,
             detail="Сначала выполните «Разобрать расписание» — список пунктов для применения пуст.",
         )
-    apply_mode = str(payload.get("apply_mode") or "append").strip().lower()
+    apply_mode = str(payload.get("apply_mode") or "rebuild").strip().lower()
     active_day_num = int(payload.get("active_day_number") or 1)
     intro_notes = payload.get("intro_logistics_notes")
+    day_titles = payload.get("day_titles") if isinstance(payload.get("day_titles"), dict) else None
 
     try:
         summary = await apply_schedule_import_plan(
@@ -784,6 +785,7 @@ async def apply_schedule_import_endpoint(
             apply_mode=apply_mode,
             trip_dir=get_trip_dir(trip_slug),
             intro_logistics_notes=str(intro_notes) if intro_notes else None,
+            day_titles=day_titles,
         )
     except ScheduleSourceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

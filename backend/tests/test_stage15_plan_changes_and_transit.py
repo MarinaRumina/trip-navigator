@@ -387,3 +387,145 @@ async def test_webp_screenshot_import_with_empty_text(monkeypatch: pytest.Monkey
         assert resp.json()["booking"]["title"] == "W6 1234"
         assert resp.json()["booking"]["destination_code"] == "FCO"
         assert seen_mimes == ["image/webp"]
+
+
+@pytest.mark.asyncio
+async def test_reimport_schedule_after_date_shift_replaces_old_plan_preserves_bookings_and_matches_by_date(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Проверяет повторный импорт расписания после сдвига дат (`12.12..15.12` -> `13.12..15.12`):
+    - в режиме `rebuild` старые точки и заголовки Расписания А полностью заменяются на Расписание Б;
+    - дни с явными датами (`13.12`, `14.12`) маппятся на актуальные `TripDay` по календарной дате;
+    - подтвержденные брони (отель и билет на 17:00) сохраняются на своих местах.
+    """
+    async def fake_ai_sched(
+        prompt: str,
+        system_context: str,
+        use_google_search: bool = True,
+        expect_json: bool = False,
+        inline_document: tuple[str, bytes] | None = None,
+    ) -> AIResponse:
+        _ = (system_context, use_google_search, expect_json, inline_document)
+        section_part = prompt.split("ТЕКСТ СЕКЦИИ ДНЯ")[-1]
+        if "Old Place A" in section_part:
+            items = [
+                {"day_number": 1, "name": "Old Place A", "lat": 40.841, "lng": 14.251, "category": "sight", "notes": "Старая заметка А"}
+            ]
+        elif "Old Place B" in section_part:
+            items = [
+                {"day_number": 2, "name": "Old Place B", "lat": 40.842, "lng": 14.252, "category": "sight", "notes": "Старая заметка B"}
+            ]
+        elif "San Martino" in section_part:
+            items = [
+                {"day_number": 1, "name": "San Martino Viewpoint", "lat": 40.843, "lng": 14.253, "category": "sight", "notes": "Новое описание C"}
+            ]
+        else:
+            items = [
+                {"day_number": 2, "name": "Museo Archeologico", "lat": 40.853, "lng": 14.263, "category": "sight", "notes": "Новое описание D"}
+            ]
+        return AIResponse(
+            text=json.dumps({"items": items}, ensure_ascii=False),
+            model_used="gemini: gemini-2.5-flash",
+            is_error=False,
+        )
+
+    monkeypatch.setattr("app.services.schedule_doc_importer.ask_ai_navigator_with_meta", fake_ai_sched)
+
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        trip_resp = await client.post(
+            "/api/trips",
+            json={
+                "name": "Reimport Schedule Test",
+                "trip_mode": "city",
+                "base_lat": 40.8518,
+                "base_lng": 14.2681,
+                "start_date": "2026-12-12",
+                "end_date": "2026-12-15",
+            },
+        )
+        slug = trip_resp.json()["slug"]
+
+        # Отель 12..15 и купленный билет в музей на 14.12 в 17:00
+        await client.post(
+            f"/api/trips/{slug}/bookings",
+            json={
+                "booking_type": "accommodation",
+                "status": "confirmed",
+                "title": "Napoli Stay",
+                "lat": 40.840,
+                "lng": 14.249,
+                "start_datetime": "2026-12-12T15:00",
+                "end_datetime": "2026-12-15T10:00",
+            },
+        )
+        pl_sansevero = (
+            await client.post(
+                f"/api/trips/{slug}/places",
+                json={"name": "Cappella Sansevero", "lat": 40.8492, "lng": 14.2548, "categories": ["sight"], "auto_enrich": False},
+            )
+        ).json()
+        await client.post(
+            f"/api/trips/{slug}/tickets",
+            json={
+                "place_id": pl_sansevero["id"],
+                "status": "purchased",
+                "slot_date": "2026-12-14",
+                "slot_time": "17:00",
+            },
+        )
+        await client.post(
+            f"/api/trips/{slug}/days/3/stops",
+            json={"place_id": pl_sansevero["id"], "fixed_time_slot": "17:00"},
+        )
+
+        # 1. Импорт Расписания А
+        sched_a = "День 1 (12.12): Старая тема А\n- Old Place A (40.841, 14.251)\nДень 2 (13.12): Старая тема B\n- Old Place B (40.842, 14.252)"
+        prev_a = (await client.post(f"/api/trips/{slug}/schedule-import/preview", data={"raw_text": sched_a})).json()
+        await client.post(
+            f"/api/trips/{slug}/schedule-import/apply",
+            json={
+                "items": prev_a["items"],
+                "apply_mode": "rebuild",
+                "day_titles": prev_a["day_titles"],
+            },
+        )
+
+        # 2. Сдвиг дат поездки 12.12..15.12 -> 13.12..15.12
+        await client.patch(
+            f"/api/trips/{slug}/dates",
+            json={"new_start_date": "2026-12-13", "new_end_date": "2026-12-15"},
+        )
+
+        # 3. Импорт Расписания Б с явными датами 13.12 и 14.12
+        sched_b = "13.12 — Новая тема дня 1\n- San Martino Viewpoint (40.843, 14.253)\n14.12 — День музея\n- Museo Archeologico (40.853, 14.263)"
+        prev_b = (await client.post(f"/api/trips/{slug}/schedule-import/preview", data={"raw_text": sched_b})).json()
+        apply_b = await client.post(
+            f"/api/trips/{slug}/schedule-import/apply",
+            json={
+                "items": prev_b["items"],
+                "apply_mode": "rebuild",
+                "day_titles": prev_b["day_titles"],
+            },
+        )
+        assert apply_b.status_code == 200
+
+        # Проверяем Д1 (2026-12-13): старые точки/заголовки исчезли, записалось Расписание Б + сохранен отель
+        d1_ctx = (await client.get(f"/api/trips/{slug}/days/1/context")).json()
+        assert d1_ctx["day"]["trip_date"] == "2026-12-13"
+        assert "Новая тема дня 1" in (d1_ctx["day"]["title"] or "")
+        d1_titles = [s["title"] for s in d1_ctx["stops"]]
+        assert "Old Place A" not in d1_titles
+        assert "Old Place B" not in d1_titles
+        assert "San Martino Viewpoint" in d1_titles
+        assert d1_ctx["stops"][0]["stop_role"] == "anchor_start"
+
+        # Проверяем Д2 (2026-12-14): записалась Museo Archeologico И сохранился купленный билет на 17:00
+        d2_ctx = (await client.get(f"/api/trips/{slug}/days/2/context")).json()
+        assert d2_ctx["day"]["trip_date"] == "2026-12-14"
+        d2_titles = [s["title"] for s in d2_ctx["stops"]]
+        assert "Museo Archeologico" in d2_titles
+        assert any(
+            s["title"] == "Cappella Sansevero" and s["fixed_time_slot"] == "17:00"
+            for s in d2_ctx["stops"]
+        )

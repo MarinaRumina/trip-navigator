@@ -329,15 +329,18 @@ def split_schedule_document_by_days(
         matched_day: int | None = None
 
         m_day = DAY_SECTION_HEADER_RE.match(stripped)
-        if m_day:
+
+        # 1. Приоритет №1: явная календарная дата в заголовке (например "13.12", "13 декабря", "2026-12-13", "День 2 (13.12)")
+        if stripped:
+            matched_day = _match_date_in_header_line(stripped, trip_days)
+
+        # 2. Приоритет №2: номер дня ("День 1", "День 2") по актуальному списку дней поездки после сдвига дат
+        if matched_day is None and m_day:
             cand_num = int(m_day.group(1))
             tail = m_day.group(2) or ""
-            # Отсекаем случайные упоминания внутри длинного абзаца (заголовок дня <= 120 символов)
+            # Отсекаем случайные упоминания внутри длинного абзаца (заголовок дня <= 130 символов)
             if cand_num in days_by_num and len(stripped) <= 130 and not tail.strip().startswith(("— это", "можно")):
                 matched_day = cand_num
-
-        if matched_day is None and stripped:
-            matched_day = _match_date_in_header_line(stripped, trip_days)
 
         if matched_day is not None:
             current_day_num = matched_day

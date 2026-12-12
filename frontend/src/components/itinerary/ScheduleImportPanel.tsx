@@ -19,6 +19,7 @@ import {
   Lock,
   RotateCcw,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
   applyTripScheduleImport,
@@ -55,7 +56,7 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
   const [rawText, setRawText] = useState("");
   const [googleDocUrl, setGoogleDocUrl] = useState("");
   const [scheduleFile, setScheduleFile] = useState<File | null>(null);
-  const [applyMode, setApplyMode] = useState<"append" | "rebuild">("append");
+  const [applyMode, setApplyMode] = useState<"append" | "rebuild">("rebuild");
   const [preview, setPreview] = useState<ScheduleImportPreviewResponse | null>(
     null
   );
@@ -75,6 +76,7 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
     if (!hasAnySource || isLocked) return;
     setBusyStage("preview");
     setInlineError(null);
+    setPreview(null);
     setStatusText(
       "Разбираем расписание, сопоставляем точки на карте и проверяем купленные билеты..."
     );
@@ -82,9 +84,10 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
       const preparedFile = scheduleFile
         ? await compressImageForUpload(scheduleFile)
         : null;
+      const effectiveRaw = rawText.trim();
       const res = await previewTripScheduleImport(tripSlug, {
-        rawText,
-        googleDocUrl,
+        rawText: effectiveRaw,
+        googleDocUrl: effectiveRaw ? "" : googleDocUrl,
         file: preparedFile,
       });
       setPreview(res);
@@ -113,6 +116,7 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
         apply_mode: applyMode,
         active_day_number: activeDayNumber,
         intro_logistics_notes: preview.intro_logistics_notes || null,
+        day_titles: preview.day_titles,
       });
       const overridesInfo =
         res.booking_overrides_applied > 0
@@ -172,16 +176,36 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
           <CalendarDays className="w-3.5 h-3.5 text-primary shrink-0" />
           <span>Расписание по дням (Текст, .docx, .pdf, Скриншот, Google Docs)</span>
         </div>
-        <button
-          type="button"
-          disabled={isLocked}
-          data-testid="schedule-reset-open-btn"
-          onClick={() => setConfirmResetOpen((v) => !v)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px] font-semibold disabled:opacity-50"
-        >
-          <RotateCcw className="w-3 h-3" />
-          <span>Сбросить импорт расписания</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {hasAnySource && (
+            <button
+              type="button"
+              disabled={isLocked}
+              data-testid="schedule-clear-inputs-btn"
+              onClick={() => {
+                setRawText("");
+                setGoogleDocUrl("");
+                setScheduleFile(null);
+                setPreview(null);
+                setInlineError(null);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px] font-semibold disabled:opacity-50"
+            >
+              <X className="w-3 h-3" />
+              <span>Очистить</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={isLocked}
+            data-testid="schedule-reset-open-btn"
+            onClick={() => setConfirmResetOpen((v) => !v)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border text-[11px] font-semibold disabled:opacity-50"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Сбросить импорт расписания</span>
+          </button>
+        </div>
       </div>
 
       {confirmResetOpen && (
@@ -275,8 +299,13 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
         data-testid="schedule-raw-text-input"
         value={rawText}
         onChange={(e) => {
-          setRawText(e.target.value);
+          const nextVal = e.target.value;
+          setRawText(nextVal);
+          if (nextVal.trim() && googleDocUrl) {
+            setGoogleDocUrl("");
+          }
           setPreview(null);
+          setInlineError(null);
         }}
         placeholder="Вставьте текст плана (День 1: ... День 2: ...), перетащите файл или вставьте скриншот (Cmd+V / Ctrl+V)"
         className="w-full bg-card text-foreground border border-border rounded-xl p-2"
@@ -435,23 +464,22 @@ export const ScheduleImportPanel: React.FC<ScheduleImportPanelProps> = ({
               <input
                 type="radio"
                 name={`schedule-apply-mode-${tripSlug}`}
-                checked={applyMode === "append"}
-                onChange={() => setApplyMode("append")}
+                checked={applyMode === "rebuild"}
+                onChange={() => setApplyMode("rebuild")}
               />
               <span className="font-semibold text-foreground">
-                Дополнить дни (добавить новые точки к уже выбранным)
+                Заменить расписание дней новым (с сохранением отелей, рейсов и купленных слотов)
               </span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="radio"
                 name={`schedule-apply-mode-${tripSlug}`}
-                checked={applyMode === "rebuild"}
-                onChange={() => setApplyMode("rebuild")}
+                checked={applyMode === "append"}
+                onChange={() => setApplyMode("append")}
               />
               <span className="font-semibold text-foreground">
-                Пересобрать порядок по документу с сохранением всех купленных
-                слотов
+                Дополнить текущие дни (добавить новые точки к уже выбранным)
               </span>
             </label>
           </div>

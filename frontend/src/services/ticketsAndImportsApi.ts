@@ -395,6 +395,7 @@ export async function applyTripScheduleImport(
     apply_mode: "append" | "rebuild";
     active_day_number?: number;
     intro_logistics_notes?: string | null;
+    day_titles?: Record<string, string>;
   }
 ): Promise<{
   apply_mode: "append" | "rebuild";

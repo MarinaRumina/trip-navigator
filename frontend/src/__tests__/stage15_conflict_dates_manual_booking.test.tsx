@@ -10,6 +10,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { TripImportsAndMembersModal } from "../components/itinerary/TripImportsAndMembersModal";
+import { ScheduleImportPanel } from "../components/itinerary/ScheduleImportPanel";
 import * as ticketsAndImportsApi from "../services/ticketsAndImportsApi";
 import { BookingItem } from "../types/cityMode";
 import { TripSettings } from "../types";
@@ -237,6 +238,118 @@ describe("Этап 15: разрешение совпадений броней, �
           booking_type: "train",
           status: "draft",
           title: "Поезд Рим -> Неаполь",
+        })
+      );
+    });
+  });
+
+  it("ScheduleImportPanel по умолчанию использует режим Заменить, сбрасывает старое preview и не подмешивает старый URL при новом тексте", async () => {
+    const previewSpy = vi
+      .spyOn(ticketsAndImportsApi, "previewTripScheduleImport")
+      .mockResolvedValue({
+        source_label: "pasted_text",
+        total_items_count: 1,
+        matched_existing_count: 0,
+        new_places_to_create_count: 1,
+        optional_pool_count: 0,
+        booking_overrides_count: 0,
+        booking_overrides: [],
+        day_titles: { "1": "День 1: Новый план" },
+        days_preview: [
+          {
+            day_number: 1,
+            trip_date: "2026-12-13",
+            items_count: 1,
+            existing_matched_count: 0,
+            new_places_count: 1,
+            items: [],
+            notices: [],
+          },
+        ],
+        items: [
+          {
+            order: 0,
+            name: "New Place",
+            display_title: "New Place",
+            local_name: null,
+            matched_place_id: null,
+            is_new_place: true,
+            doc_day_number: 1,
+            target_day_number: 1,
+            requested_time: null,
+            fixed_time_slot: null,
+            is_locked_by_booking: false,
+            override_kind: null,
+            override_message: null,
+            is_optional: false,
+            category: "sight",
+            notes: null,
+          },
+        ],
+      });
+    const applySpy = vi
+      .spyOn(ticketsAndImportsApi, "applyTripScheduleImport")
+      .mockResolvedValue({
+        apply_mode: "rebuild",
+        assigned_stops_count: 1,
+        created_places_count: 1,
+        matched_places_count: 0,
+        days_updated: [1],
+        booking_overrides_applied: 0,
+        context: null,
+      });
+
+    render(
+      <ScheduleImportPanel
+        tripSlug="napoli-test"
+        onScheduleApplied={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    // Вводим старый URL, затем вводим новый текст — URL должен очиститься и не подмешаться
+    fireEvent.change(screen.getByTestId("schedule-gdoc-url-input"), {
+      target: { value: "https://docs.google.com/document/d/old_doc_id_1234567890" },
+    });
+    fireEvent.change(screen.getByTestId("schedule-raw-text-input"), {
+      target: { value: "13.12 — Новый план\n- New Place" },
+    });
+    expect(
+      (screen.getByTestId("schedule-gdoc-url-input") as HTMLInputElement).value
+    ).toBe("");
+
+    fireEvent.click(screen.getByTestId("schedule-preview-btn"));
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledWith(
+        "napoli-test",
+        expect.objectContaining({
+          rawText: "13.12 — Новый план\n- New Place",
+          googleDocUrl: "",
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("schedule-preview-summary")).toBeTruthy();
+    });
+
+    // При изменении текста старое preview немедленно сбрасывается
+    fireEvent.change(screen.getByTestId("schedule-raw-text-input"), {
+      target: { value: "13.12 — Обновленный план\n- New Place 2" },
+    });
+    expect(screen.queryByTestId("schedule-preview-summary")).toBeNull();
+
+    // Повторный разбор и применение: по умолчанию выбран режим rebuild («Заменить расписание дней новым»)
+    fireEvent.click(screen.getByTestId("schedule-preview-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("schedule-apply-btn")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByTestId("schedule-apply-btn"));
+    await waitFor(() => {
+      expect(applySpy).toHaveBeenCalledWith(
+        "napoli-test",
+        expect.objectContaining({
+          apply_mode: "rebuild",
+          day_titles: { "1": "День 1: Новый план" },
         })
       );
     });

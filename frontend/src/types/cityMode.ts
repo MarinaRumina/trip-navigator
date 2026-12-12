@@ -107,6 +107,7 @@ export interface ScheduleImportPreviewResponse {
   optional_pool_count: number;
   booking_overrides_count: number;
   booking_overrides: DayScheduleOverrideNotice[];
+  day_titles?: Record<string, string>;
   days_preview: Array<{
     day_number: number;
     trip_date: string;

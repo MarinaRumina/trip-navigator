@@ -859,6 +859,18 @@ async def build_schedule_import_preview(
             "В загруженном документе не найдено реальных географических локаций для распределения по дням."
         )
 
+    day_titles_by_num: dict[int, str] = {}
+    structured_preview_ref = split_schedule_document_by_days(extracted_text, trip_days)
+    for sec in structured_preview_ref.day_sections:
+        clean_h = re.sub(
+            r"^\s*(?:#{1,4}\s*)?(?:\*{1,2})?(?:день|day|יום)\s*\d{1,2}\b(?:\s*\([^)]*\))?\s*[:\-–—.]?\s*",
+            "",
+            sec.header_line or "",
+            flags=re.I,
+        ).strip(" *#:-–—")
+        if clean_h:
+            day_titles_by_num[sec.day_number] = f"День {sec.day_number}: {clean_h[:90]}"
+
     days_preview: list[dict[str, Any]] = []
     for d in trip_days:
         d_num = int(d.day_number)
@@ -876,6 +888,7 @@ async def build_schedule_import_preview(
             {
                 "day_number": d_num,
                 "trip_date": d.trip_date,
+                "day_title": day_titles_by_num.get(d_num),
                 "items_count": len(day_items),
                 "existing_matched_count": sum(
                     1 for it in day_items if not it["is_new_place"]
@@ -898,6 +911,7 @@ async def build_schedule_import_preview(
         "optional_pool_count": optional_count,
         "booking_overrides_count": len(booking_overrides),
         "booking_overrides": booking_overrides,
+        "day_titles": {str(k): v for k, v in day_titles_by_num.items()},
         "days_preview": days_preview,
         "items": normalized_items,
     }
@@ -1017,9 +1031,10 @@ def _persist_intro_logistics_to_context_md(trip_dir: Path | None, intro_notes: s
 async def apply_schedule_import_plan(
     db: Session,
     items: list[dict[str, Any]],
-    apply_mode: str = "append",
+    apply_mode: str = "rebuild",
     trip_dir: Path | None = None,
     intro_logistics_notes: str | None = None,
+    day_titles: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Применяет разобранный план расписания к `places`, `day_stops` и `TripDay.schedule_warnings_json` строго в `Draft Leg Mode` (`0` Routes API)."""
     if not items:
@@ -1125,13 +1140,19 @@ async def apply_schedule_import_plan(
                 continue
             matched_places_count += 1
             if notes:
-                place.user_notes = _append_note_safely(place.user_notes, notes)
+                if mode == "rebuild":
+                    place.user_notes = notes
+                else:
+                    place.user_notes = _append_note_safely(place.user_notes, notes)
         else:
             dedup_key = (local_name or name).lower()
             if dedup_key in created_new_cache:
                 place = created_new_cache[dedup_key]
                 if notes:
-                    place.user_notes = _append_note_safely(place.user_notes, notes)
+                    if mode == "rebuild":
+                        place.user_notes = notes
+                    else:
+                        place.user_notes = _append_note_safely(place.user_notes, notes)
             else:
                 geo = await _geocode_new_schedule_place(
                     db=db,
@@ -1297,11 +1318,17 @@ async def apply_schedule_import_plan(
     touched_days: set[int] = set()
 
     if mode == "rebuild":
+        raw_titles = day_titles or {}
         for d_num, d_obj in days_by_num.items():
             d_obj.schedule_warnings_json = "[]"
+            new_day_title = raw_titles.get(str(d_num)) or raw_titles.get(d_num)  # type: ignore[arg-type]
+            d_obj.title = str(new_day_title).strip() if new_day_title else f"День {d_num}"
             existing_stops = db.query(DayStop).filter(DayStop.day_id == d_obj.id).all()
             for st in existing_stops:
-                is_anchor = st.stop_role in ("anchor_start", "anchor_end") or st.booking_id is not None
+                is_anchor = (
+                    st.stop_role in ("anchor_start", "checkin_hotel", "anchor_end")
+                    or st.booking_id is not None
+                )
                 is_ticket_locked = (
                     st.place_id is not None
                     and (st.place_id, d_num) in locked_place_day_pairs
@@ -1558,6 +1585,7 @@ async def reset_trip_schedule_import(
     removed_stops = 0
     for d in days:
         d.schedule_warnings_json = "[]"
+        d.title = f"День {d.day_number}"
         d_stops = (
             db.query(DayStop)
             .filter(DayStop.day_id == d.id)
